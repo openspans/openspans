@@ -122,4 +122,6 @@ and the memory caveat for Render's starter instance, are in
 
 ## Hosted
 
-Not running it yourself? [Icecore](https://icecore.eu/start/hosted) runs OpenSpans for you.
+Not running it yourself? [OpenSpans Cloud](https://openspans.com/cloud) runs it for you, in the EU
+or in your own cloud account, with a durable trace archive you can replay into a new tool. It is
+in early access.
