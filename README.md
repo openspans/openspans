@@ -191,7 +191,7 @@ generate the ingest key. OTLP/HTTP only; the key, the URL and the limits are in
 | Kubernetes | `kubectl apply -k deploy/k8s`: Deployment, Service, HPA, PDB, NetworkPolicy |
 | Helm | `helm install openspans oci://ghcr.io/openspans/charts/openspans` |
 | Binary | Static Linux builds for x86_64 and arm64 on every [release](https://github.com/openspans/openspans/releases) |
-| Hosted | Not running it yourself? [Icecore](https://icecore.eu/start/hosted) runs OpenSpans for you |
+| Hosted | Not running it yourself? [OpenSpans Cloud](https://openspans.com/cloud) runs it for you in the EU or in your own cloud account, with a durable trace archive and replay (early access) |
 
 Ports: `4318` OTLP/HTTP, `4317` OTLP/gRPC, `8888` admin and health, `9464` metrics. Secrets come
 from `${env:NAME}`, `${file:/path}` or `${secret:name}` (a mounted Kubernetes Secret, say).
@@ -223,8 +223,9 @@ endpoint. Gateways that only write JSON logs (LiteLLM, Kong, OpenRouter) work to
 **Coming from untrace?** Its rules map onto OpenSpans one to one: see the
 [table](docs/routing.md#coming-from-untrace).
 
-**Is it production ready?** 0.1 is the first release. It ships with unit, property, acceptance,
-end-to-end and per-integration tests, fuzz targets and a dependency audit in CI. Read
+**Is it production ready?** 1.0.0 is the current release; what changed since 0.1 is in the
+[changelog](CHANGELOG.md). It ships with unit, property, acceptance, end-to-end and
+per-integration tests, fuzz targets and a dependency audit in CI. Read
 [delivery guarantees](#delivery-guarantees) for what stateless means for you.
 
 ## Documentation
