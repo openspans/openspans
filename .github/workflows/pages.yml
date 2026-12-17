@@ -22,6 +22,9 @@ jobs:
         with: { node-version-file: site/.nvmrc }
       - run: npm ci
       - run: npm run build
+        env:
+          # where the survey page (site/src/pages/survey.astro) posts answers; unset falls back to a GitHub issue
+          PUBLIC_SURVEY_ENDPOINT: ${{ vars.SURVEY_ENDPOINT }}
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with: { path: site/dist }
 

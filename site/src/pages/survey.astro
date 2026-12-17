@@ -1,0 +1,436 @@
+---
+// The AI observability cost survey: a static page, no server. Answers are POSTed as JSON to
+// PUBLIC_SURVEY_ENDPOINT (any form backend: Formspree, Basin, a Google Apps Script...), set at build
+// time (pages.yml reads the repository variable SURVEY_ENDPOINT). Without it, the form opens a
+// pre-filled public GitHub issue instead, and says so.
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const endpoint = import.meta.env.PUBLIC_SURVEY_ENDPOINT ?? '';
+const REPO = 'https://github.com/openspans/openspans';
+
+const tools = [
+  'Langfuse',
+  'LangSmith',
+  'Braintrust',
+  'Arize Phoenix / AX',
+  'Datadog',
+  'Honeycomb',
+  'Grafana / Tempo',
+  'New Relic',
+  'Helicone',
+  'Opik',
+  'Weights & Biases Weave',
+  'MLflow',
+  'Sentry',
+  'Self-built (ClickHouse, S3, ...)',
+  'Other',
+];
+const spend = [
+  'Nothing yet',
+  'Under $100',
+  '$100 to $1,000',
+  '$1,000 to $5,000',
+  '$5,000 to $25,000',
+  '$25,000 to $100,000',
+  'Over $100,000',
+];
+const volume = [
+  'Under 1M spans',
+  '1M to 10M',
+  '10M to 100M',
+  '100M to 1B',
+  'Over 1B',
+  'I do not know',
+];
+const trend = [
+  'Falling',
+  'About flat',
+  'Up to 2x in a year',
+  'More than 2x in a year',
+];
+const size = [
+  'Just me',
+  '2 to 10',
+  '11 to 50',
+  '51 to 250',
+  '251 to 1,000',
+  'Over 1,000',
+];
+const pains = [
+  'The bill grows faster than usage',
+  'Per-seat or per-event pricing is hard to predict',
+  'We pay for several tools at once',
+  'Retention is too short or too costly',
+  'Prompts and outputs make spans large',
+  'PII keeps us from sending everything',
+  'Switching tools means re-instrumenting',
+  'Sampling loses the traces we need',
+  'We cannot attribute cost to a team or feature',
+];
+const levers = [
+  'Sampling',
+  'Redaction or trimming payloads',
+  'Sending to more than one tool',
+  'Shorter retention',
+  'Self-hosting',
+  'Switching vendor',
+  'None of these',
+];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AI observability cost survey · OpenSpans</title>
+    <meta
+      name="description"
+      content="Five minutes, anonymous: what do teams really spend to observe LLM and agent traces? Results are published openly."
+    />
+    <link rel="icon" href={`${base}/favicon.svg`} />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap"
+    />
+  </head>
+  <body>
+    <main>
+      <p class="kicker">
+        <a href={`${base}/docs/`}>OpenSpans</a> · survey
+      </p>
+      <h1>What does AI observability cost you?</h1>
+      <p class="lede">
+        Teams pay for LLM and agent traces in many places and few know the
+        total. This takes about five minutes. It is anonymous unless you leave
+        an email, and the aggregated results will be published openly in this
+        repository.
+      </p>
+
+      <form id="survey" novalidate>
+        <input
+          type="text"
+          name="website"
+          tabindex="-1"
+          autocomplete="off"
+          class="hp"
+          aria-hidden="true"
+        />
+
+        <fieldset>
+          <legend>About you</legend>
+          <label>
+            Team size
+            <select name="team_size" required>
+              <option value="" disabled selected>
+                Choose
+              </option>
+              {size.map((o) => (
+                <option>{o}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Your role (optional)
+            <input
+              type="text"
+              name="role"
+              maxlength="80"
+              placeholder="Platform engineer, ML lead, founder..."
+            />
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>What you use</legend>
+          <p class="hint">
+            Which tools receive your LLM or agent traces today?
+          </p>
+          <div class="grid">
+            {tools.map((o) => (
+              <label class="chk">
+                <input type="checkbox" name="tools" value={o} />
+                {o}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>What it costs</legend>
+          <label>
+            Total monthly spend on tracing and LLM observability, all tools
+            together
+            <select name="monthly_spend" required>
+              <option value="" disabled selected>
+                Choose
+              </option>
+              {spend.map((o) => (
+                <option>{o}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Spans (or events) per month
+            <select name="monthly_volume" required>
+              <option value="" disabled selected>
+                Choose
+              </option>
+              {volume.map((o) => (
+                <option>{o}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Spend over the last 12 months
+            <select name="trend">
+              <option value="" disabled selected>
+                Choose
+              </option>
+              {trend.map((o) => (
+                <option>{o}</option>
+              ))}
+            </select>
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>What hurts</legend>
+          <p class="hint">Pick all that apply.</p>
+          <div class="grid one">
+            {pains.map((o) => (
+              <label class="chk">
+                <input type="checkbox" name="pains" value={o} />
+                {o}
+              </label>
+            ))}
+          </div>
+          <p class="hint">What have you already done to cut cost?</p>
+          <div class="grid">
+            {levers.map((o) => (
+              <label class="chk">
+                <input type="checkbox" name="levers" value={o} />
+                {o}
+              </label>
+            ))}
+          </div>
+          <label>
+            Anything else? (optional)
+            <textarea name="comment" rows="4" maxlength="1500"></textarea>
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Results (optional)</legend>
+          <label>
+            Email me the results
+            <input
+              type="email"
+              name="email"
+              maxlength="120"
+              autocomplete="email"
+            />
+          </label>
+          <p class="hint">
+            Used only to send the results, never published or shared.
+          </p>
+        </fieldset>
+
+        <button type="submit">Send answers</button>
+        <p id="status" role="status" aria-live="polite"></p>
+      </form>
+
+      <p class="fine">
+        Not affiliated with any vendor named above. OpenSpans is an open-source
+        router for LLM traces;
+        <a href={REPO}>source on GitHub</a>.
+      </p>
+    </main>
+
+    <script is:inline define:vars={{ endpoint, repo: REPO }}>
+      const form = document.getElementById('survey');
+      const status = document.getElementById('status');
+      const collect = () => {
+        const fd = new FormData(form);
+        const out = {};
+        for (const key of new Set(fd.keys())) {
+          const all = fd.getAll(key).map(String).filter(Boolean);
+          out[key] = ['tools', 'pains', 'levers'].includes(key)
+            ? all
+            : (all[0] ?? '');
+        }
+        return out;
+      };
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (!form.reportValidity()) return;
+        const data = collect();
+        if (data.website) return; // honeypot
+        delete data.website;
+        data.submitted_at = new Date().toISOString();
+        if (endpoint) {
+          status.textContent = 'Sending...';
+          try {
+            const res = await fetch(endpoint, {
+              method: 'POST',
+              headers: {
+                'content-type': 'application/json',
+                accept: 'application/json',
+              },
+              body: JSON.stringify(data),
+            });
+            if (!res.ok) throw new Error(String(res.status));
+            form.reset();
+            status.textContent = 'Thank you. Your answers were received.';
+          } catch {
+            status.textContent =
+              'Sending failed. Please try again in a moment.';
+          }
+          return;
+        }
+        // No collector configured: a public, pre-filled GitHub issue (email is left out).
+        delete data.email;
+        const body = '```json\n' + JSON.stringify(data, null, 2) + '\n```';
+        const url = `${repo}/issues/new?title=${encodeURIComponent('Survey response')}&labels=survey&body=${encodeURIComponent(body)}`;
+        status.textContent =
+          'Opening a pre-filled GitHub issue. Submitting it makes your answers public.';
+        window.open(url, '_blank', 'noopener');
+      });
+    </script>
+
+    <style is:global>
+      :root {
+        color-scheme: dark light;
+        --bg: #070c14;
+        --panel: #0b131f;
+        --line: #1d2a3b;
+        --ink: #e9f0f8;
+        --mute: #8796ab;
+        --accent: #7cc0f5;
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          --bg: #ffffff;
+          --panel: #f6f8fb;
+          --line: #c5cfdb;
+          --ink: #070c14;
+          --mute: #3c4b5e;
+          --accent: #2f86d6;
+        }
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          16px/1.55 'Geist',
+          'Helvetica Neue',
+          Arial,
+          sans-serif;
+      }
+      main {
+        max-width: 42rem;
+        margin: 0 auto;
+        padding: 3rem 1.25rem 4rem;
+      }
+      a {
+        color: var(--accent);
+      }
+      h1 {
+        font-size: 2rem;
+        line-height: 1.2;
+        margin: 0.25rem 0 1rem;
+      }
+      .kicker {
+        color: var(--mute);
+        margin: 0;
+      }
+      .lede {
+        color: var(--mute);
+      }
+      fieldset {
+        border: 1px solid var(--line);
+        background: var(--panel);
+        border-radius: 8px;
+        margin: 1.25rem 0;
+        padding: 1rem 1.25rem 1.25rem;
+      }
+      legend {
+        font-weight: 600;
+        padding: 0 0.5rem;
+      }
+      label {
+        display: block;
+        margin: 0.9rem 0 0;
+        font-weight: 500;
+      }
+      select,
+      input[type='text'],
+      input[type='email'],
+      textarea {
+        display: block;
+        width: 100%;
+        box-sizing: border-box;
+        margin-top: 0.35rem;
+        padding: 0.55rem 0.7rem;
+        font: inherit;
+        color: var(--ink);
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+      }
+      select:focus,
+      input:focus,
+      textarea:focus {
+        outline: 2px solid var(--accent);
+        outline-offset: 1px;
+      }
+      .hint {
+        color: var(--mute);
+        font-size: 0.9rem;
+        margin: 0.6rem 0 0.2rem;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+        gap: 0.1rem 1rem;
+      }
+      .grid.one {
+        grid-template-columns: 1fr;
+      }
+      .chk {
+        font-weight: 400;
+        margin: 0.3rem 0 0;
+        display: flex;
+        gap: 0.5rem;
+        align-items: baseline;
+      }
+      .hp {
+        position: absolute;
+        left: -9999px;
+      }
+      button {
+        font: inherit;
+        font-weight: 600;
+        color: var(--bg);
+        background: var(--accent);
+        border: 0;
+        border-radius: 6px;
+        padding: 0.7rem 1.4rem;
+        cursor: pointer;
+      }
+      button:hover {
+        filter: brightness(1.1);
+      }
+      #status {
+        min-height: 1.5rem;
+        color: var(--mute);
+      }
+      .fine {
+        color: var(--mute);
+        font-size: 0.85rem;
+        margin-top: 2.5rem;
+      }
+    </style>
+  </body>
+</html>

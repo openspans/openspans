@@ -201,6 +201,7 @@ export default defineConfig({
             'docs/operations/integration-tests',
             'docs/operations/releases',
             { label: 'Changelog', link: `${REPO}/blob/main/CHANGELOG.md` },
+            { label: 'Cost survey', link: '/survey/' },
           ],
         },
       ],
