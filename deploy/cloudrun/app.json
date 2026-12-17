@@ -22,7 +22,7 @@
   "hooks": {
     "prebuild": {
       "commands": [
-        "docker pull ghcr.io/openspans/openspans:0.2.0 && docker tag ghcr.io/openspans/openspans:0.2.0 \"$IMAGE_URL\""
+        "docker pull ghcr.io/openspans/openspans:1.0.0 && docker tag ghcr.io/openspans/openspans:1.0.0 \"$IMAGE_URL\""
       ]
     }
   }

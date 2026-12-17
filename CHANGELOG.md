@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-17
+
 ### Security
 
 - Helm chart and `deploy/k8s` NetworkPolicy: `networkPolicy.metricsFrom` peers now reach the

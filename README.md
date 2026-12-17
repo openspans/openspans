@@ -73,7 +73,7 @@ docker run --rm -p 4318:4318 -p 4317:4317 -p 8888:8888 -p 9464:9464 \
   --add-host=host.docker.internal:host-gateway \
   -e OPENSPANS_DESTINATIONS=collector=http://host.docker.internal:4319 \
   -e OPENSPANS_KEY \
-  ghcr.io/openspans/openspans:0.2.0
+  ghcr.io/openspans/openspans:1.0.0
 ```
 
 Without a key it refuses to start, so it is never an open relay. Point your exporter at it, with
