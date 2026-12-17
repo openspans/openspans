@@ -114,7 +114,7 @@ edit("deploy/helm/openspans/Chart.yaml", lambda t: once(r'^appVersion: *"?' + q 
     once(r'^version: *"?' + q + '"?$', 'version: ' + new, re.M)(t)))
 # (the one-click deploys pin whatever release came first with what they need, so they are set from
 # any version, and are not a version source `versions` checks)
-pin = re.compile(r'(ghcr\.io/aperiodic-io/openspans:)[0-9]+\.[0-9]+\.[0-9]+')
+pin = re.compile(r'(ghcr\.io/openspans/openspans:)[0-9]+\.[0-9]+\.[0-9]+')
 for path in pinned:
     f = root / path
     if not pin.search(f.read_text()):

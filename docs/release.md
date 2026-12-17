@@ -2,7 +2,7 @@
 
 A release is a tag `vX.Y.Z`. `.github/workflows/release.yml` (on `ubuntu-latest`) then builds the
 binaries (x86_64 and aarch64 musl, with the default `kafka` and `nats` features), pushes the image to
-`ghcr.io/aperiodic-io/openspans`, pushes the Helm chart to `oci://ghcr.io/aperiodic-io/charts`,
+`ghcr.io/openspans/openspans`, pushes the Helm chart to `oci://ghcr.io/openspans/charts`,
 and publishes a GitHub release with `SHA256SUMS`. Each tarball holds the binary, `README.md`,
 `LICENSE`, `CHANGELOG.md` and `examples/`.
 
@@ -41,8 +41,8 @@ To check the published image, ask the registry for the tag's multi-arch index di
 provenance attached to it:
 
 ```sh
-docker buildx imagetools inspect ghcr.io/aperiodic-io/openspans:X.Y.Z
-docker buildx imagetools inspect ghcr.io/aperiodic-io/openspans:X.Y.Z --format '{{ json .Provenance }}'
+docker buildx imagetools inspect ghcr.io/openspans/openspans:X.Y.Z
+docker buildx imagetools inspect ghcr.io/openspans/openspans:X.Y.Z --format '{{ json .Provenance }}'
 ```
 
 The first prints the index `Digest:` and one manifest per platform (`linux/amd64`, `linux/arm64`).

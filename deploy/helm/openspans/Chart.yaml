@@ -4,5 +4,5 @@ description: Stateless router for LLM/agent OpenTelemetry traces
 type: application
 version: 0.1.0
 appVersion: "0.1.0"
-home: https://github.com/aperiodic-io/openspans
-sources: [https://github.com/aperiodic-io/openspans]
+home: https://github.com/openspans/openspans
+sources: [https://github.com/openspans/openspans]

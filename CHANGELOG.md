@@ -113,7 +113,7 @@ versions follow [Semantic Versioning](https://semver.org/).
   destinations. Set a key (`openssl rand -hex 32`) and send `Authorization: Bearer <key>`, or use a
   config file for open ingest.
 - Renamed to **openspans**: the binary, crates (`openspans`, `openspans-core`, `openspans-otlp`), image
-  `ghcr.io/aperiodic-io/openspans`, Helm chart `openspans`, env vars `OPENSPANS_*` (were
+  `ghcr.io/openspans/openspans`, Helm chart `openspans`, env vars `OPENSPANS_*` (were
   `TRACES_ROUTER_*`) and `/etc/openspans`. Metric names (`router_*`) and `x-router-*` headers are
   unchanged. 0.1.0 shipped as `traces-router`.
 - `genai_1_37` also writes `gen_ai.system`, the provider's name before 1.37, which Raindrop reads.

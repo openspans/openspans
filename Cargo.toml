@@ -7,7 +7,7 @@ exclude = ["fuzz"]
 edition = "2024"
 license = "Apache-2.0"
 version = "0.1.0"
-repository = "https://github.com/aperiodic-io/openspans"
+repository = "https://github.com/openspans/openspans"
 rust-version = "1.97"
 
 [workspace.lints.rust]
