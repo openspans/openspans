@@ -229,7 +229,8 @@ end-to-end and per-integration tests, fuzz targets and a dependency audit in CI.
 
 ## Documentation
 
-The docs site for openspans.com/docs is built from the pages below and [`site/`](site/):
+Read them on the docs site, **[openspans.github.io/openspans](https://openspans.github.io/openspans/docs/)**,
+built from the pages below and [`site/`](site/):
 
 [Sources](docs/sources.md) · [Routing, sampling and transforms](docs/routing.md) ·
 [Destinations](docs/destinations.md) · [Operations](docs/operations.md) ·

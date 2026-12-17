@@ -1,11 +1,38 @@
-// The OpenSpans docs: Starlight, at /docs. The reference pages are generated from the repository's
-// docs/*.md (scripts/sync-docs.mjs); the rest are in src/content/docs/docs.
+// The OpenSpans docs: Starlight, at /docs, served by GitHub Pages under /openspans. The reference
+// pages are generated from the repository's docs/*.md (scripts/sync-docs.mjs); the rest are in
+// src/content/docs/docs.
+import { satteri } from '@astrojs/markdown-satteri';
 import starlight from '@astrojs/starlight';
 import { defineConfig } from 'astro/config';
 import links from 'starlight-links-validator';
 import starlightLlmsTxt from 'starlight-llms-txt';
 
-const SITE = 'https://openspans.com';
+const SITE = 'https://openspans.github.io';
+// GitHub Pages serves the repository's site under its name.
+const BASE = '/openspans';
+
+/**
+ * Starlight prefixes its own links (sidebar, assets, search) with BASE, not the pages' Markdown
+ * and HTML (`/docs/quickstart/`, `/brand/routing.svg`): this plugin prefixes those once.
+ */
+const withBase = {
+  name: 'openspans-base',
+  element: {
+    filter: ['a', 'img'],
+    visit(node, ctx) {
+      const attr = node.tagName === 'img' ? 'src' : 'href';
+      const value = node.properties?.[attr];
+      if (
+        typeof value === 'string' &&
+        value.startsWith('/') &&
+        !value.startsWith('//') &&
+        !value.startsWith(`${BASE}/`)
+      )
+        ctx.setProperty(node, attr, BASE + value);
+    },
+  },
+};
+
 const REPO = 'https://github.com/openspans/openspans';
 
 /** What a coding agent should know before it configures OpenSpans: llms.txt's own section. */
@@ -24,8 +51,10 @@ const AGENT_GUIDANCE = [
 
 export default defineConfig({
   site: SITE,
+  base: BASE,
   output: 'static',
-  redirects: { '/': '/docs/' },
+  redirects: { '/': `${BASE}/docs/` },
+  markdown: { processor: satteri({ hastPlugins: [withBase] }) },
   integrations: [
     starlight({
       title: 'OpenSpans',
@@ -47,14 +76,14 @@ export default defineConfig({
         ...[
           {
             property: 'og:image',
-            content: `${SITE}/brand/openspans-social.png`,
+            content: `${SITE}${BASE}/brand/openspans-social.png`,
           },
           { property: 'og:image:width', content: '1280' },
           { property: 'og:image:height', content: '640' },
           { property: 'og:image:alt', content: 'OpenSpans' },
           {
             name: 'twitter:image',
-            content: `${SITE}/brand/openspans-social.png`,
+            content: `${SITE}${BASE}/brand/openspans-social.png`,
           },
         ].map((attrs) => ({ tag: 'meta', attrs })),
         {

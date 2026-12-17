@@ -140,7 +140,8 @@ Nothing in the workspace needs external system libraries: TLS is rustls, and Kaf
   - `kind`: the Kubernetes manifests and the Helm chart.
   - `fuzz-build`: `cargo +nightly fuzz build` only.
   - `image`: build only on pull requests; build and push on a tag.
-  - `site`: the docs site's `npm run verify` (`site/`).
+  - `site`: the docs site's `npm run verify` (`site/`). `pages.yml` publishes it to GitHub Pages
+    from `main`.
 - Cache with `Swatinem/rust-cache`, saved from `main` only. Pin actions by commit SHA.
 - CI artifacts: upload only very small files, and only when a later job cannot work without them.
   Logs go in the job log or the step summary.
@@ -164,7 +165,7 @@ Nothing in the workspace needs external system libraries: TLS is rustls, and Kaf
 | `crates/openspans` | The binary: listeners, admin and metrics, reload, signals, CLI (`run`, `check`, `test`, `presets`); its acceptance scenarios |
 | `deploy/` | Dockerfile, Compose (demo and e2e), Kubernetes manifests, Helm chart |
 | `docs/` | Plan, configuration reference, destinations, sources (the site's reference pages are generated from them) |
-| `site/` | The docs site at openspans.com/docs (Astro Starlight); see `site/README.md` |
+| `site/` | The docs site, on GitHub Pages at openspans.github.io/openspans (Astro Starlight); see `site/README.md` |
 | `fuzz/` | cargo-fuzz targets |
 
 ## Pull requests

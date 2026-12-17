@@ -1,3 +1,0 @@
-# Previews and the workers.dev addresses stay out of search: only openspans.com is indexed.
-https://:version.:subdomain.workers.dev/*
-  X-Robots-Tag: noindex

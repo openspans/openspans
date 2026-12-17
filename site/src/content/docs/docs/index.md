@@ -12,8 +12,8 @@ It is one binary (or a small container image) with no database and no disk. Span
 memory on their way out, and every span that does not arrive somewhere is counted.
 
 <figure class="os-figure">
-  <img class="os-dark-only" src="/brand/routing.svg" alt="Agents, SDKs and gateways send traces to OpenSpans, which routes all spans to Langfuse, production spans with PII hashed to Datadog, a 10% sample to Braintrust, errors to Slack, and prompt-free copies to S3 or Kafka" />
-  <img class="os-light-only" src="/brand/routing-light.svg" alt="Agents, SDKs and gateways send traces to OpenSpans, which routes all spans to Langfuse, production spans with PII hashed to Datadog, a 10% sample to Braintrust, errors to Slack, and prompt-free copies to S3 or Kafka" />
+  <img class="os-dark-only" src="../brand/routing.svg" alt="Agents, SDKs and gateways send traces to OpenSpans, which routes all spans to Langfuse, production spans with PII hashed to Datadog, a 10% sample to Braintrust, errors to Slack, and prompt-free copies to S3 or Kafka" />
+  <img class="os-light-only" src="../brand/routing-light.svg" alt="Agents, SDKs and gateways send traces to OpenSpans, which routes all spans to Langfuse, production spans with PII hashed to Datadog, a 10% sample to Braintrust, errors to Slack, and prompt-free copies to S3 or Kafka" />
 </figure>
 
 ## Why a router?

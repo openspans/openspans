@@ -1,8 +1,9 @@
-# openspans.com docs
+# OpenSpans docs site
 
-The documentation site at [openspans.com/docs](https://openspans.com/docs): [Astro](https://astro.build)
-and [Starlight](https://starlight.astro.build), static HTML in `dist/`, no server. `/` redirects to
-`/docs/`.
+The documentation site at
+[openspans.github.io/openspans/docs](https://openspans.github.io/openspans/docs/):
+[Astro](https://astro.build) and [Starlight](https://starlight.astro.build), static HTML in `dist/`,
+no server. `/` redirects to `/docs/`.
 
 ## Where the pages come from
 
@@ -35,5 +36,11 @@ npm run verify   # what CI runs: lint, format, astro check, build, check-links
 
 ## Deploy
 
-`wrangler.jsonc` serves `dist/` with Cloudflare Workers Builds, configured in Cloudflare's dashboard
-(root directory `site`). CI only verifies the site; it deploys nothing.
+`.github/workflows/pages.yml` builds the site and publishes it to GitHub Pages on every push to
+`main` that touches `site/` or `docs/` (or by hand, from Actions). It needs no stored secret.
+Pages must be set once to deploy from GitHub Actions: Settings › Pages › Source.
+
+GitHub Pages serves this repository's site under `/openspans`, so `astro.config.mjs` sets
+`base: '/openspans'`. Starlight prefixes its own links with it, and a small Markdown plugin prefixes
+the pages' root-relative links (`/docs/quickstart/`). Raw HTML in a page (`<img src>`) is not
+rewritten: use a relative path there. `npm run check-links` fails on any link outside the base.
