@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://openspans.com/sitemap-index.xml

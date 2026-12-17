@@ -1,0 +1,13 @@
+// Cloudflare Workers Builds serves dist/ as static files: production from main, and a preview of
+// every other branch. Dashboard: root directory `site`, build `npm ci && npm run build`, deploy
+// `npx wrangler deploy` (main) and `npx wrangler preview` (other branches). The name must match
+// the Worker's in the dashboard. CI does not deploy: it needs no secret this way.
+{
+  "name": "openspans-site",
+  "compatibility_date": "2026-12-09",
+  "workers_dev": true,
+  "preview_urls": true,
+  "assets": { "directory": "./dist" },
+  // Worker Previews (`wrangler preview`) refuse a config without this block.
+  "previews": {},
+}
