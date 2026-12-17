@@ -12,7 +12,8 @@
 <p align="center">
   OpenSpans is an open-source router for AI agent traces. Your agents send their traces once, over
   OpenTelemetry. You decide what each destination gets: a full copy in your own S3 bucket, a
-  sample of sessions for Braintrust or Langfuse, prompts stripped before anything reaches a vendor.
+  sample of sessions for Braintrust or Langfuse. PII can be redacted before anything reaches a
+  vendor, with emails and API keys hashed and prompts removed.
 </p>
 
 <p align="center">
