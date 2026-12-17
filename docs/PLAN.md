@@ -544,7 +544,7 @@ s3, roughly 29 destinations. Phase 3 adds 5 native APIs and 7 transports.
 
 - A static binary (`x86_64` and `aarch64`, musl) on GitHub releases, plus a Homebrew formula
   (deltapack's `Formula/` pattern).
-- An OCI image `ghcr.io/aperiodic-io/openspans`: multi-arch, distroless, non-root, ~15 MB,
+- An OCI image `ghcr.io/openspans/openspans`: multi-arch, distroless, non-root, ~15 MB,
   signed with cosign, with an SBOM.
 - Config by file (`/etc/openspans/config.yaml`) or env only.
 

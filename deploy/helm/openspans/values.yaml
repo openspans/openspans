@@ -1,5 +1,5 @@
 image:
-  repository: ghcr.io/aperiodic-io/openspans
+  repository: ghcr.io/openspans/openspans
   tag: ""            # defaults to .Chart.AppVersion
   # Pin the image by content: renders `repository@digest` and ignores `tag` (the registry resolves
   # the digest alone). Take it from `docker buildx imagetools inspect <repository>:<tag>`.

@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Please report it privately: use GitHub's "Report a vulnerability" under the repository's Security
-tab (<https://github.com/aperiodic-io/openspans/security/advisories/new>). Do not open a public
+tab (<https://github.com/openspans/openspans/security/advisories/new>). Do not open a public
 issue. We aim to acknowledge within 3 working days and to ship a fix or a mitigation before
 disclosing. Only the latest release is supported.
 

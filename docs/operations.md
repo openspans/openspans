@@ -206,7 +206,7 @@ commented examples.
 
 The chart runs `image.repository:image.tag` (the chart's `appVersion` when `tag` is empty). To pin
 the image by content, set `image.digest` (`sha256:...`, from
-`docker buildx imagetools inspect ghcr.io/aperiodic-io/openspans:X.Y.Z`): the chart then renders
+`docker buildx imagetools inspect ghcr.io/openspans/openspans:X.Y.Z`): the chart then renders
 `repository@digest` and ignores `image.tag`, since the registry resolves a digest alone. Leave it
 empty for a tag-based install.
 

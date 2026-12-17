@@ -146,7 +146,7 @@ Nothing in the workspace needs external system libraries: TLS is rustls, and Kaf
   `docs/release.md`), or a tag `vX.Y.Z` pushed by hand (`.github/workflows/release.yml`, still on
   `ubuntu-latest`):
   - static musl binaries for x86_64 and aarch64 (cross-compiled), with checksums;
-  - the multi-arch image to `ghcr.io/aperiodic-io/openspans`;
+  - the multi-arch image to `ghcr.io/openspans/openspans`;
   - the Helm chart.
 
   The same workflow runs as a dry run (nothing pushed or published) on a manual run and on pull

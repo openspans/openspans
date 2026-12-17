@@ -16,9 +16,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/aperiodic-io/openspans/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/aperiodic-io/openspans/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/aperiodic-io/openspans/actions/workflows/integrations.yml"><img alt="Integrations" src="https://github.com/aperiodic-io/openspans/actions/workflows/integrations.yml/badge.svg"></a>
-  <a href="https://github.com/aperiodic-io/openspans/releases"><img alt="Release" src="https://img.shields.io/github/v/release/aperiodic-io/openspans?color=2f86d6"></a>
+  <a href="https://github.com/openspans/openspans/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/openspans/openspans/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/openspans/openspans/actions/workflows/integrations.yml"><img alt="Integrations" src="https://github.com/openspans/openspans/actions/workflows/integrations.yml/badge.svg"></a>
+  <a href="https://github.com/openspans/openspans/releases"><img alt="Release" src="https://img.shields.io/github/v/release/openspans/openspans?color=2f86d6"></a>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2f86d6"></a>
 </p>
 
@@ -60,7 +60,7 @@
 destinations and a load generator sending traces:
 
 ```bash
-git clone https://github.com/aperiodic-io/openspans && cd openspans/deploy/compose/demo
+git clone https://github.com/openspans/openspans && cd openspans/deploy/compose/demo
 docker compose up --build
 ```
 
@@ -73,7 +73,7 @@ docker run --rm -p 4318:4318 -p 4317:4317 -p 8888:8888 -p 9464:9464 \
   --add-host=host.docker.internal:host-gateway \
   -e OPENSPANS_DESTINATIONS=collector=http://host.docker.internal:4319 \
   -e OPENSPANS_KEY \
-  ghcr.io/aperiodic-io/openspans:latest
+  ghcr.io/openspans/openspans:latest
 ```
 
 Without a key it refuses to start, so it is never an open relay. Point your exporter at it, with
@@ -86,8 +86,8 @@ curl -s localhost:9464/metrics | grep router_spans_total   # outcome="delivered"
 ```
 
 No Docker? Take a static binary (Linux x86_64 or arm64) from the
-[releases](https://github.com/aperiodic-io/openspans/releases), or
-`cargo install --git https://github.com/aperiodic-io/openspans openspans`.
+[releases](https://github.com/openspans/openspans/releases), or
+`cargo install --git https://github.com/openspans/openspans openspans`.
 
 ## Works with
 
@@ -177,8 +177,8 @@ route it matches; spans matching none go to `routing.default`. More in [`example
 
 ## Deploy
 
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/aperiodic-io/openspans)
-[![Run on Google Cloud](https://deploy.cloud.run/button.svg)](https://deploy.cloud.run/?git_repo=https://github.com/aperiodic-io/openspans&dir=deploy/cloudrun)
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/openspans/openspans)
+[![Run on Google Cloud](https://deploy.cloud.run/button.svg)](https://deploy.cloud.run/?git_repo=https://github.com/openspans/openspans&dir=deploy/cloudrun)
 
 The buttons run the quick start from the released image: they ask where to send traces and
 generate the ingest key. OTLP/HTTP only; the key, the URL and the limits are in
@@ -187,10 +187,10 @@ generate the ingest key. OTLP/HTTP only; the key, the URL and the limits are in
 | How | |
 |---|---|
 | Render, Cloud Run | The buttons above ([`render.yaml`](render.yaml), [`deploy/cloudrun/app.json`](deploy/cloudrun/app.json)) |
-| Docker | `ghcr.io/aperiodic-io/openspans`, config at `/etc/openspans/config.yaml` |
+| Docker | `ghcr.io/openspans/openspans`, config at `/etc/openspans/config.yaml` |
 | Kubernetes | `kubectl apply -k deploy/k8s`: Deployment, Service, HPA, PDB, NetworkPolicy |
-| Helm | `helm install openspans oci://ghcr.io/aperiodic-io/charts/openspans` |
-| Binary | Static Linux builds for x86_64 and arm64 on every [release](https://github.com/aperiodic-io/openspans/releases) |
+| Helm | `helm install openspans oci://ghcr.io/openspans/charts/openspans` |
+| Binary | Static Linux builds for x86_64 and arm64 on every [release](https://github.com/openspans/openspans/releases) |
 | Hosted | Not running it yourself? [Icecore](https://icecore.eu/start/hosted) runs OpenSpans for you |
 
 Ports: `4318` OTLP/HTTP, `4317` OTLP/gRPC, `8888` admin and health, `9464` metrics. Secrets come
@@ -237,7 +237,7 @@ end-to-end and per-integration tests, fuzz targets and a dependency audit in CI.
 ## Contributing
 
 Issues and pull requests are welcome: start with [CONTRIBUTING.md](CONTRIBUTING.md). Missing a
-destination? [Open an issue](https://github.com/aperiodic-io/openspans/issues/new) naming it; most
+destination? [Open an issue](https://github.com/openspans/openspans/issues/new) naming it; most
 are a preset of a few lines. If OpenSpans saves you a re-instrumentation, a star helps others find it.
 
 Built by [Aperiodic](https://aperiodic.io). Licensed under [Apache-2.0](LICENSE). Brand assets

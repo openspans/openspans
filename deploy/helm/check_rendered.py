@@ -68,7 +68,7 @@ def image(*args):
     return kind(render(*args), "Deployment")["spec"]["template"]["spec"]["containers"][0]["image"]
 
 
-repo = "ghcr.io/aperiodic-io/openspans"
+repo = "ghcr.io/openspans/openspans"
 version = yaml.safe_load((CHART / "Chart.yaml").read_text())["appVersion"]
 digest = "sha256:" + "0123456789abcdef" * 4
 check("image defaults to the app version tag", f"{repo}:{version}", image())
