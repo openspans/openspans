@@ -62,3 +62,16 @@ jobs:
       # the acceptance scenarios run target/debug/openspans: build it first, explicitly
       - run: cargo build -p openspans
       - run: cargo test --workspace --all-features
+
+  # the docs site (site/): lint, format, astro check, build (fails on a broken link or anchor) and
+  # the link check; its reference pages are generated from docs/, so a docs change is checked too
+  site:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: site } }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: site/.nvmrc }
+      - run: npm ci
+      - run: npm run verify

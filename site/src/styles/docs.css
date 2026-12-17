@@ -1,0 +1,150 @@
+/* OpenSpans' colours (docs/brand/README.md): night ground, ink text, one blue route. Geist, as the
+   wordmark; JetBrains Mono for code. */
+:root {
+  --sl-font: 'Geist', 'Helvetica Neue', Arial, sans-serif;
+  --sl-font-mono:
+    'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  --sl-content-width: 48rem;
+}
+
+:root[data-theme='dark'] {
+  --sl-color-accent-low: #0f2a44;
+  --sl-color-accent: #7cc0f5;
+  --sl-color-accent-high: #cfe7fb;
+  --sl-color-white: #e9f0f8;
+  --sl-color-gray-1: #d3dce8;
+  --sl-color-gray-2: #aab6c6;
+  --sl-color-gray-3: #8796ab;
+  --sl-color-gray-4: #5b6b80;
+  --sl-color-gray-5: #1d2a3b;
+  --sl-color-gray-6: #0b131f;
+  --sl-color-black: #070c14;
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: #dcecfa;
+  --sl-color-accent: #2f86d6;
+  --sl-color-accent-high: #0f3d66;
+  --sl-color-white: #070c14;
+  --sl-color-gray-1: #0b131f;
+  --sl-color-gray-2: #1d2a3b;
+  --sl-color-gray-3: #3c4b5e;
+  --sl-color-gray-4: #5b6b80;
+  --sl-color-gray-5: #c5cfdb;
+  --sl-color-gray-6: #eef2f7;
+  --sl-color-gray-7: #f6f8fb;
+  --sl-color-black: #ffffff;
+}
+
+h1,
+h2,
+h3 {
+  letter-spacing: -0.02em;
+}
+
+.sl-markdown-content h1,
+.sl-markdown-content h2,
+.content-panel h1 {
+  font-weight: 600;
+}
+
+/* Reference tables are wide (presets, metrics): denser type, cells that keep a readable width. */
+.sl-markdown-content table {
+  font-size: var(--sl-text-sm);
+}
+
+.sl-markdown-content :is(th, td) {
+  vertical-align: top;
+  min-width: 7rem;
+}
+
+.site-title img {
+  height: 1.5rem;
+  width: auto;
+}
+
+.os-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+}
+
+.os-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: var(--sl-text-xs);
+}
+
+.os-page-actions > * {
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 999px;
+  padding: 0.25rem 0.7rem;
+  background: transparent;
+  color: var(--sl-color-gray-2);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.os-page-actions > *:hover {
+  border-color: var(--sl-color-accent);
+  color: var(--sl-color-white);
+}
+
+/* Figures: a diagram scrolls inside its frame on a phone instead of shrinking to unreadable. */
+.os-figure {
+  overflow-x: auto;
+  margin-block: 1.5rem;
+}
+
+.os-figure svg,
+.os-figure img {
+  display: block;
+  min-width: 36rem;
+  width: 100%;
+  height: auto;
+}
+
+.os-figure figcaption {
+  font-size: var(--sl-text-sm);
+  color: var(--sl-color-gray-3);
+  margin-top: 0.5rem;
+}
+
+:root[data-theme='light'] .os-dark-only,
+:root[data-theme='dark'] .os-light-only {
+  display: none;
+}
+
+.os-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--sl-color-gray-5);
+  font-size: var(--sl-text-sm);
+}
+
+.os-footer div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+
+.os-footer span {
+  color: var(--sl-color-gray-3);
+}
+
+.os-footer a {
+  color: var(--sl-color-gray-2);
+  text-decoration: none;
+}
+
+.os-footer a:hover {
+  color: var(--sl-color-accent);
+}

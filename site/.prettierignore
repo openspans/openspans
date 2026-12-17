@@ -1,0 +1,9 @@
+dist
+.astro
+node_modules
+package-lock.json
+src/content/docs/docs/sources
+src/content/docs/docs/destinations
+src/content/docs/docs/reference
+src/content/docs/docs/operations
+public/brand

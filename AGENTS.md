@@ -120,6 +120,7 @@ reasons.
 | Kubernetes manifest on kind (Docker) | `deploy/k8s/kind-test.sh` |
 | Fuzz (nightly, cargo-fuzz; targets `otlp_protobuf`, `otlp_json`, `encodings`, `json_logs`, `redact`) | `cd fuzz && cargo +nightly fuzz run otlp_protobuf -- -max_total_time=60` |
 | Dependency audit | `cargo deny check` |
+| Docs site (Node 22) | `cd site && npm ci && npm run verify` |
 | Run it | `cargo run -p openspans -- run --config examples/config.yaml` |
 
 Nothing in the workspace needs external system libraries: TLS is rustls, and Kafka is pure Rust.
@@ -139,6 +140,8 @@ Nothing in the workspace needs external system libraries: TLS is rustls, and Kaf
   - `kind`: the Kubernetes manifests and the Helm chart.
   - `fuzz-build`: `cargo +nightly fuzz build` only.
   - `image`: build only on pull requests; build and push on a tag.
+  - `site`: the docs site's `npm run verify` (`site/`). `pages.yml` publishes it to GitHub Pages
+    from `main`.
 - Cache with `Swatinem/rust-cache`, saved from `main` only. Pin actions by commit SHA.
 - CI artifacts: upload only very small files, and only when a later job cannot work without them.
   Logs go in the job log or the step summary.
@@ -161,7 +164,8 @@ Nothing in the workspace needs external system libraries: TLS is rustls, and Kaf
 | `crates/router` | Config, normalize, rules, sampling, transforms, mappings, sinks, delivery (queue, batch, retry, breaker), metrics |
 | `crates/openspans` | The binary: listeners, admin and metrics, reload, signals, CLI (`run`, `check`, `test`, `presets`); its acceptance scenarios |
 | `deploy/` | Dockerfile, Compose (demo and e2e), Kubernetes manifests, Helm chart |
-| `docs/` | Plan, configuration reference, destinations, sources |
+| `docs/` | Plan, configuration reference, destinations, sources (the site's reference pages are generated from them) |
+| `site/` | The docs site, on GitHub Pages at openspans.github.io/openspans (Astro Starlight); see `site/README.md` |
 | `fuzz/` | cargo-fuzz targets |
 
 ## Pull requests
@@ -170,7 +174,9 @@ Nothing in the workspace needs external system libraries: TLS is rustls, and Kaf
   first.
 - **Docs follow the code in the same pull request.** A change that builds, drops or supersedes
   something PLAN.md lists marks it done (or removes it). A config field, metric, preset or CLI
-  flag added or changed is updated in `docs/` and, where the README shows it, in the README.
+  flag added or changed is updated in `docs/` and, where the README shows it, in the README. The
+  site's reference pages follow `docs/` on their own; its hand-written pages (`site/src/content`)
+  are updated where they show it too.
 - PR titles follow the
   [Angular commit convention](https://github.com/angular/angular/blob/main/contributing-docs/commit-message-guidelines.md):
   `<type>(<scope>): <summary>`.

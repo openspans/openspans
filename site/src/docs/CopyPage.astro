@@ -1,0 +1,46 @@
+---
+/**
+ * Copy page, view as Markdown and open in an assistant: the page's own source, so an agent
+ * reads far fewer tokens than the HTML. The `.md` twin is built by src/pages/docs/[...slug].md.ts.
+ */
+const route = Astro.locals.starlightRoute;
+const id = route.entry.id;
+const markdown = `# ${route.entry.data.title}\n\n${route.entry.body ?? ''}`;
+const mdPath = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/${id === 'docs' ? 'docs/index' : id}.md`;
+const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
+const prompt = `Read ${pageUrl} (Markdown at ${new URL(mdPath, Astro.site).href}) and help me with OpenSpans.`;
+---
+
+<div class="os-page-actions" data-pagefind-ignore>
+  <button type="button" class="os-copy" data-markdown={markdown}>
+    Copy page
+  </button>
+  <a href={mdPath}>Markdown</a>
+  <a
+    href={`https://claude.ai/new?q=${encodeURIComponent(prompt)}`}
+    target="_blank"
+    rel="noreferrer"
+  >
+    Open in Claude
+  </a>
+  <a
+    href={`https://chatgpt.com/?q=${encodeURIComponent(prompt)}`}
+    target="_blank"
+    rel="noreferrer"
+  >
+    Open in ChatGPT
+  </a>
+</div>
+
+<script>
+  for (const button of document.querySelectorAll<HTMLButtonElement>(
+    '.os-copy',
+  )) {
+    button.addEventListener('click', async () => {
+      await navigator.clipboard.writeText(button.dataset.markdown ?? '');
+      const label = button.textContent;
+      button.textContent = 'Copied';
+      setTimeout(() => (button.textContent = label), 1500);
+    });
+  }
+</script>
