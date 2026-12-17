@@ -1,6 +1,6 @@
 # openspans: plan
 
-**Status: phases 0 to 2 are built; phase 3 is partly built (0.1.0 is being prepared).** Written 2026-12-16.
+**Status: phases 0 to 2 are built; phase 3 is partly built. 1.0.0 is released.** Written 2026-12-16.
 Not built yet: `trace_scope: trace` and tail sampling, the recording proxy receiver, `/v1/metrics`,
 the native-API sinks except `posthog`, the other transports (Pub/Sub, Kinesis, SQS, Event Hubs,
 GCS, Azure Blob, BigQuery), the APISIX JSON-log converter, OTLP/gRPC egress, self-traces and fuzz

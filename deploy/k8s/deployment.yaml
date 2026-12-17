@@ -24,7 +24,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: openspans
-          image: ghcr.io/openspans/openspans:latest
+          image: ghcr.io/openspans/openspans:1.0.0
           imagePullPolicy: IfNotPresent
           args: ["run", "--config", "/etc/openspans/config.yaml"]
           ports:
