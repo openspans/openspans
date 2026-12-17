@@ -96,9 +96,71 @@ export OTEL_EXPORTER_OTLP_HEADERS="authorization=Bearer%20$OPENSPANS_KEY"
 curl -s localhost:9464/metrics | grep router_spans_total   # outcome="delivered" counts up
 ```
 
+To send to a real tool, write a small config file. This one sends every span to Langfuse and
+keeps a compressed copy of everything in your own S3 bucket:
+
+```yaml
+# openspans.yaml
+destinations:
+  langfuse:
+    preset: langfuse
+    region: eu                        # or us
+    public_key: ${env:LANGFUSE_PUBLIC_KEY}
+    secret_key: ${env:LANGFUSE_SECRET_KEY}
+    map: langfuse                     # rewrite spans into what Langfuse reads
+  archive:
+    kind: s3
+    bucket: my-agent-traces
+    region: eu-west-1                 # AWS credentials from the environment, IRSA or GKE
+    gzip: true
+
+routing:
+  default:
+    to: [langfuse, archive]
+```
+
+```bash
+docker run --rm -p 4318:4318 -p 4317:4317 -p 9464:9464 \
+  -v "$PWD/openspans.yaml:/etc/openspans/config.yaml:ro" \
+  -e OPENSPANS_KEY -e LANGFUSE_PUBLIC_KEY -e LANGFUSE_SECRET_KEY \
+  -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY \
+  ghcr.io/openspans/openspans:1.0.0
+```
+
+From there, [Configure](#configure) shows routing, sampling and redaction.
+
 No Docker? Static binaries for Linux x86_64 and arm64 are on every
 [release](https://github.com/openspans/openspans/releases), or you can run
 `cargo install --git https://github.com/openspans/openspans openspans`.
+
+## Connect your agent
+
+Anything that exports OpenTelemetry can send to OpenSpans. Point the exporter at the router and
+pass the key:
+
+```bash
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_HEADERS="authorization=Bearer%20$OPENSPANS_KEY"
+```
+
+Most tools also need a flag before they include prompts and responses. For Claude Code:
+
+```bash
+export CLAUDE_CODE_ENABLE_TELEMETRY=1
+export OTEL_LOGS_EXPORTER=otlp
+export OTEL_LOG_RAW_API_BODIES=1                      # include request and response bodies
+export CLAUDE_CODE_OTEL_CONTENT_MAX_LENGTH=67108864   # otherwise they are cut at 60 KB
+claude
+```
+
+Claude Code sends its content as log records, so add `logs: true` to each destination that should
+get them. [docs/sources.md](docs/sources.md) has the settings for every tool below, including
+[Codex CLI](docs/sources.md#codex-cli), the
+[OpenAI Agents SDK](docs/sources.md#openai-agents-sdk-python),
+[LangChain](docs/sources.md#langsmith--langchain), the
+[Vercel AI SDK](docs/sources.md#vercel-ai-sdk) and the
+[LiteLLM proxy](docs/sources.md#litellm-proxy).
 
 ## Works with
 
@@ -210,6 +272,30 @@ from `${env:NAME}`, `${file:/path}` or `${secret:name}` (a mounted Kubernetes Se
 example). Production notes, auth and the full list of metrics are in
 [docs/operations.md](docs/operations.md).
 
+## Running it in production
+
+Most teams run it as a shared service that every agent sends to. The Kubernetes manifests and the
+Helm chart deploy it that way, as a Deployment behind a Service with an autoscaler. It keeps no
+state, so you scale it by adding replicas behind a load balancer. Running one next to each agent
+host, on localhost, works too.
+
+- The router speaks plain HTTP and gRPC. When exporters reach it over a network, put something in
+  front that terminates TLS: a load balancer, an ingress or a reverse proxy. Render and Cloud Run
+  do this for you.
+- Require a key from senders (`OPENSPANS_KEY` or `ingest.auth`). With a config file, ingest auth
+  is off until you set one.
+- Keep the admin port (8888) and the metrics port (9464) off public networks. Away from loopback,
+  the admin API refuses requests unless you set `server.admin_token`.
+- Queues can hold up to `limits.memory_bytes`, 512 MiB by default, while a destination is down.
+  Give each replica about 1 GiB of memory, or lower the limit.
+- Sampling by `rate` or `per_session` is worked out from the trace or conversation id, with no
+  shared state, so every replica keeps or drops the same conversation. You can add replicas
+  without splitting sessions. `reservoir`, `adaptive` and the daily cost budget count per replica,
+  so N replicas keep up to N times the configured amount.
+
+[docs/operations.md](docs/operations.md) covers auth, limits, health checks, reload and every
+metric.
+
 ## Delivery guarantees
 
 The router keeps no state. Spans sit in bounded memory queues between arriving and being sent,
@@ -247,12 +333,18 @@ the endpoint. Gateways that only write JSON logs (LiteLLM, Kong, OpenRouter) wor
 [OpenSpans Cloud](https://openspans.com/cloud) is the paid option if you want managed routing,
 storage and replay.
 
+**Does it send data anywhere else?** No. It collects no usage data and doesn't check for
+updates. It only connects to the destinations you configure, plus the cloud credential endpoints
+an S3 destination uses for workload identity (AWS STS or the GKE metadata server).
+
 **Coming from untrace?** Its rules translate to OpenSpans one for one; see the
 [table](docs/routing.md#coming-from-untrace).
 
 **Is it production ready?** 1.0.0 is the current release, and the [changelog](CHANGELOG.md) lists
 what changed since 0.1. CI runs unit, property, acceptance, end-to-end and per-integration tests,
-fuzz targets and a dependency audit. Read [delivery guarantees](#delivery-guarantees) for what
+fuzz targets and a dependency audit. Releases follow [semantic versioning](https://semver.org/):
+a breaking change to the config format, the CLI, environment variables or metric names only comes
+in a new major version, and the changelog marks it. Read [delivery guarantees](#delivery-guarantees) for what
 running without state means for you.
 
 ## Documentation
