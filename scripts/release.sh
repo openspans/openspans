@@ -19,8 +19,9 @@ die() { echo "release.sh: $*" >&2; exit 1; }
 # The workspace crates whose version the lockfiles carry (the fuzz crate keeps its own 0.0.0).
 CRATES="openspans openspans-core openspans-otlp"
 
-# The one-click deploys, which pin the image (set-version moves them).
-PINNED="render.yaml deploy/cloudrun/app.json"
+# The files that pin the released image: the one-click deploys, the README's quick start and the
+# Kubernetes manifest (set-version moves them).
+PINNED="render.yaml deploy/cloudrun/app.json README.md deploy/k8s/deployment.yaml"
 
 # Each version source, one line each: `<file>: <version>`.
 manifests() {

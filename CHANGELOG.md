@@ -48,6 +48,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The README's quick start and `deploy/k8s` pin the released image (`ghcr.io/openspans/openspans:X.Y.Z`)
+  instead of `:latest`; `scripts/release.sh set-version` moves them with the one-click deploys.
 - Helm chart: `image.digest` pins the image by digest (`repository@digest`, `image.tag` ignored).
 - Release workflow: pull-request and manual dry runs build the image and package the chart with
   read-only permissions (`image-check`, `chart-check`); only a release runs the jobs with
