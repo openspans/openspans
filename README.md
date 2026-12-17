@@ -7,12 +7,12 @@
   </a>
 </p>
 
-<h3 align="center">Send every agent trace once. Route it everywhere.</h3>
+<h3 align="center">Own your agent traces. Choose what each tool sees.</h3>
 
 <p align="center">
-  The open-source router for LLM and agent traces. Point your OpenTelemetry exporter at OpenSpans,
-  and every span reaches Langfuse, Braintrust, Datadog, LangSmith and 40+ other destinations at
-  the same time, redacted and reshaped for each. One binary, no database.
+  OpenSpans is an open-source router for AI agent traces. Your agents send their traces once, over
+  OpenTelemetry. You decide what each destination gets: a full copy in your own S3 bucket, a
+  sample of sessions for Braintrust or Langfuse, prompts stripped before anything reaches a vendor.
 </p>
 
 <p align="center">
@@ -23,11 +23,11 @@
 </p>
 
 <p align="center">
-  <a href="https://openspans.com"><b>Website</b></a> ·
-  <a href="#quick-start"><b>Quick start</b></a> ·
-  <a href="#works-with"><b>Integrations</b></a> ·
-  <a href="#configure"><b>Configure</b></a> ·
-  <a href="docs/"><b>Docs</b></a>
+  <a href="https://openspans.com">Website</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#works-with">Integrations</a> ·
+  <a href="#configure">Configure</a> ·
+  <a href="https://openspans.github.io/openspans/docs/">Docs</a>
 </p>
 
 ---
@@ -39,33 +39,42 @@
   </picture>
 </p>
 
-## Why OpenSpans
+## Why use it
 
-- **Instrument once, keep your options open.** Try a new eval or observability tool, run two side
-  by side, or move off one, by editing a YAML file. Your agents' code and exporters stay as they are.
-- **Each team gets the view it needs.** Engineering keeps traces in its APM, the ML team gets
-  sampled sessions in its eval tool, security gets a prompt-free archive, on-call gets errors in
-  Slack. Every destination receives its own copy of each span.
-- **Privacy per destination.** Hash emails, keys and card numbers, or drop prompts entirely,
-  before a span leaves for a third party. The internal copy can stay whole.
-- **Pay for what each tool needs.** Sample, filter and trim per destination, so the tools that bill
-  per event or per gigabyte bill you only for the spans you send them.
-- **Nothing to operate.** A 28 MB distroless image, no database, no disk. One core redacts and
-  delivers about 16,000 spans per second ([benchmarks](docs/performance.md)). Every dropped span is
-  counted in Prometheus.
+Most teams end up with agent traces in three or four places: an eval tool, an APM, a log store,
+maybe a Slack channel for failures. Each one wants a different slice of the data, and some of
+them shouldn't see your users' prompts at all. Wiring a separate exporter into every agent for
+each of them gets old fast. OpenSpans sits between your agents and those tools, so the rules
+live in one YAML file instead.
+
+- Keep your full trace history. Archive every span in S3 or Kafka while Braintrust gets errors
+  and a 10% sample of whole sessions.
+- Control what leaves your network. Hash emails and API keys, or drop prompts and completions,
+  for one destination while your internal copy stays complete.
+- Turn real failures into evals. Route failed and slow calls to the tool where you build test
+  cases for the next release.
+- Keep an outage contained. Every destination has its own queue, so when Datadog stalls, traces
+  keep flowing to S3 and Braintrust.
+
+Adding a tool, running two side by side or dropping one is a config change. Your agents and
+their exporters stay as they are.
+
+There's little to run. It's a 28 MB distroless image with no database and no disk, and one core
+redacts and delivers about 16,000 spans per second ([benchmarks](docs/performance.md)). If a
+span gets dropped, Prometheus counts it.
 
 ## Quick start
 
-**See it work in one command**, with Jaeger, Arize Phoenix and an OpenTelemetry Collector as
-destinations and a load generator sending traces:
+To see it working with Jaeger, Arize Phoenix and an OpenTelemetry Collector as destinations,
+plus a load generator sending traces:
 
 ```bash
 git clone https://github.com/openspans/openspans && cd openspans/deploy/compose/demo
 docker compose up --build
 ```
 
-**Or put it in front of your own backend.** Run it, naming where traces go (any OTLP/HTTP endpoint,
-`name=url`, comma separated) and the key your senders must hold:
+To put it in front of your own backend, tell it where traces go (any OTLP/HTTP endpoint, as
+`name=url`, comma separated) and give it a key your senders must present:
 
 ```bash
 export OPENSPANS_KEY=$(openssl rand -hex 32)
@@ -76,8 +85,8 @@ docker run --rm -p 4318:4318 -p 4317:4317 -p 8888:8888 -p 9464:9464 \
   ghcr.io/openspans/openspans:1.0.0
 ```
 
-Without a key it refuses to start, so it is never an open relay. Point your exporter at it, with
-the key, and watch spans arrive:
+It won't start without a key, so you can't end up running an open relay by accident. Point your
+exporter at it, with the key, and watch the delivered count go up:
 
 ```bash
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318   # gRPC: :4317
@@ -85,35 +94,35 @@ export OTEL_EXPORTER_OTLP_HEADERS="authorization=Bearer%20$OPENSPANS_KEY"
 curl -s localhost:9464/metrics | grep router_spans_total   # outcome="delivered" counts up
 ```
 
-No Docker? Take a static binary (Linux x86_64 or arm64) from the
-[releases](https://github.com/openspans/openspans/releases), or
+No Docker? Static binaries for Linux x86_64 and arm64 are on every
+[release](https://github.com/openspans/openspans/releases), or you can run
 `cargo install --git https://github.com/openspans/openspans openspans`.
 
 ## Works with
 
-**Sends to** 31 presets and 11 sink kinds. `openspans presets` prints them; fields and caveats are in
-[docs/destinations.md](docs/destinations.md).
+It sends to 31 presets and 11 sink kinds. `openspans presets` lists them, and
+[docs/destinations.md](docs/destinations.md) has the fields and caveats for each.
 
-- **LLM observability and evals:** Langfuse, Braintrust, LangSmith, Arize Phoenix, Arize AX, Opik, Weights & Biases Weave, MLflow, Pydantic Logfire, Traceloop, Laminar, LangWatch, Raindrop
-- **APM and tracing:** Datadog (APM and LLM Observability), Honeycomb, Grafana Cloud, Tempo, Jaeger, New Relic, Dynatrace, SigNoz, ClickStack, Elastic, Splunk, Axiom, Sentry, any OTLP endpoint or Collector
-- **Alerts:** Slack, Discord, PagerDuty, signed webhooks
-- **Data:** Kafka, NATS, S3 (and R2, MinIO), ClickHouse, Elasticsearch, OpenSearch, PostHog, stdout, file
+- LLM observability and evals: Langfuse, Braintrust, LangSmith, Arize Phoenix, Arize AX, Opik, Weights & Biases Weave, MLflow, Pydantic Logfire, Traceloop, Laminar, LangWatch, Raindrop
+- APM and tracing: Datadog (APM and LLM Observability), Honeycomb, Grafana Cloud, Tempo, Jaeger, New Relic, Dynatrace, SigNoz, ClickStack, Elastic, Splunk, Axiom, Sentry, any OTLP endpoint or Collector
+- Alerts: Slack, Discord, PagerDuty, signed webhooks
+- Data: Kafka, NATS, S3 (and R2, MinIO), ClickHouse, Elasticsearch, OpenSearch, PostHog, stdout, file
 
-**Receives from** anything that speaks OTLP (HTTP or gRPC, traces and logs), and gateway JSON logs.
-Setup for each is in [docs/sources.md](docs/sources.md):
+It receives anything that speaks OTLP (HTTP or gRPC, traces and logs), plus JSON logs from
+gateways. [docs/sources.md](docs/sources.md) has setup steps for each of these:
 
-- **SDKs and frameworks:** OpenTelemetry GenAI, OpenLLMetry, OpenInference, Langfuse SDK, LangChain / LangSmith, Logfire and Pydantic AI, LlamaIndex, OpenAI Agents SDK, Vercel AI SDK, Mastra, Microsoft Agent Framework, Spring AI, Strands, Google ADK, smolagents, Haystack
-- **Coding agents:** Claude Code, Claude Agent SDK, Codex CLI, Gemini CLI, GitHub Copilot CLI, VS Code Copilot, Goose, OpenHands, OpenCode, Pi, Pi Durable, Qwen Code
-- **Gateways:** LiteLLM, Kong AI Gateway, Envoy AI Gateway, agentgateway, Bifrost, OpenRouter Broadcast, Apache APISIX, any JSON log
-- **Platforms and pipelines:** n8n, Dify, Langflow, Flowise, OpenTelemetry Collector, Grafana Alloy, Fluent Bit, Vector, Logstash
+- SDKs and frameworks: OpenTelemetry GenAI, OpenLLMetry, OpenInference, Langfuse SDK, LangChain / LangSmith, Logfire and Pydantic AI, LlamaIndex, OpenAI Agents SDK, Vercel AI SDK, Mastra, Microsoft Agent Framework, Spring AI, Strands, Google ADK, smolagents, Haystack
+- Coding agents: Claude Code, Claude Agent SDK, Codex CLI, Gemini CLI, GitHub Copilot CLI, VS Code Copilot, Goose, OpenHands, OpenCode, Pi, Pi Durable, Qwen Code
+- Gateways: LiteLLM, Kong AI Gateway, Envoy AI Gateway, agentgateway, Bifrost, OpenRouter Broadcast, Apache APISIX, any JSON log
+- Platforms and pipelines: n8n, Dify, Langflow, Flowise, OpenTelemetry Collector, Grafana Alloy, Fluent Bit, Vector, Logstash
 
 Thirteen of the destinations run for real in CI every night, each in its own container, and the
-smoke test checks that the trace landed in each ([docs/integrations.md](docs/integrations.md)).
+smoke test checks that the trace arrived in each one ([docs/integrations.md](docs/integrations.md)).
 
 ## Configure
 
-Past a first try, use a file. This one sends everything to Langfuse, sends production spans to
-Datadog with PII hashed, and posts errors to Slack
+Once you're past a first try, use a config file. This one sends everything to Langfuse, sends
+production spans to Datadog with PII hashed, and posts errors to Slack
 ([`examples/pii-and-alerts.yaml`](examples/pii-and-alerts.yaml)):
 
 ```yaml
@@ -153,36 +162,37 @@ openspans test  --config examples/pii-and-alerts.yaml span.json # what each dest
 openspans run   --config examples/pii-and-alerts.yaml
 ```
 
-(`check` and `test` need the referenced variables set; any values will do.) A span goes to every
-route it matches; spans matching none go to `routing.default`. More in [`examples/`](examples/) and
-[docs/routing.md](docs/routing.md).
+`check` and `test` need the referenced variables set, though any values will do. A span goes to
+every route it matches, and spans that match none go to `routing.default`. There are more
+configs in [`examples/`](examples/), and the full reference is in [docs/routing.md](docs/routing.md).
 
 ## Features
 
-- **Route** on model, provider, cost, latency, status, tags, tenant, environment or any attribute,
-  across the GenAI, OpenInference, OpenLLMetry, Langfuse, Vercel AI and Logfire conventions.
-- **Sample** per route: rate, per session, reservoir, adaptive, A/B splits, a daily cost budget.
-- **Transform** per destination: redact PII (email, phone, card, SSN, IBAN, IP, API keys, JWT) by
-  mask, hash or remove; drop prompts and completions; encrypt fields; enrich with cost; rename,
-  set and delete attributes; map spans into the dialect a destination reads.
-- **Deliver** reliably: per-destination queues, batching, retries with `Retry-After`, circuit
-  breakers, failover and dead letters, request splitting to fit vendor limits. A dead destination
-  never slows the others. `ack: delivered` holds your exporter's 200 until the destinations you
-  mark `required` have the spans.
-- **Ingest** OTLP/HTTP (protobuf or JSON, every common compression) and OTLP/gRPC, plus gateway
+- Routing on model, provider, cost, latency, status, tags, tenant, environment or any attribute.
+  It reads the GenAI, OpenInference, OpenLLMetry, Langfuse, Vercel AI and Logfire conventions.
+- Sampling per route by rate, by session, by reservoir or adaptively, with A/B splits and a daily
+  cost budget.
+- Per-destination transforms. Redact PII (email, phone, card, SSN, IBAN, IP, API keys, JWT) by
+  masking, hashing or removing it, drop prompts and completions, encrypt fields, add cost,
+  rename, set or delete attributes, and map spans into the dialect a destination reads.
+- Delivery with a queue per destination, batching, retries that respect `Retry-After`, circuit
+  breakers, failover, dead letters and request splitting to fit vendor limits. A dead destination
+  doesn't slow the others. With `ack: delivered`, your exporter gets its 200 only once the
+  destinations you mark `required` have the spans.
+- Ingest over OTLP/HTTP (protobuf or JSON, every common compression) and OTLP/gRPC, plus gateway
   JSON logs, with per-tenant keys (or one `OPENSPANS_KEY` from the environment), rate limits and
   CIDR allow-lists.
-- **Operate**: Prometheus metrics for every outcome, health checks, an admin API, hot reload where
-  a bad config never replaces a good one, graceful drain, an SSRF guard on every destination.
+- Prometheus metrics for every outcome, health checks, an admin API, graceful drain and an SSRF
+  guard on every destination. Hot reload keeps the running config if the new one is bad.
 
 ## Deploy
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/openspans/openspans)
 [![Run on Google Cloud](https://deploy.cloud.run/button.svg)](https://deploy.cloud.run/?git_repo=https://github.com/openspans/openspans&dir=deploy/cloudrun)
 
-The buttons run the quick start from the released image: they ask where to send traces and
-generate the ingest key. OTLP/HTTP only; the key, the URL and the limits are in
-[docs/operations.md](docs/operations.md#one-click-deploys).
+The buttons run the quick start from the released image. They ask where to send traces and
+generate the ingest key for you. They take OTLP/HTTP only; the key, the URL and the limits are
+described in [docs/operations.md](docs/operations.md#one-click-deploys).
 
 | How | |
 |---|---|
@@ -191,47 +201,62 @@ generate the ingest key. OTLP/HTTP only; the key, the URL and the limits are in
 | Kubernetes | `kubectl apply -k deploy/k8s`: Deployment, Service, HPA, PDB, NetworkPolicy |
 | Helm | `helm install openspans oci://ghcr.io/openspans/charts/openspans` |
 | Binary | Static Linux builds for x86_64 and arm64 on every [release](https://github.com/openspans/openspans/releases) |
-| Hosted | Not running it yourself? [OpenSpans Cloud](https://openspans.com/cloud) runs it for you in the EU or in your own cloud account, with a durable trace archive and replay (early access) |
+| Hosted | [OpenSpans Cloud](https://openspans.com/cloud) runs the same router for you, in the EU or in your own cloud account, with a durable trace archive and replay (early access) |
 
 Ports: `4318` OTLP/HTTP, `4317` OTLP/gRPC, `8888` admin and health, `9464` metrics. Secrets come
-from `${env:NAME}`, `${file:/path}` or `${secret:name}` (a mounted Kubernetes Secret, say).
-Production notes, auth and every metric are in [docs/operations.md](docs/operations.md).
+from `${env:NAME}`, `${file:/path}` or `${secret:name}` (a mounted Kubernetes Secret, for
+example). Production notes, auth and the full list of metrics are in
+[docs/operations.md](docs/operations.md).
 
 ## Delivery guarantees
 
-OpenSpans is **stateless on purpose**: spans live in bounded memory queues between arriving and
-being sent, so there is nothing to back up, migrate or scale but the process.
+The router keeps no state. Spans sit in bounded memory queues between arriving and being sent,
+so there's nothing to back up or migrate, and scaling means running more processes. The
+trade-offs:
 
-- A restart loses what is queued; `SIGTERM` drains first, and whatever is left is counted.
-- Past a queue or the memory cap, it drops by your policy or pushes back with 429, and `/readyz`
-  goes false.
-- **Every span a route names ends in exactly one outcome** of `router_spans_total`: `delivered`,
+- A restart loses whatever is queued. On `SIGTERM` it drains first and counts anything left over.
+- When a queue or the memory cap fills up, it drops spans according to your policy or answers
+  429 so the exporter backs off, and `/readyz` turns false.
+- Every span a route names ends in exactly one outcome of `router_spans_total`: `delivered`,
   `sampled_out`, `filtered`, `dropped_overflow`, `dropped_4xx`, `dropped_retries`,
-  `dropped_shutdown`, `dead_lettered` or `failed_over`. Nothing disappears silently.
-- Need replay? Route to a durable sink (`kafka`, `s3`) alongside your tools.
+  `dropped_shutdown`, `dead_lettered` or `failed_over`. You can always see where a span went.
+- If you need replay, add a durable sink (`kafka` or `s3`) next to your other destinations, or
+  use OpenSpans Cloud, which keeps an archive you can replay into a new tool.
 
 ## FAQ
 
+**Does it replace Langfuse, Braintrust or Datadog?** No, it feeds them. You keep the tools you
+like and decide what each one receives, for example a full copy in S3 and a sample for the eval
+team.
+
 **How is this different from the OpenTelemetry Collector?** The Collector is a general-purpose
-pipeline. OpenSpans is built for LLM traces: presets for 31 vendors with their auth and endpoints,
-routing on model, cost and session, PII patterns, and mappings into the conventions each LLM tool
-reads. They work well together: Collector in front, OpenSpans behind it, or the reverse.
+pipeline. OpenSpans knows about agent sessions and model calls: it has presets for 31 vendors
+with their auth and endpoints, routes on model, cost and session, ships PII patterns, and maps
+spans into the conventions each LLM tool reads. The two work well together, with the Collector
+in front of OpenSpans or behind it.
 
-**Do I have to change my instrumentation?** No. Anything that exports OTLP works; change the
-endpoint. Gateways that only write JSON logs (LiteLLM, Kong, OpenRouter) work too.
+**What happens when a destination is down?** Its own queue fills and retries while the other
+routes carry on. Queues live in memory, so a restart can lose spans that were still waiting.
 
-**Coming from untrace?** Its rules map onto OpenSpans one to one: see the
+**Do I have to change my instrumentation?** No. Anything that exports OTLP works once you change
+the endpoint. Gateways that only write JSON logs (LiteLLM, Kong, OpenRouter) work too.
+
+**Is it free?** Yes, the router is Apache-2.0 and you can run it anywhere.
+[OpenSpans Cloud](https://openspans.com/cloud) is the paid option if you want managed routing,
+storage and replay.
+
+**Coming from untrace?** Its rules translate to OpenSpans one for one; see the
 [table](docs/routing.md#coming-from-untrace).
 
-**Is it production ready?** 1.0.0 is the current release; what changed since 0.1 is in the
-[changelog](CHANGELOG.md). It ships with unit, property, acceptance, end-to-end and
-per-integration tests, fuzz targets and a dependency audit in CI. Read
-[delivery guarantees](#delivery-guarantees) for what stateless means for you.
+**Is it production ready?** 1.0.0 is the current release, and the [changelog](CHANGELOG.md) lists
+what changed since 0.1. CI runs unit, property, acceptance, end-to-end and per-integration tests,
+fuzz targets and a dependency audit. Read [delivery guarantees](#delivery-guarantees) for what
+running without state means for you.
 
 ## Documentation
 
-Read them on the docs site, **[openspans.github.io/openspans](https://openspans.github.io/openspans/docs/)**,
-built from the pages below and [`site/`](site/):
+The docs site is at [openspans.github.io/openspans](https://openspans.github.io/openspans/docs/).
+It's built from the pages below and [`site/`](site/):
 
 [Sources](docs/sources.md) · [Routing, sampling and transforms](docs/routing.md) ·
 [Destinations](docs/destinations.md) · [Operations](docs/operations.md) ·
@@ -240,9 +265,11 @@ built from the pages below and [`site/`](site/):
 
 ## Contributing
 
-Issues and pull requests are welcome: start with [CONTRIBUTING.md](CONTRIBUTING.md). Missing a
-destination? [Open an issue](https://github.com/openspans/openspans/issues/new) naming it; most
-are a preset of a few lines. If OpenSpans saves you a re-instrumentation, a star helps others find it.
+Issues and pull requests are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) explains how to get
+started. If a destination you need is missing,
+[open an issue](https://github.com/openspans/openspans/issues/new) naming it. Most are a preset of
+a few lines. And if OpenSpans saved you from re-instrumenting your agents, a star helps other
+people find it.
 
-Built by [Aperiodic](https://aperiodic.io). Licensed under [Apache-2.0](LICENSE). Brand assets
-are in [docs/brand](docs/brand).
+OpenSpans is built by [Aperiodic](https://aperiodic.io) and licensed under
+[Apache-2.0](LICENSE). Brand assets are in [docs/brand](docs/brand).
