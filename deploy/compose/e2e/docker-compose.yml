@@ -1,0 +1,46 @@
+name: openspans-e2e
+services:
+  openspans:
+    build:
+      context: ../../..
+    image: openspans:e2e
+    volumes:
+      - ./config.yaml:/etc/openspans/config.yaml:ro
+    ports:
+      - "127.0.0.1:14318:4318"
+      - "127.0.0.1:14317:4317"
+      - "127.0.0.1:18888:8888"
+      - "127.0.0.1:19464:9464"
+    depends_on: [jaeger, phoenix, collector]
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "127.0.0.1:16686:16686"
+
+  phoenix:
+    image: arizephoenix/phoenix@sha256:e45e02e58beb664c52af2f251cd808c5ee5326caa5ee2868fc9bf01e72ae41ed # 23.0.0
+    environment:
+      PHOENIX_ENABLE_AUTH: "false"   # newer images turn auth on; the demo sends no key
+    ports:
+      - "127.0.0.1:16006:6006"
+
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.111.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./collector.yaml:/etc/otelcol/config.yaml:ro
+
+  telemetrygen:
+    image: ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen:v0.111.0
+    profiles: ["gen"]
+    depends_on: [openspans]
+    command:
+      - traces
+      - --otlp-insecure
+      - --otlp-endpoint=openspans:4318
+      - --otlp-http
+      - --service=${E2E_SERVICE:-e2e-svc}
+      - --traces=${E2E_TRACES:-5}

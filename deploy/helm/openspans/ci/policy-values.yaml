@@ -1,0 +1,7 @@
+# Used by deploy/helm/check_rendered.py: peers for the metrics and admin rules.
+networkPolicy:
+  enabled: true
+  metricsFrom:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+  adminFrom:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ops}}

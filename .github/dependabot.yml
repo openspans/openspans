@@ -1,0 +1,9 @@
+# Weekly refresh of the Dockerfile's digest-pinned base images and of the SHA-pinned actions.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }

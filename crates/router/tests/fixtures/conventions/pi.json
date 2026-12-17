@@ -1,0 +1,232 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "pi-coding-agent"
+            }
+          },
+          {
+            "key": "service.namespace",
+            "value": {
+              "stringValue": "agents"
+            }
+          },
+          {
+            "key": "service.version",
+            "value": {
+              "stringValue": "unknown"
+            }
+          },
+          {
+            "key": "service.instance.id",
+            "value": {
+              "stringValue": "cd24ead4-1f42-48f8-a9e9-78a12d4403bc"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "pi-otel"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "0.1.2"
+            }
+          }
+        ],
+        "droppedAttributesCount": 0
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "@leocavalcante/pi-otel",
+            "version": "0.1.2"
+          },
+          "spans": [
+            {
+              "traceId": "7b8da24b4936bbeb82630761309c75f7",
+              "spanId": "995ee199c7478c41",
+              "name": "pi.otel.lifecycle",
+              "kind": 1,
+              "startTimeUnixNano": "1797468660809000000",
+              "endTimeUnixNano": "1797468660812329258",
+              "attributes": [
+                {
+                  "key": "event",
+                  "value": {
+                    "stringValue": "started"
+                  }
+                }
+              ],
+              "events": [],
+              "status": {
+                "code": 1
+              },
+              "links": [],
+              "flags": 257
+            },
+            {
+              "traceId": "a716a46e04af9244a4f1960e805f0c40",
+              "spanId": "3ec10e344f5c6fe3",
+              "parentSpanId": "11f8774681b6ad41",
+              "name": "pi.coding.model",
+              "kind": 1,
+              "startTimeUnixNano": "1797468660811000000",
+              "endTimeUnixNano": "1797468660823849456",
+              "attributes": [
+                {
+                  "key": "provider",
+                  "value": {
+                    "stringValue": "anthropic"
+                  }
+                },
+                {
+                  "key": "model",
+                  "value": {
+                    "stringValue": "claude-sonnet-4-5"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.model",
+                  "value": {
+                    "stringValue": "claude-sonnet-4-5-20250929"
+                  }
+                },
+                {
+                  "key": "stop",
+                  "value": {
+                    "stringValue": "toolUse"
+                  }
+                }
+              ],
+              "events": [
+                {
+                  "attributes": [],
+                  "name": "pi.coding.first_event",
+                  "timeUnixNano": "1797468660821824231",
+                  "droppedAttributesCount": 0
+                }
+              ],
+              "status": {
+                "code": 1
+              },
+              "links": [],
+              "flags": 257
+            }
+          ]
+        },
+        {
+          "scope": {
+            "name": "@leocavalcante/pi-otel",
+            "version": "0.1.2"
+          },
+          "spans": [
+            {
+              "traceId": "a716a46e04af9244a4f1960e805f0c40",
+              "spanId": "23c7e2a438da4ea8",
+              "parentSpanId": "11f8774681b6ad41",
+              "name": "pi.coding.tool",
+              "kind": 1,
+              "startTimeUnixNano": "1797468660824000000",
+              "endTimeUnixNano": "1797468660879586115",
+              "attributes": [
+                {
+                  "key": "tool.name",
+                  "value": {
+                    "stringValue": "bash"
+                  }
+                },
+                {
+                  "key": "tool.call_id",
+                  "value": {
+                    "stringValue": "call_01"
+                  }
+                },
+                {
+                  "key": "outcome",
+                  "value": {
+                    "stringValue": "done"
+                  }
+                },
+                {
+                  "key": "duration_ms",
+                  "value": {
+                    "intValue": 50
+                  }
+                },
+                {
+                  "key": "executed",
+                  "value": {
+                    "boolValue": true
+                  }
+                }
+              ],
+              "events": [],
+              "status": {
+                "code": 1
+              },
+              "links": [],
+              "flags": 257
+            },
+            {
+              "traceId": "a716a46e04af9244a4f1960e805f0c40",
+              "spanId": "11f8774681b6ad41",
+              "name": "pi.coding.run",
+              "kind": 1,
+              "startTimeUnixNano": "1797468660811000000",
+              "endTimeUnixNano": "1797468660879534516",
+              "attributes": [
+                {
+                  "key": "outcome",
+                  "value": {
+                    "stringValue": "done"
+                  }
+                },
+                {
+                  "key": "aborted",
+                  "value": {
+                    "boolValue": false
+                  }
+                }
+              ],
+              "events": [],
+              "status": {
+                "code": 1
+              },
+              "links": [],
+              "flags": 257
+            },
+            {
+              "traceId": "1b78401af08638a4b6c7b2bab620a9e0",
+              "spanId": "afe14569b9a7245d",
+              "name": "pi.otel.lifecycle",
+              "kind": 1,
+              "startTimeUnixNano": "1797468660921000000",
+              "endTimeUnixNano": "1797468660921169346",
+              "attributes": [
+                {
+                  "key": "event",
+                  "value": {
+                    "stringValue": "stopped"
+                  }
+                }
+              ],
+              "events": [],
+              "status": {
+                "code": 1
+              },
+              "links": [],
+              "flags": 257
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

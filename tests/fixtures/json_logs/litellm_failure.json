@@ -1,0 +1,8 @@
+[
+  {"id": "req-1", "call_type": "completion", "status": "failure", "custom_llm_provider": "anthropic",
+   "model": "claude-sonnet-4", "prompt_tokens": 10, "completion_tokens": 0, "startTime": 1766000100.0, "endTime": 1766000100.5,
+   "messages": [{"role": "user", "content": "hi"}], "response": {},
+   "error_str": "rate limited", "error_information": {"error_class": "RateLimitError", "error_message": "429 too many requests", "error_code": "429", "llm_provider": "anthropic"}},
+  {"id": "req-2", "call_type": "aembedding", "status": "success", "custom_llm_provider": "openai", "model": "text-embedding-3-small",
+   "prompt_tokens": 5, "completion_tokens": 0, "startTime": 1766000200.0, "endTime": 1766000200.1, "messages": [], "response": {}}
+]

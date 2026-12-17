@@ -1,0 +1,140 @@
+# One smoke test per destination integration (deploy/integrations/smoke.sh <name>), one job each,
+# so a failing integration is visible by name. Tier 1 runs the real backend in Docker, no account.
+# Tier 2 talks to a vendor's cloud and only runs where its repository secrets are set.
+# What each asserts, and every secret name: docs/integrations.md.
+name: integrations
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 3 * * *'
+  pull_request:
+    paths:
+      - 'crates/router/src/sink/**'
+      - '.github/workflows/integrations.yml'
+      - 'deploy/integrations/**'
+permissions:
+  contents: read
+concurrency:
+  group: integrations-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  CARGO_TERM_COLOR: always
+jobs:
+  # the release binary, built once; the only artifact (a day's retention) the jobs below work from
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
+      - run: cargo build --release -p openspans && strip target/release/openspans
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: openspans
+          path: target/release/openspans
+          retention-days: 1
+          if-no-files-found: error
+
+  tier1:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        integration:
+          - jaeger
+          - otel_collector
+          - tempo
+          - phoenix
+          - openobserve
+          - clickhouse
+          - elasticsearch
+          - opensearch
+          - kafka
+          - nats
+          - s3
+          - webhook
+          - stdout_file
+    name: tier1 / ${{ matrix.integration }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: { name: openspans, path: bin }
+      - run: chmod +x bin/openspans
+      - name: Mirror Docker Hub pulls through Google's registry mirror
+        run: |
+          echo '{"registry-mirrors":["https://mirror.gcr.io"]}' | sudo tee /etc/docker/daemon.json >/dev/null
+          sudo systemctl restart docker
+      - run: deploy/integrations/smoke.sh ${{ matrix.integration }}
+        env:
+          OPENSPANS: ${{ github.workspace }}/bin/openspans
+
+  # A vendor's cloud. Not on pull requests (a fork's has no secrets, and a branch could change the
+  # script that handles them). A job whose secret is not set passes and says so in its summary.
+  tier2:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        integration: [langfuse, braintrust, langsmith, datadog, datadog_traces, honeycomb, grafana_cloud, new_relic, logfire, opik, arize_ax, weave, mlflow, traceloop, laminar, dynatrace, signoz, clickstack, elastic, splunk, axiom, langwatch, raindrop, sentry]
+    name: tier2 / ${{ matrix.integration }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: { name: openspans, path: bin }
+      - run: chmod +x bin/openspans
+      # smoke.sh reads only the names its integration needs, and prints none of them
+      - run: deploy/integrations/smoke.sh saas-${{ matrix.integration }}
+        env:
+          OPENSPANS: ${{ github.workspace }}/bin/openspans
+          LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
+          LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
+          LANGFUSE_REGION: ${{ vars.LANGFUSE_REGION }}
+          BRAINTRUST_API_KEY: ${{ secrets.BRAINTRUST_API_KEY }}
+          BRAINTRUST_PROJECT_ID: ${{ secrets.BRAINTRUST_PROJECT_ID }}
+          LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+          DD_API_KEY: ${{ secrets.DD_API_KEY }}
+          DD_SITE: ${{ vars.DD_SITE }}
+          HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
+          HONEYCOMB_REGION: ${{ vars.HONEYCOMB_REGION }}
+          GRAFANA_CLOUD_ZONE: ${{ secrets.GRAFANA_CLOUD_ZONE }}
+          GRAFANA_CLOUD_INSTANCE_ID: ${{ secrets.GRAFANA_CLOUD_INSTANCE_ID }}
+          GRAFANA_CLOUD_API_KEY: ${{ secrets.GRAFANA_CLOUD_API_KEY }}
+          NEW_RELIC_LICENSE_KEY: ${{ secrets.NEW_RELIC_LICENSE_KEY }}
+          NEW_RELIC_REGION: ${{ vars.NEW_RELIC_REGION }}
+          LOGFIRE_WRITE_TOKEN: ${{ secrets.LOGFIRE_WRITE_TOKEN }}
+          LOGFIRE_REGION: ${{ vars.LOGFIRE_REGION }}
+          OPIK_API_KEY: ${{ secrets.OPIK_API_KEY }}
+          ARIZE_SPACE_ID: ${{ secrets.ARIZE_SPACE_ID }}
+          ARIZE_API_KEY: ${{ secrets.ARIZE_API_KEY }}
+          WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
+          MLFLOW_URL: ${{ secrets.MLFLOW_URL }}
+          MLFLOW_EXPERIMENT_ID: ${{ secrets.MLFLOW_EXPERIMENT_ID }}
+          TRACELOOP_API_KEY: ${{ secrets.TRACELOOP_API_KEY }}
+          LAMINAR_API_KEY: ${{ secrets.LAMINAR_API_KEY }}
+          DYNATRACE_ENV_ID: ${{ secrets.DYNATRACE_ENV_ID }}
+          DYNATRACE_API_KEY: ${{ secrets.DYNATRACE_API_KEY }}
+          SIGNOZ_INGESTION_KEY: ${{ secrets.SIGNOZ_INGESTION_KEY }}
+          SIGNOZ_REGION: ${{ vars.SIGNOZ_REGION }}
+          CLICKSTACK_URL: ${{ secrets.CLICKSTACK_URL }}
+          CLICKSTACK_API_KEY: ${{ secrets.CLICKSTACK_API_KEY }}
+          ELASTIC_URL: ${{ secrets.ELASTIC_URL }}
+          ELASTIC_API_KEY: ${{ secrets.ELASTIC_API_KEY }}
+          SPLUNK_REALM: ${{ secrets.SPLUNK_REALM }}
+          SPLUNK_API_KEY: ${{ secrets.SPLUNK_API_KEY }}
+          AXIOM_API_KEY: ${{ secrets.AXIOM_API_KEY }}
+          AXIOM_DATASET: ${{ secrets.AXIOM_DATASET }}
+          AXIOM_REGION: ${{ vars.AXIOM_REGION }}
+          LANGWATCH_API_KEY: ${{ secrets.LANGWATCH_API_KEY }}
+          RAINDROP_WRITE_KEY: ${{ secrets.RAINDROP_WRITE_KEY }}
+          SENTRY_ORG_ID: ${{ secrets.SENTRY_ORG_ID }}
+          SENTRY_PROJECT_ID: ${{ secrets.SENTRY_PROJECT_ID }}
+          SENTRY_PUBLIC_KEY: ${{ secrets.SENTRY_PUBLIC_KEY }}

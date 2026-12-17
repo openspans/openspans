@@ -1,0 +1,33 @@
+{
+  "id": "chatcmpl-9f2a7c1e-3b1d-4c55-9a0e-1d2f3a4b5c6d",
+  "trace_id": "6b0f9c1e-0f3a-4a0e-8d54-6f1f4b7d9a21",
+  "call_type": "acompletion",
+  "stream": false,
+  "response_cost": 0.000145,
+  "status": "success",
+  "custom_llm_provider": "openai",
+  "total_tokens": 41,
+  "prompt_tokens": 29,
+  "completion_tokens": 12,
+  "startTime": 1766000000.25,
+  "endTime": 1766000001.75,
+  "completionStartTime": 1766000000.9,
+  "model": "gpt-4o-mini",
+  "model_group": "gpt-4o-mini",
+  "api_base": "https://api.openai.com/v1/",
+  "cache_hit": false,
+  "end_user": "user-1234",
+  "request_tags": ["prod", "support-bot"],
+  "metadata": {"user_api_key_team_alias": "support", "session_id": "sess-77"},
+  "messages": [
+    {"role": "system", "content": "You are a terse assistant."},
+    {"role": "user", "content": "What is the capital of France? Mail me at jane@example.com"}
+  ],
+  "response": {
+    "id": "chatcmpl-9f2a7c1e",
+    "model": "gpt-4o-mini-2024-07-18",
+    "choices": [{"finish_reason": "stop", "index": 0, "message": {"role": "assistant", "content": "Paris."}}]
+  },
+  "error_str": null,
+  "error_information": {"error_code": "", "error_class": "", "llm_provider": "", "traceback": "", "error_message": ""}
+}

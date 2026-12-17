@@ -1,0 +1,252 @@
+name: release
+# A release (docs/release.md): the binaries, the image and the Helm chart at one version.
+#
+# On a pull request touching the release inputs (and by hand without `tag`) it is a dry run:
+# everything is built and checked, nothing is published. On a tag `vX.Y.Z`, pushed, or passed by
+# cut-release.yml (`workflow_call`, input `tag`: a tag GITHUB_TOKEN pushed starts no workflow, so
+# cut-release calls this one), or by hand with `tag` (a tag whose release did not run or failed),
+# it publishes that tag's commit. Ported from leader0's release.yml.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "optional: release this existing tag (vX.Y.Z); empty: a dry run"
+        type: string
+        required: false
+  workflow_call:
+    inputs:
+      tag:
+        description: the release's tag, vX.Y.Z
+        type: string
+        required: true
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .github/workflows/cut-release.yml
+      - scripts/release.sh
+      - Dockerfile
+      - Cargo.toml
+      - Cargo.lock
+      - crates/**/Cargo.toml
+      - deploy/helm/**
+      - deploy/cloudrun/**
+      - render.yaml
+      - CHANGELOG.md
+concurrency:
+  group: release-${{ inputs.tag || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+env:
+  # what every job checks out: the tag given, else the event's own ref
+  RELEASE_REF: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+jobs:
+  # The version (the tag's, or the workspace's on a dry run), every version source at it and a
+  # CHANGELOG section for it, and on a release: the tag's commit on main.
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      publish: ${{ steps.v.outputs.publish }}
+      sha: ${{ steps.v.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { fetch-depth: 0, ref: "${{ env.RELEASE_REF }}", persist-credentials: false }
+      - id: v
+        env: { EVENT: "${{ github.event_name }}", REF_TYPE: "${{ github.ref_type }}", REF_NAME: "${{ github.ref_name }}", TAG: "${{ inputs.tag }}" }
+        run: |
+          if [ -n "$TAG" ]; then
+            [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a release tag: $TAG"; exit 1; }
+            version=${TAG#v} publish=true
+          elif [ "$EVENT" = push ] && [ "$REF_TYPE" = tag ]; then
+            version=${REF_NAME#v} publish=true
+          else
+            version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+            publish=false
+          fi
+          { echo "version=$version"; echo "publish=$publish"; echo "sha=$(git rev-parse HEAD)"; } | tee -a "$GITHUB_OUTPUT"
+      - run: scripts/release.sh versions "${{ steps.v.outputs.version }}"
+      # the release machinery itself: release.sh's own check (the bump cut-release.yml makes, on a
+      # copy), and actionlint over the release workflows
+      - run: scripts/release.sh test
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/lint" && "$RUNNER_TEMP/lint/bin/pip" install -q actionlint-py==1.7.12.25
+          "$RUNNER_TEMP/lint/bin/actionlint" .github/workflows/release.yml .github/workflows/cut-release.yml
+      - if: steps.v.outputs.publish == 'true'
+        env: { V: "${{ steps.v.outputs.version }}" }
+        run: |
+          git fetch -q origin main
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::v$V is not a commit of main"; exit 1; }
+
+  binaries:
+    needs: verify
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [x86_64-unknown-linux-musl, aarch64-unknown-linux-musl]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { ref: "${{ env.RELEASE_REF }}", persist-credentials: false }
+      - name: Install zig and cargo-zigbuild
+        run: |
+          pip install ziglang==0.13.0 cargo-zigbuild==0.19.8
+          rustup target add ${{ matrix.target }}
+      - name: Build
+        run: cargo zigbuild --release --locked -p openspans --target ${{ matrix.target }}
+      - name: Smoke test (x86_64 only)
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: |
+          bin="$PWD/target/${{ matrix.target }}/release/openspans"
+          "$bin" version
+          "$bin" presets | grep -c "^langfuse" >/dev/null
+          examples/check-all.sh "$bin"
+      - name: Package
+        run: |
+          name="openspans-v${{ needs.verify.outputs.version }}-${{ matrix.target }}"
+          mkdir "$name"
+          cp "target/${{ matrix.target }}/release/openspans" "$name/"
+          # the default features: every destination, kafka and nats included
+          cp README.md LICENSE CHANGELOG.md "$name/"
+          cp -R examples "$name/examples"
+          tar czf "$name.tar.gz" "$name"
+          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+      - if: needs.verify.outputs.publish == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: bin-${{ matrix.target }}
+          path: openspans-*.tar.gz*
+
+  # The image and the chart each have two jobs. A dry run (a pull request, or by hand without
+  # `tag`) builds and packages with read-only permissions and pushes nothing; only a release
+  # (`publish`) runs the job that holds `packages: write`.
+  image-check:
+    if: needs.verify.outputs.publish != 'true'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { ref: "${{ env.RELEASE_REF }}", persist-credentials: false }
+      - name: Mirror Docker Hub pulls through Google's registry mirror
+        run: |
+          echo '{"registry-mirrors":["https://mirror.gcr.io"]}' | sudo tee /etc/docker/daemon.json >/dev/null
+          sudo systemctl restart docker
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+        with:
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: false
+          build-args: |
+            VERSION=${{ needs.verify.outputs.version }}
+            REVISION=${{ needs.verify.outputs.sha }}
+
+  image:
+    if: needs.verify.outputs.publish == 'true'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { ref: "${{ env.RELEASE_REF }}", persist-credentials: false }
+      - name: Mirror Docker Hub pulls through Google's registry mirror
+        run: |
+          echo '{"registry-mirrors":["https://mirror.gcr.io"]}' | sudo tee /etc/docker/daemon.json >/dev/null
+          sudo systemctl restart docker
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+        with:
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: |
+            VERSION=${{ needs.verify.outputs.version }}
+            REVISION=${{ needs.verify.outputs.sha }}
+          tags: |
+            ghcr.io/aperiodic-io/openspans:${{ needs.verify.outputs.version }}
+            ghcr.io/aperiodic-io/openspans:latest
+
+  chart-check:
+    if: needs.verify.outputs.publish != 'true'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { ref: "${{ env.RELEASE_REF }}", persist-credentials: false }
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
+        with:
+          version: v3.16.3
+      - name: Package chart
+        run: helm package deploy/helm/openspans --version "${{ needs.verify.outputs.version }}" --app-version "${{ needs.verify.outputs.version }}"
+
+  chart:
+    if: needs.verify.outputs.publish == 'true'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { ref: "${{ env.RELEASE_REF }}", persist-credentials: false }
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
+        with:
+          version: v3.16.3
+      - name: Package chart
+        run: helm package deploy/helm/openspans --version "${{ needs.verify.outputs.version }}" --app-version "${{ needs.verify.outputs.version }}"
+      - name: Push chart
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm push openspans-*.tgz oci://ghcr.io/aperiodic-io/charts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: chart
+          path: openspans-*.tgz
+
+  release:
+    if: needs.verify.outputs.publish == 'true'
+    needs: [verify, binaries, image, chart]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { ref: "${{ env.RELEASE_REF }}", persist-credentials: false }
+      - run: scripts/release.sh notes "${{ needs.verify.outputs.version }}" > "$RUNNER_TEMP/notes.md"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          path: dist
+          # (the binaries' and the chart's only: build-push-action uploads a build record too)
+          pattern: "{bin-*,chart}"
+          merge-multiple: true
+      - name: Combined checksums
+        run: cd dist && cat ./*.sha256 > SHA256SUMS
+      # the release notes are CHANGELOG.md's section for the version
+      - uses: softprops/action-gh-release@ceb6a26d4ab1ac6773a072d0c1d6130913baae18
+        with:
+          tag_name: v${{ needs.verify.outputs.version }}
+          name: v${{ needs.verify.outputs.version }}
+          body_path: ${{ runner.temp }}/notes.md
+          files: dist/*

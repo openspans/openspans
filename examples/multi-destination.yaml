@@ -1,0 +1,40 @@
+# One trace stream, three destinations, each reshaped for what it reads.
+# Secrets are always references (${env:NAME}, ${file:/path}, ${secret:name}), never literals.
+# Check it with the references set:
+#   LANGFUSE_PUBLIC_KEY=pk LANGFUSE_SECRET_KEY=sk DD_API_KEY=k openspans check --config examples/multi-destination.yaml
+destinations:
+  langfuse:
+    preset: langfuse
+    region: eu
+    public_key: ${env:LANGFUSE_PUBLIC_KEY}
+    secret_key: ${env:LANGFUSE_SECRET_KEY}
+    map: langfuse            # rewrite spans into the attributes Langfuse reads
+
+  datadog:
+    preset: datadog_llmobs
+    site: datadoghq.eu
+    api_key: ${env:DD_API_KEY}
+    map: genai_1_37
+
+  archive:
+    kind: s3                 # one NDJSON object per batch
+    bucket: llm-traces
+    region: eu-west-1
+    prefix: router
+    access_key: ${env:AWS_ACCESS_KEY_ID}
+    secret_key: ${env:AWS_SECRET_ACCESS_KEY}
+
+transforms:
+  no_content:
+    redact:
+      content: drop          # keep model, tokens, timing; drop prompts and completions
+
+routing:
+  routes:
+    - name: observability          # every span, to both vendors as received
+      when: {}
+      to: [langfuse, datadog]
+    - name: archive-without-content   # the same spans also reach the archive, minus prompts
+      when: {}
+      transforms: [no_content]
+      to: [archive]

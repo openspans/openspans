@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 376" font-family="Geist, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+<rect width="880" height="376" rx="16" fill="#070c14"/>
+<rect x="16" y="148.0" width="212" height="80" rx="10" fill="#0b131f" stroke="#1d2a3b"/>
+<text x="122" y="182.0" text-anchor="middle" font-size="16" font-weight="600" fill="#e9f0f8">Agents, SDKs, gateways</text>
+<text x="122" y="206.0" text-anchor="middle" font-size="13" fill="#8796ab">OTLP or JSON logs</text>
+<path d="M220 188.0H264" stroke="#5b6b80" stroke-width="2"/><path d="M264 183.0l8 5-8 5z" fill="#5b6b80"/>
+<path d="M388 188.0C450 188.0 440 52.0 510 52.0H680" fill="none" stroke="#7cc0f5" stroke-width="2"/>
+<path d="M680 47.0l8 5-8 5z" fill="#7cc0f5"/>
+<text x="520" y="43.0" font-size="13" fill="#8796ab">all spans, mapped</text>
+<rect x="694" y="32.0" width="162" height="40" rx="8" fill="#0b131f" stroke="#1d2a3b"/>
+<text x="775" y="57.0" text-anchor="middle" font-size="15" font-weight="600" fill="#e9f0f8">Langfuse</text>
+<path d="M388 188.0C450 188.0 440 120.0 510 120.0H680" fill="none" stroke="#5b6b80" stroke-width="2"/>
+<path d="M680 115.0l8 5-8 5z" fill="#5b6b80"/>
+<text x="520" y="111.0" font-size="13" fill="#8796ab">production only, PII hashed</text>
+<rect x="694" y="100.0" width="162" height="40" rx="8" fill="#0b131f" stroke="#1d2a3b"/>
+<text x="775" y="125.0" text-anchor="middle" font-size="15" font-weight="600" fill="#e9f0f8">Datadog</text>
+<path d="M388 188.0C450 188.0 440 188.0 510 188.0H680" fill="none" stroke="#5b6b80" stroke-width="2"/>
+<path d="M680 183.0l8 5-8 5z" fill="#5b6b80"/>
+<text x="520" y="179.0" font-size="13" fill="#8796ab">evals: 10% sampled</text>
+<rect x="694" y="168.0" width="162" height="40" rx="8" fill="#0b131f" stroke="#1d2a3b"/>
+<text x="775" y="193.0" text-anchor="middle" font-size="15" font-weight="600" fill="#e9f0f8">Braintrust</text>
+<path d="M388 188.0C450 188.0 440 256.0 510 256.0H680" fill="none" stroke="#5b6b80" stroke-width="2"/>
+<path d="M680 251.0l8 5-8 5z" fill="#5b6b80"/>
+<text x="520" y="247.0" font-size="13" fill="#8796ab">errors only</text>
+<rect x="694" y="236.0" width="162" height="40" rx="8" fill="#0b131f" stroke="#1d2a3b"/>
+<text x="775" y="261.0" text-anchor="middle" font-size="15" font-weight="600" fill="#e9f0f8">Slack</text>
+<path d="M388 188.0C450 188.0 440 324.0 510 324.0H680" fill="none" stroke="#5b6b80" stroke-width="2"/>
+<path d="M680 319.0l8 5-8 5z" fill="#5b6b80"/>
+<text x="520" y="315.0" font-size="13" fill="#8796ab">prompts dropped</text>
+<rect x="694" y="304.0" width="162" height="40" rx="8" fill="#0b131f" stroke="#1d2a3b"/>
+<text x="775" y="329.0" text-anchor="middle" font-size="15" font-weight="600" fill="#e9f0f8">S3 / Kafka</text>
+<circle cx="330" cy="188.0" r="58" fill="#070c14" stroke="#7cc0f5" stroke-width="2"/>
+<g transform="translate(304.8 162.8) scale(2.1)"><path d="M12 0H12A12 12 0 0 1 20.94 4H3.06A12 12 0 0 1 12 0Z" fill="#e9f0f8"/><path d="M2.25 5H8A2 2 0 0 1 8 9H0.38A12 12 0 0 1 2.25 5Z" fill="#e9f0f8"/><path d="M0.17 10H23.83A12 12 0 0 1 23.83 14H0.17A12 12 0 0 1 0.17 10Z" fill="#7cc0f5"/><path d="M16 15H23.62A12 12 0 0 1 21.75 19H16A2 2 0 0 1 16 15Z" fill="#e9f0f8"/><path d="M3.06 20H20.94A12 12 0 0 1 12 24H12A12 12 0 0 1 3.06 20Z" fill="#e9f0f8"/></g>
+</svg>

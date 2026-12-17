@@ -1,0 +1,25 @@
+[workspace]
+resolver = "3"
+members = ["crates/otlp", "crates/router", "crates/openspans"]
+exclude = ["fuzz"]
+
+[workspace.package]
+edition = "2024"
+license = "Apache-2.0"
+version = "0.1.0"
+repository = "https://github.com/aperiodic-io/openspans"
+rust-version = "1.97"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+
+[profile.release]
+codegen-units = 4
+lto = "thin"
+
+# the bound tests allocate to MAX_VALUES: unoptimised they take half a minute
+[profile.dev]
+opt-level = 1

@@ -1,0 +1,35 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: openspans
+  labels: {app.kubernetes.io/name: openspans}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: openspans}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports:   # OTLP ingest
+        - {protocol: TCP, port: 4318}
+        - {protocol: TCP, port: 4317}
+    - from:    # admin and metrics: the namespace only
+        - podSelector: {}
+      ports:
+        - {protocol: TCP, port: 8888}
+        - {protocol: TCP, port: 9464}
+    # a Prometheus in another namespace reaches metrics (9464) only:
+    # - from:
+    #     - namespaceSelector:
+    #         matchLabels: {kubernetes.io/metadata.name: monitoring}
+    #   ports:
+    #     - {protocol: TCP, port: 9464}
+    # remote administration (8888: /v1/admin/*) is a separate, deliberate rule:
+    # - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ops}}}]
+    #   ports:
+    #     - {protocol: TCP, port: 8888}
+  egress:
+    - ports:   # DNS
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - ports:   # SaaS destinations
+        - {protocol: TCP, port: 443}
+    # in-cluster destinations are opt-in: add an egress rule for the namespace/ports you use

@@ -1,0 +1,48 @@
+# openspans: a minimal config. `openspans check --config examples/config.yaml` validates it.
+# Point an OpenTelemetry exporter at http://localhost:4318 (OTLP/HTTP, /v1/traces).
+server:
+  otlp_http: 0.0.0.0:4318
+  admin: 0.0.0.0:8888      # /healthz /readyz
+  metrics: 0.0.0.0:9464    # /metrics
+  # secrets_dir: /etc/openspans/secrets   # one file per ${secret:name}
+
+# ingest:                                # see docs/operations.md
+#   ack: { mode: delivered, timeout: 5s }    # 200 once every `required: true` destination took the spans
+#   auth:
+#     mode: bearer
+#     keys: { "${secret:acme_key}": { tenant: acme, rate_limit: { per_second: 100 } } }
+
+destinations:
+  # an OpenTelemetry Collector (or Jaeger, Tempo, ...) on this host, on a port other than the
+  # router's own 4318 (or spans would loop back into the router)
+  collector:
+    preset: otel_collector
+    url: http://localhost:4319
+    allow_private: true     # plain http and private addresses are refused unless allowed
+
+  # Langfuse Cloud: keys by reference, never written here
+  # langfuse:
+  #   preset: langfuse
+  #   region: eu            # or: us, or url: https://langfuse.internal for self-hosted
+  #   public_key: ${env:LANGFUSE_PUBLIC_KEY}
+  #   secret_key: ${secret:langfuse_secret_key}
+
+transforms:
+  pii:
+    redact:
+      patterns: [email, credit_card]
+  no_content:
+    redact:
+      content: drop         # keeps tokens, model, timing; drops the prompts and completions
+
+routing:
+  mode: all                 # every matching route sends; `first`: the first match only
+  default:
+    to: [collector]
+  routes:
+    - name: production-without-pii
+      when:
+        deployment.environment: production
+      sample: { rate: 1.0 }
+      transforms: [pii]
+      to: [collector]

@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 53c048fab880ae69cd82c7334dfd4934a8f317c8b7a09e8e801f511b5b6096a1 # shrinks to spans = [Span { trace_id: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], span_id: [0, 0, 0, 0, 0, 0, 0, 0], parent_span_id: None, name: "", kind: 0, start_ns: 0, end_ns: 0, status_code: 0, status_message: "", attributes: [], dropped_attributes: 0, events: [], dropped_events: 0, links: [], dropped_links: 0, trace_state: "", flags: 0, scope: Scope { name: "", version: "", attributes: [], dropped_attributes: 0, schema_url: "" }, resource: [], meta: Meta { received: None, passthrough: [], ack: None } }], groups = 1, strings = false
+cc af7d4217c9a3e86f1d3da8be47fa814df43df3b92d6741d7faa42ae7e368c149 # shrinks to logs = [Log { time_ns: 0, observed_ns: 0, severity_number: 0, severity_text: "", event_name: "", body: Empty, attributes: [], dropped_attributes: 0, trace_id: None, span_id: None, flags: 0, scope: Scope { name: "", version: "", attributes: [], dropped_attributes: 0, schema_url: "" }, resource: [] }], resource = [], groups = 1, strings = false, cut = Index(0)

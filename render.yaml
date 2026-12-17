@@ -1,0 +1,18 @@
+# Deploy to Render: https://render.com/deploy?repo=https://github.com/aperiodic-io/openspans
+# The quick start as a Render web service: everything it receives goes to
+# OPENSPANS_DESTINATIONS, and only requests with `Authorization: Bearer <OPENSPANS_KEY>`
+# get in. Render serves one port, so this takes OTLP/HTTP only (no gRPC). See docs/operations.md.
+services:
+  - type: web
+    name: openspans
+    runtime: image
+    image:
+      url: ghcr.io/aperiodic-io/openspans:0.2.0 # set by scripts/release.sh set-version
+    plan: starter # always on; a free instance sleeps when idle and exporters meet a cold start
+    envVars:
+      - key: OPENSPANS_KEY
+        generateValue: true # a random key: read it under the service's Environment
+      - key: OPENSPANS_DESTINATIONS
+        sync: false # asked for at deploy: name=url,name=url (OTLP/HTTP endpoints)
+      - key: PORT
+        value: "4318" # the port Render routes to: OTLP/HTTP

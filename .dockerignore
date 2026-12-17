@@ -1,0 +1,8 @@
+target/
+.git/
+.github/
+docs/
+deploy/
+fuzz/target/
+**/*.md
+!README.md

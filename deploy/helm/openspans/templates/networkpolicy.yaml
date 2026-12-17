@@ -1,0 +1,45 @@
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "openspans.fullname" . }}
+  labels: {{- include "openspans.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "openspans.selectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports:
+        - {protocol: TCP, port: 4318}
+        - {protocol: TCP, port: 4317}
+    - from:          # admin and metrics: the release's namespace
+        - podSelector: {}
+      ports:
+        - {protocol: TCP, port: 8888}
+        - {protocol: TCP, port: 9464}
+    {{- with .Values.networkPolicy.metricsFrom }}
+    - from: {{- toYaml . | nindent 8 }}
+      ports:
+        - {protocol: TCP, port: 9464}
+    {{- end }}
+    {{- with .Values.networkPolicy.adminFrom }}
+    - from: {{- toYaml . | nindent 8 }}
+      ports:
+        - {protocol: TCP, port: 8888}
+    {{- end }}
+  egress:
+    - ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - ports:
+        {{- range .Values.networkPolicy.egressPorts }}
+        - {protocol: TCP, port: {{ . }}}
+        {{- end }}
+    {{- if .Values.networkPolicy.allowInCluster }}
+    - to:
+        - namespaceSelector: {}
+    {{- end }}
+    {{- with .Values.networkPolicy.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}

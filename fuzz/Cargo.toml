@@ -1,0 +1,58 @@
+[package]
+name = "openspans-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+bytes = "1"
+http = "1"
+serde_json = "1"
+otlp = { package = "openspans-otlp", path = "../crates/otlp" }
+router = { package = "openspans-core", path = "../crates/router" }
+
+# its own workspace: the main one (and its lockfile) never builds the fuzz targets
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "otlp_protobuf"
+path = "fuzz_targets/otlp_protobuf.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "otlp_json"
+path = "fuzz_targets/otlp_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "encodings"
+path = "fuzz_targets/encodings.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "json_logs"
+path = "fuzz_targets/json_logs.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "redact"
+path = "fuzz_targets/redact.rs"
+test = false
+doc = false
+bench = false

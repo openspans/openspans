@@ -1,0 +1,310 @@
+//! Golden exports of each convention (`tests/fixtures/conventions/*.json`, OTLP JSON written to
+//! the attribute names each convention documents): what the `GenAi` view reads of them, and
+//! what each mapping keeps of them.
+use otlp::Span;
+use router::cost::Prices;
+use router::map::Mapping;
+use router::normalize::{Convention, GenAi, Msg, input_messages, output_messages};
+
+fn fixture(name: &str) -> Span {
+    let path = format!(
+        "{}/tests/fixtures/conventions/{name}.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let spans = otlp::decode_json::<Span>(&bytes).unwrap().records;
+    assert!(!spans.is_empty(), "{name}");
+    // A captured trace can hold parent/lifecycle spans too: take the model call (the span with
+    // the most attributes, e.g. Vercel's doGenerate, Pydantic AI's chat, not its parent run).
+    spans
+        .into_iter()
+        .max_by_key(|s| s.attributes.len())
+        .unwrap()
+}
+
+fn m(role: &str, text: &str) -> Msg {
+    Msg {
+        role: role.into(),
+        text: text.into(),
+    }
+}
+
+struct Want {
+    file: &'static str,
+    convention: Convention,
+    operation: &'static str,
+    provider: Option<&'static str>,
+    model: &'static str,
+    tokens: (f64, f64),
+    conversation: Option<&'static str>,
+    input: Vec<Msg>,
+    output: Vec<Msg>,
+}
+
+fn wants() -> Vec<Want> {
+    let q = m("user", "Where is my order?");
+    let a = m("assistant", "It ships today.");
+    let sys = m("system", "Be brief.");
+    vec![
+        Want {
+            file: "genai_1_37",
+            convention: Convention::GenAi137,
+            operation: "chat",
+            provider: Some("openai"),
+            model: "gpt-4o",
+            tokens: (120.0, 45.0),
+            conversation: None,
+            input: vec![sys.clone(), q.clone()],
+            output: vec![a.clone()],
+        },
+        Want {
+            file: "genai_legacy_events",
+            convention: Convention::GenAiLegacy,
+            operation: "chat",
+            provider: Some("openai"),
+            model: "gpt-4o-mini",
+            tokens: (80.0, 20.0),
+            conversation: None,
+            input: vec![sys.clone(), q.clone()],
+            output: vec![a.clone()],
+        },
+        Want {
+            file: "openllmetry",
+            convention: Convention::OpenLlmetry,
+            operation: "chat",
+            provider: Some("OpenAI"),
+            model: "gpt-4",
+            tokens: (50.0, 12.0),
+            conversation: None,
+            input: vec![sys.clone(), q.clone()],
+            output: vec![a.clone()],
+        },
+        Want {
+            file: "openinference",
+            convention: Convention::OpenInference,
+            operation: "chat",
+            provider: Some("openai"),
+            model: "gpt-4o-2024-08-06",
+            tokens: (120.0, 45.0),
+            conversation: Some("conv-oi"),
+            input: vec![sys.clone(), q.clone()],
+            output: vec![a.clone()],
+        },
+        Want {
+            file: "langfuse",
+            convention: Convention::Langfuse,
+            operation: "chat",
+            provider: None,
+            model: "claude-3-5-sonnet-20241022",
+            tokens: (200.0, 50.0),
+            conversation: Some("conv-lf"),
+            input: vec![q.clone()],
+            output: vec![a.clone()],
+        },
+        Want {
+            file: "vercel_ai",
+            convention: Convention::VercelAi,
+            operation: "chat",
+            provider: Some("openai.chat"),
+            model: "gpt-4o-mini",
+            tokens: (80.0, 20.0),
+            conversation: Some("conv-ai"),
+            input: vec![sys.clone(), q.clone()],
+            output: vec![a.clone()],
+        },
+        Want {
+            file: "pydantic_ai",
+            convention: Convention::Logfire,
+            operation: "chat",
+            provider: Some("openai"),
+            model: "gpt-4o",
+            tokens: (120.0, 45.0),
+            conversation: Some("conv-pai"),
+            input: vec![sys, q],
+            output: vec![a],
+        },
+    ]
+}
+
+/// Why: whichever SDK wrote a call, the view says the same things about it: what it was, to
+/// whom, how many tokens, and what was said.
+#[test]
+fn each_convention_s_golden_export_fills_the_view() {
+    for w in wants() {
+        let sp = fixture(w.file);
+        let g = GenAi::of(&sp, Some(Prices::builtin()));
+        assert_eq!(g.convention, w.convention, "{}", w.file);
+        assert_eq!(g.operation.as_deref(), Some(w.operation), "{}", w.file);
+        assert_eq!(g.provider.as_deref(), w.provider, "{}", w.file);
+        assert_eq!(g.request_model.as_deref(), Some(w.model), "{}", w.file);
+        assert_eq!(
+            (g.input_tokens, g.output_tokens),
+            (Some(w.tokens.0), Some(w.tokens.1)),
+            "{}",
+            w.file
+        );
+        assert_eq!(g.conversation_id.as_deref(), w.conversation, "{}", w.file);
+        assert_eq!(input_messages(&sp), w.input, "{}", w.file);
+        assert_eq!(output_messages(&sp), w.output, "{}", w.file);
+        assert!(
+            g.has_content && !g.error && g.cost_usd.is_some(),
+            "{}: {g:?}",
+            w.file
+        );
+        assert!(
+            g.duration_ms > 0.0 && g.duration_ms < 10_000.0,
+            "{}: duration {:?}",
+            w.file,
+            g.duration_ms
+        );
+    }
+}
+
+/// Why: the response model, tags, and a stated cost come from where each convention puts them.
+#[test]
+fn models_tags_and_stated_costs_are_read_where_each_convention_puts_them() {
+    let g = GenAi::of(&fixture("genai_1_37"), None);
+    assert_eq!(g.response_model.as_deref(), Some("gpt-4o-2024-08-06"));
+    let lf = GenAi::of(&fixture("langfuse"), None);
+    assert_eq!(
+        lf.cost_usd,
+        Some(0.00135),
+        "a stated cost is kept, not priced again"
+    );
+    let names: Vec<_> = lf.tags.iter().map(|(k, _)| k.as_str()).collect();
+    assert_eq!(names, ["checkout", "beta"]);
+    let oi = GenAi::of(&fixture("openinference"), None);
+    assert_eq!(oi.tags.len(), 2);
+    assert_eq!(
+        GenAi::of(&fixture("vercel_ai"), None)
+            .response_model
+            .as_deref(),
+        Some("gpt-4o-mini-2024-07-18")
+    );
+    assert!(
+        GenAi::of(&fixture("genai_1_37"), None).cost_usd.is_none(),
+        "without prices a cost is not guessed"
+    );
+}
+
+/// Why: a destination's dialect keeps what it claims of every convention's export: the model,
+/// tokens, operation, conversation and each message's role and text.
+#[test]
+fn every_mapping_keeps_what_it_claims_of_every_convention() {
+    for w in wants() {
+        let sp = fixture(w.file);
+        let before = GenAi::of(&sp, None);
+        for map in [
+            Mapping::Genai137,
+            Mapping::GenaiLegacy,
+            Mapping::OpenInference,
+            Mapping::Langfuse,
+        ] {
+            let out = map.apply(sp.clone()).unwrap();
+            let after = GenAi::of(&out, None);
+            let at = format!("{} -> {map:?}", w.file);
+            assert_eq!(
+                (
+                    &before.request_model,
+                    before.input_tokens,
+                    before.output_tokens
+                ),
+                (
+                    &after.request_model,
+                    after.input_tokens,
+                    after.output_tokens
+                ),
+                "{at}"
+            );
+            assert_eq!(after.operation.as_deref(), Some("chat"), "{at}");
+            assert_eq!(before.conversation_id, after.conversation_id, "{at}");
+            assert_eq!(input_messages(&out), w.input, "{at}");
+            assert_eq!(output_messages(&out), w.output, "{at}");
+            assert_eq!(
+                map.apply(out.clone()).unwrap(),
+                out,
+                "{at}: mapping again changes nothing"
+            );
+        }
+        assert!(Mapping::GenaiOnly.apply(sp.clone()).is_some());
+        assert_eq!(Mapping::None.apply(sp.clone()), Some(sp));
+    }
+}
+
+fn pi_trace() -> Vec<Span> {
+    let path = format!(
+        "{}/tests/fixtures/conventions/pi.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let mut spans = otlp::decode_json::<Span>(&std::fs::read(path).unwrap())
+        .unwrap()
+        .records;
+    // (the extension also exports pi.otel.lifecycle spans; the convention fixtures are its runs)
+    spans.retain(|s| s.name.starts_with("pi.coding."));
+    spans
+}
+
+/// Why: a real pi-otel coding trace (run, model message, tool call; Durable spans are covered by
+/// normalize's unit tests) reads as an agent's work: what each span was, the provider and model,
+/// the tool, and no cost or tokens (pi-otel sends those as metrics only).
+#[test]
+fn pi_golden_trace_fills_the_view() {
+    let spans = pi_trace();
+    let by_name = |name: &str| {
+        let s = spans.iter().find(|s| s.name == name).unwrap();
+        GenAi::of(s, None)
+    };
+    let v: Vec<GenAi> = spans.iter().map(|s| GenAi::of(s, None)).collect();
+    assert!(
+        v.iter()
+            .all(|g| g.convention == Convention::Pi && g.is_genai())
+    );
+    let run = by_name("pi.coding.run");
+    let model = by_name("pi.coding.model");
+    let tool = by_name("pi.coding.tool");
+    assert_eq!(run.operation.as_deref(), Some("invoke_agent"));
+    assert_eq!(run.agent_name.as_deref(), Some("pi"));
+    assert_eq!(model.operation.as_deref(), Some("chat"));
+    assert_eq!(model.provider.as_deref(), Some("anthropic"));
+    assert_eq!(model.request_model.as_deref(), Some("claude-sonnet-4-5"));
+    assert_eq!(
+        model.response_model.as_deref(),
+        Some("claude-sonnet-4-5-20250929")
+    );
+    assert_eq!(tool.operation.as_deref(), Some("execute_tool"));
+    assert_eq!(tool.tool_name.as_deref(), Some("bash"));
+    assert!(v.iter().all(|g| !g.error && !g.has_content));
+    assert!(
+        v.iter()
+            .all(|g| g.input_tokens.is_none() && g.cost_usd.is_none())
+    );
+    assert!(model.duration_ms > 0.0);
+}
+
+/// Why: each dialect keeps the Pi model call's model and operation, never rewrites a Pi span
+/// into a different convention's view twice, and `genai_only` keeps the whole trace.
+#[test]
+fn pi_trace_survives_every_mapping() {
+    for sp in pi_trace() {
+        let before = GenAi::of(&sp, None);
+        for map in [
+            Mapping::Genai137,
+            Mapping::GenaiLegacy,
+            Mapping::OpenInference,
+            Mapping::Langfuse,
+        ] {
+            let out = map.apply(sp.clone()).unwrap();
+            let after = GenAi::of(&out, None);
+            let at = format!("{} -> {map:?}", sp.name);
+            assert_eq!(before.request_model, after.request_model, "{at}");
+            assert_eq!(before.tool_name, after.tool_name, "{at}");
+            assert_eq!(before.operation, after.operation, "{at}");
+            assert_eq!(map.apply(out.clone()).unwrap(), out, "{at}: idempotent");
+        }
+        assert!(
+            Mapping::GenaiOnly.apply(sp.clone()).is_some(),
+            "{}",
+            sp.name
+        );
+    }
+}

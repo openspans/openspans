@@ -1,0 +1,20 @@
+# Local collectors with room for overlapping sends. See docs/performance.md.
+shutdown: {grace: 0s}
+server:
+  otlp_grpc: 127.0.0.1:0
+  otlp_http: 127.0.0.1:24318
+  admin: 127.0.0.1:28888
+  metrics: 127.0.0.1:29464
+destinations:
+  plain:    { preset: otel_collector, url: "http://127.0.0.1:19001", max_in_flight: 16, allow_private: true }
+  redacted: { preset: otel_collector, url: "http://127.0.0.1:19002", batch: {linger: 1ms}, allow_private: true }
+transforms:
+  pii:
+    redact:
+      patterns: [email, phone, credit_card, ssn, iban, ip, api_key, jwt]
+routing:
+  default:
+    to: [plain]
+  routes:
+    - { name: to-plain, when: {}, to: [plain] }
+    - { name: to-redacted, when: {}, transforms: [pii], to: [redacted] }

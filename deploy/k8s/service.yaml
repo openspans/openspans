@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: openspans
+  labels: {app.kubernetes.io/name: openspans}
+spec:
+  selector: {app.kubernetes.io/name: openspans}
+  ports:
+    - {name: otlp-http, port: 4318, targetPort: otlp-http, appProtocol: http}
+    - {name: otlp-grpc, port: 4317, targetPort: otlp-grpc, appProtocol: kubernetes.io/h2c}
+    - {name: metrics, port: 9464, targetPort: metrics}

@@ -1,0 +1,18 @@
+{
+  "ai": {
+    "proxy": {
+      "meta": {"provider_name": "openai", "request_model": "gpt-4o", "response_model": "gpt-4o-2024-08-06", "request_mode": "oneshot", "llm_latency": 812, "plugin_id": "0f6a1b9c-1111-4c1c-8e7e-2e3f4a5b6c7d"},
+      "usage": {"prompt_tokens": 120, "completion_tokens": 33, "total_tokens": 153, "cost": 0.0021},
+      "payload": {
+        "request": "{\"messages\":[{\"role\":\"user\",\"content\":\"Summarise our refund policy\"}]}",
+        "response": "{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"role\":\"assistant\",\"content\":\"Refunds within 30 days.\"}}]}"
+      }
+    }
+  },
+  "started_at": 1766000300000,
+  "latencies": {"request": 950, "kong": 4, "proxy": 880},
+  "request": {"id": "9d6c8f3a2b7e41f0a1c2d3e4f5061728", "method": "POST", "uri": "/chat"},
+  "response": {"status": 200},
+  "service": {"name": "llm-service"},
+  "route": {"name": "chat"}
+}

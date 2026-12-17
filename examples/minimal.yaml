@@ -1,0 +1,11 @@
+# The smallest useful config: everything goes to one OpenTelemetry Collector (or Jaeger, Tempo...).
+# Check it:  openspans check --config examples/minimal.yaml
+destinations:
+  collector:
+    preset: otel_collector
+    url: http://localhost:4319      # not 4318: that is this router's own port
+    allow_private: true     # plain http / private addresses are refused unless allowed
+
+routing:
+  default:
+    to: [collector]

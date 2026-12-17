@@ -1,0 +1,17 @@
+{{- if not .Values.existingConfigMap }}
+{{- /* A mounted Secret is read through server.secrets_dir, for ${secret:name} in the config. */ -}}
+{{- $config := deepCopy .Values.config }}
+{{- if .Values.secrets.existingSecret }}
+{{- $server := default (dict) $config.server }}
+{{- $_ := set $server "secrets_dir" (default .Values.secrets.mountPath $server.secrets_dir) }}
+{{- $_ := set $config "server" $server }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "openspans.fullname" . }}
+  labels: {{- include "openspans.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+{{ toYaml $config | indent 4 }}
+{{- end }}

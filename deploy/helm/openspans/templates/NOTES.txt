@@ -1,0 +1,9 @@
+openspans {{ .Chart.AppVersion }} installed as {{ include "openspans.fullname" . }}.
+
+Send OTLP traces to:
+  HTTP: http://{{ include "openspans.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.otlpHttpPort }}
+  gRPC: {{ include "openspans.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.otlpGrpcPort }}
+
+Check it:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "openspans.fullname" . }} 9464:9464
+  curl localhost:9464/metrics

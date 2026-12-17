@@ -1,0 +1,49 @@
+[package]
+name = "openspans"
+description = "A stateless router for LLM and agent traces"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[[bin]]
+name = "openspans"
+path = "src/main.rs"
+
+[[test]]
+name = "acceptance"
+path = "tests/acceptance/main.rs"
+
+[features]
+# every destination in the released binary; `--no-default-features` for a slim one
+default = ["kafka", "nats"]
+kafka = ["router/kafka"]
+nats = ["router/nats"]
+
+[dependencies]
+anyhow = "1"
+bytes = "1"
+clap = { version = "4", features = ["derive", "env"] }
+http-body-util = "0.1"
+hyper = { version = "1", features = ["server", "http1", "http2"] }
+hyper-util = { version = "0.1", features = ["tokio", "server-auto", "server-graceful", "service"] }
+otlp = { package = "openspans-otlp", path = "../otlp" }
+router = { package = "openspans-core", path = "../router" }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
+
+[dev-dependencies]
+hyper = { version = "1", features = ["client", "http2"] }
+hyper-util = { version = "0.1", features = ["tokio", "client-legacy", "http2"] }
+flate2 = "1"
+hmac = "0.12"
+sha2 = "0.10"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+tempfile = "3"
+tokio = { version = "1", features = ["full"] }
+
+[lints]
+workspace = true

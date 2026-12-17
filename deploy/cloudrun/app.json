@@ -1,0 +1,29 @@
+{
+  "name": "openspans",
+  "env": {
+    "OPENSPANS_DESTINATIONS": {
+      "description": "Where to send traces: name=url,name=url (OTLP/HTTP endpoints)",
+      "order": 1
+    },
+    "OPENSPANS_KEY": {
+      "description": "The ingest key exporters send as Authorization: Bearer <key>",
+      "generator": "secret"
+    }
+  },
+  "options": {
+    "allow-unauthenticated": true,
+    "port": 4318,
+    "memory": "1Gi",
+    "cpu": "1"
+  },
+  "build": {
+    "skip": true
+  },
+  "hooks": {
+    "prebuild": {
+      "commands": [
+        "docker pull ghcr.io/aperiodic-io/openspans:0.2.0 && docker tag ghcr.io/aperiodic-io/openspans:0.2.0 \"$IMAGE_URL\""
+      ]
+    }
+  }
+}

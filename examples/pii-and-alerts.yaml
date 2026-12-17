@@ -1,0 +1,43 @@
+# Redact PII for one destination only, and send errors to Slack.
+# Check it:  SLACK_WEBHOOK=https://hooks.slack.com/services/T/B/x LANGFUSE_PUBLIC_KEY=pk LANGFUSE_SECRET_KEY=sk \
+#              PII_KEY=$(openssl rand -base64 32) openspans check --config examples/pii-and-alerts.yaml
+destinations:
+  langfuse:
+    preset: langfuse
+    region: eu
+    public_key: ${env:LANGFUSE_PUBLIC_KEY}
+    secret_key: ${env:LANGFUSE_SECRET_KEY}
+    required: true           # with ingest.ack.mode: delivered, a 200 waits for this one
+    map: langfuse
+
+  datadog:
+    preset: datadog_llmobs
+    api_key: ${env:DD_API_KEY}
+    map: genai_1_37
+
+  slack:
+    preset: slack            # one short message per span
+    url: ${env:SLACK_WEBHOOK}
+
+transforms:
+  pii:
+    redact:
+      patterns: [email, phone, credit_card, ssn, api_key, jwt]
+      with: hash             # stable hashes, so redacted values can still be joined
+      key: ${env:PII_KEY}
+    user_identity: drop
+
+# mode: all (default): a span goes to the union of every route it matches.
+# `default` is only for spans that match no route.
+routing:
+  routes:
+    - name: langfuse-all
+      when: {}
+      to: [langfuse]
+    - name: datadog-redacted
+      when: {environment: production}
+      transforms: [pii]
+      to: [datadog]
+    - name: errors-to-slack
+      when: {status: error}
+      to: [slack]

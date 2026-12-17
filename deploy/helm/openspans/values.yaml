@@ -1,0 +1,111 @@
+image:
+  repository: ghcr.io/aperiodic-io/openspans
+  tag: ""            # defaults to .Chart.AppVersion
+  # Pin the image by content: renders `repository@digest` and ignores `tag` (the registry resolves
+  # the digest alone). Take it from `docker buildx imagetools inspect <repository>:<tag>`.
+  digest: ""         # e.g. sha256:0123...
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+replicaCount: 2
+
+# Router config rendered into a ConfigMap, as a YAML map. Ignored if existingConfigMap is set.
+config:
+  server:
+    otlp_http: 0.0.0.0:4318
+    otlp_grpc: 0.0.0.0:4317
+    admin: 0.0.0.0:8888
+    metrics: 0.0.0.0:9464
+  destinations:
+    collector:
+      preset: otel_collector
+      url: http://otel-collector.observability.svc:4318
+      allow_private: true
+  routing:
+    default:
+      to: [collector]
+# Use a ConfigMap you manage (must contain key config.yaml).
+existingConfigMap: ""
+
+# Existing Secret whose keys are mounted as files at secrets.mountPath. When set, the chart adds
+# server.secrets_dir (= mountPath) to the rendered config: reference a key as ${secret:<key>}.
+# (With existingConfigMap, set server.secrets_dir yourself.)
+secrets:
+  existingSecret: ""
+  mountPath: /etc/openspans-secrets
+
+extraEnv: []
+extraEnvFrom: []
+
+service:
+  type: ClusterIP
+  otlpHttpPort: 4318
+  otlpGrpcPort: 4317
+  metricsPort: 9464
+  annotations: {}
+
+resources:
+  requests: {cpu: 100m, memory: 128Mi}
+  limits: {cpu: "1", memory: 512Mi}
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+
+pdb:
+  enabled: true
+  minAvailable: 1
+
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  labels: {}
+
+networkPolicy:
+  enabled: false
+  egressPorts: [443]
+  allowInCluster: false
+  # Ingest (4317, 4318) is open to everyone. The metrics (9464) and admin (8888: /healthz,
+  # /readyz, /v1/admin/*, reload) ports are open to the release's namespace only. Two independent
+  # lists add `from` peers, each to its own port:
+  # metricsFrom reaches 9464 only. A Prometheus in another namespace:
+  #   metricsFrom:
+  #     - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+  metricsFrom: []
+  # adminFrom reaches 8888 only: remote administration, off by default.
+  # Kubelet probes (/healthz, /readyz on 8888) come from the node: Calico, Cilium, kindnet and the
+  # cloud CNIs allow node-originated traffic. If yours does not, add the node CIDR here:
+  #   adminFrom:
+  #     - ipBlock: {cidr: 10.0.0.0/16}
+  adminFrom: []
+  # Extra egress rules, appended as given (an in-cluster destination on its port, say):
+  #   extraEgress:
+  #     - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: backend}}}]
+  #       ports: [{protocol: TCP, port: 4318}]
+  extraEgress: []
+
+terminationGracePeriodSeconds: 40
+preStopSleepSeconds: 5
+
+podAnnotations: {}
+podLabels: {}
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile: {type: RuntimeDefault}
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  capabilities: {drop: [ALL]}
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+topologySpreadConstraints: []

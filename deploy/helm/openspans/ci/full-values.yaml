@@ -1,0 +1,17 @@
+replicaCount: 3
+autoscaling: {enabled: true, minReplicas: 2, maxReplicas: 5, targetCPUUtilizationPercentage: 60}
+serviceMonitor: {enabled: true, labels: {release: prometheus}}
+networkPolicy: {enabled: true}
+secrets: {existingSecret: openspans-secrets}
+extraEnv:
+  - {name: RUST_LOG, value: info}
+config:
+  server: {otlp_http: 0.0.0.0:4318, otlp_grpc: 0.0.0.0:4317, admin: 0.0.0.0:8888, metrics: 0.0.0.0:9464}
+  destinations:
+    jaeger: {preset: jaeger, url: "http://jaeger:4318", allow_private: true}
+    langfuse:
+      preset: langfuse
+      region: eu
+      public_key: ${secret:langfuse_public_key}
+      secret_key: ${secret:langfuse_secret_key}
+  routing: {default: {to: [jaeger, langfuse]}}

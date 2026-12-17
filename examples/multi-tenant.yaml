@@ -1,0 +1,38 @@
+# Several teams share one router: a key per team, its own rate limit, its own destination.
+# Check it:  ACME_KEY=a BETA_KEY=b openspans check --config examples/multi-tenant.yaml
+ingest:
+  auth:
+    mode: bearer             # exporters send  Authorization: Bearer <key>
+    keys:
+      ${env:ACME_KEY}: {tenant: acme, environment: prod, rate_limit: {per_second: 200}}
+      ${env:BETA_KEY}: {tenant: beta, rate_limit: {per_second: 50}, allowed_cidrs: [10.0.0.0/8]}
+
+destinations:
+  acme-collector:
+    preset: otel_collector
+    url: http://acme-otel.internal:4318
+    allow_private: true
+  beta-collector:
+    preset: otel_collector
+    url: http://beta-otel.internal:4318
+    allow_private: true
+  shared-audit:
+    kind: webhook
+    url: https://audit.example.com/llm
+    format: canonical
+
+transforms:
+  tag:
+    enrich: {cost: true, route: true}
+
+routing:
+  default:
+    to: [shared-audit]     # spans of no known tenant
+  routes:
+    - name: acme
+      when: {tenant: acme}
+      transforms: [tag]
+      to: [acme-collector, shared-audit]
+    - name: beta
+      when: {tenant: beta}
+      to: [beta-collector, shared-audit]

@@ -1,0 +1,452 @@
+//! Which spans a route takes, what is hidden or reshaped for each destination, and what is
+//! counted: the routing, transform and mapping promises as an operator meets them.
+use crate::support::*;
+use otlp::{Span, Value};
+use std::process::Stdio;
+
+fn dest(name: &str, d: &Destination, extra: &str) -> String {
+    format!(
+        "  {name}:\n    url: {}\n    allow_private: true\n    batch: {{linger: 20ms}}\n    retry: {{max_attempts: 2, max_backoff: 100ms, timeout: 500ms}}\n{extra}",
+        d.url()
+    )
+}
+
+fn s(v: &str) -> Value {
+    Value::Str(v.into())
+}
+
+/// An LLM call as an OpenTelemetry GenAI instrumentation sends it, trace `n`.
+fn llm(n: u8, model: &str, env: &str, prompt: &str) -> Span {
+    Span {
+        trace_id: [n; 16],
+        span_id: [n; 8],
+        name: "chat".into(),
+        start_ns: 1,
+        end_ns: 2_000_000,
+        attributes: vec![
+            ("gen_ai.operation.name".into(), s("chat")),
+            ("gen_ai.request.model".into(), s(model)),
+            ("gen_ai.usage.input_tokens".into(), Value::Int(1_000_000)),
+            ("gen_ai.usage.output_tokens".into(), Value::Int(0)),
+            (
+                "gen_ai.input.messages".into(),
+                s(&format!(
+                    r#"[{{"role":"user","parts":[{{"type":"text","content":"{prompt}"}}]}}]"#
+                )),
+            ),
+            ("user.email".into(), s("someone@example.com")),
+        ],
+        resource: vec![("deployment.environment".to_string(), s(env))].into(),
+        ..Span::default()
+    }
+}
+
+fn attr(sp: &Span, k: &str) -> Option<Value> {
+    sp.attributes
+        .iter()
+        .find(|(n, _)| n == k)
+        .map(|(_, v)| v.clone())
+}
+
+fn models(d: &Destination) -> Vec<String> {
+    let mut m: Vec<String> = (d.spans.lock().unwrap().iter())
+        .filter_map(|sp| match attr(sp, "gen_ai.request.model") {
+            Some(Value::Str(m)) => Some(m),
+            _ => None,
+        })
+        .collect();
+    m.sort();
+    m
+}
+
+/// A route written the way untrace's are (`model`, `environment`, `cost`, `latency_ms`, `error`,
+/// `tags`) takes exactly the spans that say so, the others go to the default route, and a span
+/// no route and no default takes is counted.
+#[tokio::test]
+async fn untrace_style_conditions_pick_the_spans_a_route_takes() {
+    let (prod, rest) = (
+        Destination::start(Answer::Ok).await,
+        Destination::start(Answer::Ok).await,
+    );
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "destinations:\n{}{}routing:\n  mode: first\n  default: {{to: [rest]}}\n  routes:\n    - name: prod-gpt\n      when: {{model: 'gpt-*', environment: production, cost: '> 1'}}\n      to: [prod]\n    - name: failures\n      when: {{error: true}}\n      to: [prod]\n",
+            dest("prod", &prod, ""),
+            dest("rest", &rest, "")
+        ))
+    })
+    .await;
+    let mut failing = llm(4, "claude-3-5-haiku", "staging", "x");
+    failing.status_code = 2;
+    router
+        .send(&[
+            llm(1, "gpt-4o", "production", "x"),
+            llm(2, "gpt-4o", "staging", "x"),
+            llm(3, "claude-3-5-haiku", "production", "x"),
+            failing,
+        ])
+        .await;
+    wait_until("delivery", || prod.received() == 2 && rest.received() == 2).await;
+    assert_eq!(models(&prod), ["claude-3-5-haiku", "gpt-4o"]);
+    assert_eq!(models(&rest), ["claude-3-5-haiku", "gpt-4o"]);
+    router
+        .wait_metric(
+            "router_spans_total{destination=\"prod\",outcome=\"delivered\"}",
+            2,
+        )
+        .await;
+}
+
+/// What one destination must not receive, it does not, whichever convention wrote it and
+/// wherever it sits; another destination of the same spans gets them whole.
+#[tokio::test]
+async fn pii_and_content_are_gone_for_one_destination_and_whole_for_another() {
+    let (safe, raw) = (
+        Destination::start(Answer::Ok).await,
+        Destination::start(Answer::Ok).await,
+    );
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "destinations:\n{}{}transforms:\n  pii:\n    redact: {{patterns: [email, credit_card, ssn, api_key, iban], with: hash, key: pii-key}}\n    user_identity: drop\n  nocontent: {{redact: {{content: drop}}}}\nrouting:\n  routes:\n    - {{name: safe, to: [safe], transforms: [pii, nocontent]}}\n    - {{name: raw, to: [raw]}}\n",
+            dest("safe", &safe, ""),
+            dest("raw", &raw, "")
+        ))
+    })
+    .await;
+    let mut sp = llm(
+        1,
+        "gpt-4o",
+        "production",
+        "card 4111 1111 1111 1111 mail me@x.io key sk-ant-api03-abcdefghijklmnopqrstuvwx",
+    );
+    sp.attributes.push((
+        "note".into(),
+        s("ssn 123-45-6789 and GB82 WEST 1234 5698 7654 32"),
+    ));
+    sp.events.push(otlp::Event {
+        time_ns: 1,
+        name: "gen_ai.user.message".into(),
+        attributes: vec![("content".into(), s("me@x.io"))],
+    });
+    router.send(&[sp]).await;
+    wait_until("both destinations", || {
+        safe.received() == 1 && raw.received() == 1
+    })
+    .await;
+    let got = safe.spans.lock().unwrap()[0].clone();
+    assert!(
+        attr(&got, "gen_ai.input.messages").is_none(),
+        "content dropped"
+    );
+    assert!(attr(&got, "user.email").is_none(), "identity dropped");
+    assert!(got.events[0].attributes.is_empty(), "event content dropped");
+    let Some(Value::Str(note)) = attr(&got, "note") else {
+        panic!("note")
+    };
+    assert!(note.contains("[SSN:") && note.contains("[IBAN:"), "{note}");
+    let all = format!("{got:?}");
+    for leaked in [
+        "123-45-6789",
+        "GB82",
+        "4111",
+        "me@x.io",
+        "sk-ant",
+        "someone@example.com",
+    ] {
+        assert!(
+            !all.contains(leaked),
+            "{leaked} reached the destination: {all}"
+        );
+    }
+    let whole = raw.spans.lock().unwrap()[0].clone();
+    assert!(
+        format!("{whole:?}").contains("4111 1111 1111 1111")
+            && attr(&whole, "user.email").is_some()
+    );
+    assert_eq!(note, {
+        // (a hash is stable: the same text, the same label, a second time)
+        router
+            .send(&[{
+                let mut again = llm(2, "gpt-4o", "production", "p");
+                again.attributes.push((
+                    "note".into(),
+                    s("ssn 123-45-6789 and GB82 WEST 1234 5698 7654 32"),
+                ));
+                again
+            }])
+            .await;
+        wait_until("the second span", || safe.received() == 2).await;
+        let Some(Value::Str(n)) = attr(&safe.spans.lock().unwrap()[1], "note") else {
+            panic!("note")
+        };
+        n
+    });
+}
+
+/// A destination's `map` rewrites the span into the dialect it reads, after the route's
+/// transforms, for it alone; costs are enriched where the span states none.
+#[tokio::test]
+async fn a_destination_s_map_reshapes_spans_for_it_alone() {
+    let (lf, plain) = (
+        Destination::start(Answer::Ok).await,
+        Destination::start(Answer::Ok).await,
+    );
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "destinations:\n{}{}transforms:\n  priced: {{enrich: {{cost: true, tenant: acme, route: true}}, redact: {{patterns: [email]}}}}\nrouting:\n  routes:\n    - {{name: all, to: [lf, plain], transforms: [priced]}}\n",
+            dest("lf", &lf, "    map: langfuse\n"),
+            dest("plain", &plain, "")
+        ))
+    })
+    .await;
+    router
+        .send(&[llm(1, "gpt-4o", "production", "mail me@x.io")])
+        .await;
+    wait_until("both", || lf.received() == 1 && plain.received() == 1).await;
+    let (a, b) = (
+        lf.spans.lock().unwrap()[0].clone(),
+        plain.spans.lock().unwrap()[0].clone(),
+    );
+    assert_eq!(attr(&a, "langfuse.observation.type"), Some(s("generation")));
+    assert_eq!(
+        attr(&a, "langfuse.observation.model.name"),
+        Some(s("gpt-4o"))
+    );
+    assert_eq!(
+        attr(&a, "langfuse.observation.input"),
+        Some(s(r#"[{"content":"mail [REDACTED]","role":"user"}]"#))
+    );
+    assert!(attr(&a, "gen_ai.input.messages").is_none());
+    assert_eq!(attr(&a, "gen_ai.usage.cost"), Some(Value::Double(2.5)));
+    assert_eq!(
+        (attr(&a, "router.tenant"), attr(&a, "router.route")),
+        (Some(s("acme")), Some(s("all")))
+    );
+    assert!(
+        attr(&b, "langfuse.observation.type").is_none()
+            && attr(&b, "gen_ai.input.messages").is_some()
+    );
+    assert_eq!(attr(&b, "gen_ai.usage.cost"), Some(Value::Double(2.5)));
+}
+
+/// `genai_only` and a spent budget drop spans, and every drop is counted (`filtered`).
+#[tokio::test]
+async fn filtered_and_over_budget_spans_are_counted() {
+    let (g, capped) = (
+        Destination::start(Answer::Ok).await,
+        Destination::start(Answer::Ok).await,
+    );
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "destinations:\n{}{}routing:\n  routes:\n    - {{name: genai, to: [g]}}\n    - {{name: capped, budget: {{cost_usd_per_day: 2.0}}, to: [capped]}}\n",
+            dest("g", &g, "    map: genai_only\n"),
+            dest("capped", &capped, "")
+        ))
+    })
+    .await;
+    let health = Span {
+        trace_id: [9; 16],
+        span_id: [9; 8],
+        name: "GET /health".into(),
+        ..Span::default()
+    };
+    router
+        .send(&[
+            llm(1, "gpt-4o", "p", "a"),
+            llm(2, "gpt-4o", "p", "b"),
+            health,
+        ])
+        .await;
+    // (one call is 2.5 USD: the first spends the day's 2.0, the other two are over it)
+    router
+        .wait_metric(
+            "router_spans_total{destination=\"g\",outcome=\"delivered\"}",
+            2,
+        )
+        .await;
+    router
+        .wait_metric(
+            "router_spans_total{destination=\"g\",outcome=\"filtered\"}",
+            1,
+        )
+        .await;
+    router
+        .wait_metric(
+            "router_spans_total{destination=\"capped\",outcome=\"delivered\"}",
+            1,
+        )
+        .await;
+    router
+        .wait_metric(
+            "router_spans_total{destination=\"capped\",outcome=\"filtered\"}",
+            2,
+        )
+        .await;
+    assert_eq!((g.received(), capped.received()), (2, 1));
+}
+
+/// An A/B split gives each trace to exactly one of two destinations, and a conversation
+/// stays whole under `per_session`.
+#[tokio::test]
+async fn an_ab_split_is_disjoint_and_a_session_stays_whole() {
+    let (a, b, kept) = (
+        Destination::start(Answer::Ok).await,
+        Destination::start(Answer::Ok).await,
+        Destination::start(Answer::Ok).await,
+    );
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "destinations:\n{}{}{}routing:\n  routes:\n    - {{name: a, sample: {{rate: 0.5, salt: exp1}}, to: [a]}}\n    - {{name: b, sample: {{rate: 0.5, salt: exp1, offset: 0.5}}, to: [b]}}\n    - {{name: sessions, sample: {{mode: per_session, rate: 0.5}}, to: [kept]}}\n",
+            dest("a", &a, ""),
+            dest("b", &b, ""),
+            dest("kept", &kept, "")
+        ))
+    })
+    .await;
+    let mut spans = vec![];
+    for t in 0..40u8 {
+        let mut sp = llm(t + 1, "gpt-4o", "p", "x");
+        // (three traces of each of ten conversations)
+        sp.attributes
+            .push(("session.id".into(), s(&format!("conv-{}", t % 10))));
+        spans.push(sp);
+    }
+    router.send(&spans).await;
+    router
+        .wait_metrics_contain(&[
+            "destination=\"a\",outcome=\"sampled_out\"",
+            "destination=\"kept\",outcome=\"sampled_out\"",
+        ])
+        .await;
+    wait_until("the split", || a.received() + b.received() == 40).await;
+    let ids = |d: &Destination| {
+        d.spans
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|s| s.trace_id[0])
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    assert!(ids(&a).is_disjoint(&ids(&b)) && !ids(&a).is_empty() && !ids(&b).is_empty());
+    let conv = |sp: &Span| attr(sp, "session.id");
+    let kept_conv: std::collections::BTreeSet<String> = kept
+        .spans
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|sp| match conv(sp) {
+            Some(Value::Str(c)) => Some(c),
+            _ => None,
+        })
+        .collect();
+    let per_conv: Vec<usize> = kept_conv
+        .iter()
+        .map(|c| {
+            kept.spans
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|sp| conv(sp) == Some(s(c)))
+                .count()
+        })
+        .collect();
+    assert!(
+        per_conv.iter().all(|n| *n == 4),
+        "a kept conversation is whole: {per_conv:?}"
+    );
+    assert!(
+        !kept_conv.is_empty() && kept_conv.len() < 10,
+        "{kept_conv:?}"
+    );
+}
+
+/// A config that would hash with two keys for one destination, or that asks for what is not
+/// built, stops the router before it listens, saying why.
+#[test]
+fn routing_configs_that_would_not_hold_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let dests = "destinations: {a: {url: 'https://x.example.com'}}\n";
+    for (bad, why) in [
+        (
+            "transforms: {h1: {redact: {patterns: [email], with: hash, key: k1}}, h2: {redact: {patterns: [phone], with: hash, key: k2}}}\nrouting: {routes: [{name: r, to: [a], transforms: [h1, h2]}]}",
+            "different keys",
+        ),
+        ("routing: {trace_scope: trace}", "trace_scope"),
+        (
+            "routing: {routes: [{name: r, to: [a], when: {model: {regex: '('}}}]}",
+            "regex",
+        ),
+        (
+            "routing: {routes: [{name: r, to: [a], sample: {mode: reservoir}}]}",
+            "sample.traces",
+        ),
+        (
+            "routing: {routes: [{name: r, to: [a], when: {genai.nope: 1}}]}",
+            "genai.nope",
+        ),
+        (
+            "transforms: {e: {encrypt: {fields: [a], key: short}}}",
+            "encrypt.key",
+        ),
+        (
+            "destinations: {b: {url: 'https://x.example.com', map: datadog}}",
+            "unknown variant `datadog`",
+        ),
+    ] {
+        let text = if bad.starts_with("destinations") {
+            bad.to_string()
+        } else {
+            format!("{dests}{bad}")
+        };
+        let path = write(dir.path(), "bad.yaml", &text);
+        let out = binary()
+            .args(["check", "--config"])
+            .arg(&path)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .unwrap();
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(out.status.code(), Some(2), "{bad}\n{said}");
+        assert!(said.contains(why), "{bad}: wanted {why:?} in\n{said}");
+    }
+}
+
+/// A budget counts USD, fractions included: three spans of 0.0000005 USD pass a 0.000001 USD
+/// limit after two, so the third is filtered (whole-microdollar rounding would have lost them).
+#[tokio::test]
+async fn fractional_costs_spend_the_budget() {
+    let a = Destination::start(Answer::Ok).await;
+    let router=Router::spawn(|p|p.config(&format!("destinations:\n{}routing:\n  routes:\n    - {{name: limited, budget: {{cost_usd_per_day: 0.000001}}, to: [a]}}\n",dest("a",&a,"")))).await;
+    let mut s = span(1, "tiny");
+    s.attributes
+        .push(("gen_ai.usage.cost".into(), Value::Double(0.0000005)));
+    router.send(&[s.clone(), s.clone(), s]).await;
+    assert_eq!(
+        router
+            .metric("router_spans_total{destination=\"a\",outcome=\"filtered\"}")
+            .await,
+        Some(1)
+    );
+}
+
+#[tokio::test]
+async fn sampler_warns_once_when_decisions_stop_fitting() {
+    let a = Destination::start(Answer::Ok).await;
+    let r=Router::spawn(|p|p.config(&format!("destinations:\n{}routing:\n  routes:\n    - {{name: limited, sample: {{mode: reservoir, traces: 1}}, to: [a]}}\n",dest("a",&a,"")))).await;
+    for batch in 0..65u128 {
+        let spans: Vec<_> = (1..=1024)
+            .map(|i| Span {
+                trace_id: (batch * 1024 + i).to_be_bytes(),
+                span_id: [1; 8],
+                ..Default::default()
+            })
+            .collect();
+        assert_eq!(r.send(&spans).await.status(), 200);
+    }
+    assert_eq!(r.log().matches("sampler decision cache full").count(), 1);
+}

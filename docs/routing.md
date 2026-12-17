@@ -1,0 +1,275 @@
+# Routing, sampling, transforms and mappings
+
+A span goes through four steps, all stateless:
+
+1. **Route.** Each route's `when` is checked against the span. In `mode: all` (the default) a
+   span goes to the union of the destinations of every route it matches; in `mode: first`, to
+   the first matching route's. A span no route matches goes to `routing.default`, or is dropped
+   and counted in `router_spans_unrouted_total`. `default` is only for spans **no** route
+   matched, also in `mode: all`; to send every span somewhere as well, add a route with `when: {}`.
+2. **Sample.** A route's `sample` and `budget` decide whether the span is kept for that route.
+   Drops are counted per destination (`sampled_out`, `filtered`).
+3. **Transform.** The named `transforms` of every route that sent the span to a destination are
+   merged (the strictest of each) and applied to a copy for that destination. Another
+   destination of the same span gets it as received.
+4. **Map.** The destination's `map` rewrites the span into the dialect it reads.
+
+```yaml
+transforms:
+  safe:
+    redact: { patterns: [email, phone, credit_card, ssn, iban, ip, api_key, jwt], with: hash, key: "${secret:pii_key}" }
+    user_identity: drop
+  priced:
+    enrich: { cost: true, tenant: acme, route: true }
+destinations:
+  langfuse: { preset: langfuse, region: eu, public_key: "${env:LF_PK}", secret_key: "${secret:lf_sk}", map: langfuse }
+  llmobs:   { url: https://llmobs.internal.example.com/v1/traces, headers: { x-api-key: "${secret:llmobs}" }, map: genai_only }
+routing:
+  mode: all
+  default: { to: [llmobs] }              # also takes `transforms: [...]`
+  routes:
+    - name: prod-gpt
+      when: { model: "gpt-*", environment: production }
+      sample: { mode: per_session, rate: 0.25 }
+      budget: { cost_usd_per_day: 50 }
+      transforms: [safe, priced]
+      to: [langfuse]
+```
+
+## Conditions (`when`)
+
+A condition is a map. Several keys mean `all`. Combine with `all: [...]`, `any: [...]` and
+`not: {...}`. A bad condition (an unknown field, an operator that takes another value, a regex
+that does not compile) stops the router at load, naming the key.
+
+### Fields
+
+| Field | Reads |
+|---|---|
+| `span.K`, `resource.K` | an attribute of the span, or of its resource |
+| `K` (bare) | the span's attribute `K`, else the resource's |
+| `name`, `kind`, `status` | the span's name; `internal`, `server`, `client`, `producer`, `consumer`; `unset`, `ok`, `error` |
+| `duration_ms` | end minus start, in milliseconds |
+| `tenant` | the authenticated key's tenant (ingest); for offline route tests, the `router.tenant` attribute. With `auth: none` there is no tenant: a payload's `router.tenant` is removed, so `tenant:` conditions never match |
+| `environment` | the key's environment when it has one, else the payload's `deployment.environment.name` / `deployment.environment` |
+| `scope.name` | the span's instrumentation scope name (fallback: the `otel.scope.name` attribute) |
+| `genai.operation`, `genai.provider`, `genai.request_model`, `genai.response_model`, `genai.input_tokens`, `genai.output_tokens`, `genai.cost_usd`, `genai.conversation_id`, `genai.agent_name`, `genai.tool_name`, `genai.has_content`, `genai.error`, `genai.error_type`, `genai.error_code`, `genai.convention` | the normalized view of the call (below) |
+| `tags.K` | a tag (below) |
+| `model`, `cost`, `error`, `latency_ms` | shorthands (as in untrace): `model` is the request or response model, `cost` is `genai.cost_usd`, `error` is `genai.error`, `latency_ms` is `duration_ms`. They shadow attributes of that name: write `span.model` for such an attribute |
+
+### Operators
+
+A bare value is equality. A map takes one or more of (all must hold):
+
+| Operator | Meaning |
+|---|---|
+| `equals: v`, or `v` | equal (numbers compare as numbers; a string never equals a number) |
+| `in: [a, b]` | one of |
+| `glob: "gpt-4*"` | `*` any run, `?` any one character |
+| `regex: "^/v1/"` | unanchored regular expression, compiled once at load, each alone |
+| `exists: true \| false` | the field is (not) there |
+| `gt`, `gte`, `lt`, `lte: n` | numeric comparison (a numeric string counts) |
+| `contains: v` | a string contains the text; a list contains the element |
+
+### The normalized view (`genai.*`)
+
+Computed once per span, only if a condition or sampler reads it, from whichever convention wrote
+the span. The span is never rewritten by reading it.
+
+| Convention | Recognised by | Names read |
+|---|---|---|
+| GenAI semconv ≥ 1.37 | `gen_ai.input.messages` | `gen_ai.operation.name`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.usage.input_tokens` / `output_tokens`, `gen_ai.conversation.id`, `gen_ai.agent.name`, `gen_ai.tool.name`, `gen_ai.input.messages`, `gen_ai.output.messages` |
+| GenAI semconv ≤ 1.36 | `gen_ai.prompt.N.*`, `gen_ai.*.message` events | `gen_ai.system`, `gen_ai.usage.prompt_tokens` / `completion_tokens`, `gen_ai.prompt.N.role` / `content`, `gen_ai.completion.N.*`, events `gen_ai.system.message`, `gen_ai.user.message`, `gen_ai.assistant.message`, `gen_ai.tool.message`, `gen_ai.choice` |
+| OpenInference | `openinference.*`, `llm.model_name` | `openinference.span.kind`, `llm.model_name`, `llm.provider`, `llm.token_count.prompt` / `completion`, `llm.input_messages.N.message.*`, `llm.output_messages.N.message.*`, `input.value`, `output.value`, `llm.cost.total`, `session.id`, `tool.name`, `tag.tags` |
+| OpenLLMetry / Traceloop | `traceloop.*`, `llm.usage.*` | `llm.request.type`, `traceloop.span.kind`, `traceloop.entity.*`, `llm.usage.prompt_tokens`, `gen_ai.prompt.N.*` |
+| Langfuse | `langfuse.*` | `langfuse.observation.type` / `model.name` / `usage_details` / `cost_details` / `input` / `output`, `langfuse.session.id`, `langfuse.trace.tags` |
+| Vercel AI SDK | `ai.model.*`, `ai.operationId` | `ai.model.id`, `ai.model.provider`, `ai.usage.promptTokens` / `completionTokens`, `ai.prompt.messages`, `ai.response.text`, `ai.telemetry.metadata.sessionId` |
+| Logfire / Pydantic AI | `logfire.*`, `events` | `gen_ai.*` plus the `events` and `all_messages_events` lists |
+| Pi, Pi Durable | span names `pi.coding.*`, `pi.durable.*` | the span name (run, model, tool), `provider`, `model`, `gen_ai.response.model`, `tool.name`, `outcome`, `stop` |
+
+Pi's tokens and cost are metrics, not span attributes, so `genai.input_tokens` and
+`genai.cost_usd` are absent for `@leocavalcante/pi-otel` spans; `@runtypelabs/pi-otel` writes
+GenAI semconv spans. `pi.durable.*` spans have no operation but count as part of the agent's work,
+so `genai_only` keeps them.
+
+Claude Code and Gemini CLI write log records, not spans; they are handled by the logs receivers,
+not here.
+
+Details: `error` is the span's status or an `error.type`; `error_code` is `error.code`, else an
+HTTP status of 400 or more; `cost_usd` is the cost the span states (`gen_ai.usage.cost`,
+`llm.cost.total`, Langfuse's `cost_details`), else tokens times the price table (below), else
+absent. `conversation_id` is `gen_ai.conversation.id`, else `session.id`.
+
+**Tags** are read from `untrace.tags.<k>` (tag `k` with that value), `langfuse.trace.tags` and
+`tag.tags` (a list of names; each is tag `name` with value `true`) and `tag.<k>`.
+`tags.team: search` or `tags.beta: true`.
+
+### Coming from untrace
+
+| untrace | here |
+|---|---|
+| `model: "gpt-4*"` | the same (a glob when it has `*` or `?`; also matches the response model) |
+| `environment: production` | the same |
+| `cost: "> 0.10"` | the same (`genai.cost_usd`); or `genai.cost_usd: { gt: 0.1 }` |
+| `latency_ms: "> 5000"` | the same (`duration_ms`) |
+| `error: true`, `error: { code: 429 }`, `error: { type: timeout }` | the same |
+| `tags.team: search` | the same |
+| `AND` / `OR` | `all` / `any` (and `not`) |
+| first match wins | `routing.mode: first` |
+| `sampling: { rate: 0.1 }` | `sample: { rate: 0.1 }` |
+| `sampling: { rate, group: A \| B }` | `sample: { rate: 0.5, salt: exp1 }` and `{ rate: 0.5, salt: exp1, offset: 0.5 }`: disjoint halves |
+| reservoir (`max_traces_per_hour`) | `sample: { mode: reservoir, traces: 1000, window: 1h }` |
+| `target_cost` per day | `budget: { cost_usd_per_day: 50 }` |
+| `redact: [fields]`, `include_only: [fields]` | `redact: { attributes: [..] }`, `include_only: [..]` |
+| PII `redactionMethod: hash \| mask \| remove`, `customPatterns`, `allowlist` | `redact: { with: hash \| mask \| remove, patterns: [{ name, pattern }], allow: [regex] }` |
+| `fieldEncryption` | `encrypt: { fields: [..], key: ${secret:k} }` |
+
+An untrace rule such as
+
+```yaml
+rules:
+  - name: expensive-gpt
+    conditions: { model: "gpt-4*", environment: production, cost: "> 0.10" }
+    sampling: { rate: 0.5 }
+    destinations: [langfuse, datadog]
+    transform: { redact: [user.email] }
+```
+
+becomes
+
+```yaml
+transforms:
+  drop-email: { redact: { attributes: [user.email] } }
+routing:
+  mode: first
+  routes:
+    - name: expensive-gpt
+      when: { model: "gpt-4*", environment: production, cost: "> 0.10" }
+      sample: { rate: 0.5 }
+      transforms: [drop-email]
+      to: [langfuse, datadog]
+```
+
+## Sampling
+
+`sample` is per route, and applies to spans only: logs that match a route are delivered whatever it
+samples (a log sees attributes, resource, tenant and environment in `when`; status, duration and
+`gen_ai` fields are defaults). Trace-wholeness of reservoir and adaptive holds for up to 65,536
+traces per 5 minutes per sampler; past that, new traces' spans get the stateless per-span decision
+until entries expire. Adaptive counts every offered span, not traces. Every mode is deterministic from the span where it can be, so replicas and
+routes keep or drop a trace the same way.
+
+| `mode` | Keys | Decided by | State |
+|---|---|---|---|
+| `rate` (default) | `rate` 0 to 1 | the trace id's last 8 bytes (W3C's random part) | none; a lower rate keeps a subset of a higher one's |
+| `per_session` | `rate` | a hash of `genai.conversation_id` (else `session.id`, else the trace id) | none; a whole conversation is kept or dropped |
+| `reservoir` | `traces`, `window` (default 1h) | the first N traces of each window; a kept trace stays kept | in memory, per replica |
+| `adaptive` | `target_spans_per_sec`, `window` (default 10s) | a rate set each window from what the route was offered | in memory, per replica |
+
+Reservoir, adaptive and budget state is per replica: N replicas keep or spend up to N times the
+configured amount; `rate` and `per_session` are stateless and consistent across replicas.
+
+`salt` mixes the hash (independent experiments); the same salt with complementary `offset`s makes
+disjoint splits. Each reservoir and adaptive sampler remembers up to 65,536 trace decisions
+for five minutes per replica. While full, it logs `sampler decision cache full` once per
+saturation episode. Existing entries stay sticky. New traces can change decisions across
+window boundaries until expired entries free space.
+`budget: { cost_usd_per_day: N }` stops the route once the day's cost of what it
+sent passes N, until 00:00 UTC (a span that crosses N is still sent). The cost is `genai.cost_usd`
+(stated, else priced). Admission and charging happen together per route, in floating-point USD
+including fractions of a microdollar. Reservoir, adaptive and budget are per replica: N replicas keep up to N
+times as much. Spans a sampler drops count as `sampled_out`; a spent budget counts as `filtered`.
+
+`routing.trace_scope: trace` (a bounded buffer that routes a whole trace, which tail sampling and
+ancestor-keeping filters need) is planned and refused at load for now; `span` is the default.
+
+Sampler, reservoir and adaptive state and the daily budget reset on every reload.
+
+## Transforms
+
+One named transform may hold any of these. The order they are applied in: `include_only`,
+deletions, `rename`, `set`, enrichment, pattern redaction, `truncate`, `encrypt`.
+
+| Key | What |
+|---|---|
+| `redact.content: drop` | removes the known content attributes and event bodies of every convention (a denylist: a new or custom content field not listed here is not dropped; prefer `redact.attributes` for custom fields): `gen_ai.input.messages`, `output.messages`, `system_instructions`, `tool.definitions`, `tool.call.arguments` / `result`, `gen_ai.prompt.*`, `gen_ai.completion.*`, `input.value`, `output.value`, `llm.input_messages.*`, `llm.output_messages.*`, `llm.prompts.*`, `llm.invocation_parameters`, `retrieval.documents`, `ai.prompt*`, `ai.response.text` / `object` / `toolCalls` / `reasoning`, `langfuse.observation.input` / `output`, `langfuse.trace.input` / `output`, `traceloop.entity.input` / `output`, `all_messages_events`, `events`, and the `content`, `message`, `body` attributes of events. Model, tokens, timing and cost stay. On a `logs: true` destination it also blanks every log record's body. |
+| `redact.attributes: [a, b.*]` | removes attributes by name or glob from the span, events, links, scope and resource |
+| `redact.patterns: [...]` | hides matches in every string of the span (attributes at any depth, events, links, scope, resource, name, status message, trace state). An entry is a built-in name, a regex, or `{ name, pattern }` |
+| `redact.allow: [regex]` | a match that one of these matches is never hidden |
+| `redact.with` | `mask` (`[REDACTED]`), `hash` (`[EMAIL:ab12cd34c6d70877]`: the first 8 bytes of an HMAC-SHA256 under `key`, stable, so joins work), `remove` (nothing) |
+| `include_only: [a, b.*]` | keeps only these attributes of the span, events, links, scope and resource; the resource also keeps `service.*` and `router.*` |
+| `truncate: { max_bytes: n }` | cuts every string attribute (and the span name, status message, trace state, scope name/version, event names and log body/event fields) at n bytes (on a character boundary), appending `…[truncated k]` |
+| `set: { k: v }` | sets span attributes (a string, number or boolean) |
+| `rename: { old: new }` | renames attributes |
+| `delete: [a, b.*]` | removes attributes, as `redact.attributes` |
+| `user_identity: drop` | removes `user.*` and `enduser.*` |
+| `encrypt: { fields: [..], key: ${secret:k} }` | AES-256-GCM on those attributes of the span, events and scope (not links or resource); the value becomes `enc:v1:` and the base64 of nonce and ciphertext. The key is 32 bytes as base64 (`openssl rand -base64 32`). Lists and maps are encrypted as their JSON text. On log records it covers the attributes only, not the body |
+| `enrich.cost: true` | `gen_ai.usage.cost` from tokens times the price table, where the span states none |
+| `enrich.tenant: acme` | `router.tenant` |
+| `enrich.route: true` | `router.route`: the names of the routes that sent the span there |
+
+A transform is idempotent (applying it again changes nothing). Redaction leaves no match behind in
+any field a destination receives. Content inside a JSON string (a message body) is redacted like
+any string.
+
+When several routes send a span to one destination their transforms merge: content drops if any
+drops, patterns and attributes are unioned, `remove` beats `mask` beats `hash`, `include_only` is
+the intersection, `truncate` the smallest, `set`/`rename` the later route's. **Two transforms that
+hash with different keys, or encrypt with different keys, for one destination are refused at
+load**: pick one key.
+
+### PII patterns
+
+| Name | Finds | Check |
+|---|---|---|
+| `email` | `local@domain.tld` | |
+| `phone` | `+` and international digits; `(415) 555-2671`; `415-555-2671` | |
+| `credit_card` | 13 to 19 digits, spaces or dashes allowed | Luhn |
+| `ssn` | `123-45-6789` | no `000`, `666`, `9xx` area, no `00` group, no `0000` serial |
+| `iban` | country, two digits, up to 30 characters | mod 97 |
+| `ip` | IPv4 and IPv6 | parses as an address |
+| `api_key` | `sk-…`, `sk-ant-…`, `sk-proj-…`, `AKIA…`, `ghp_…` (also `gho_`, `ghu_`, `ghs_`, `ghr_`), `xoxb-…`, `xoxp-…`, `AIza…` | |
+| `jwt` | `eyJ….….…` | |
+
+Patterns are heuristics: they find what looks like the thing, and miss what is written another
+way (names, addresses, a card number split in words). Redaction is a safety net, not a guarantee
+about content; to keep content out of a destination, drop it (`content: drop`).
+
+### The price table
+
+`enrich.cost` and `genai.cost_usd` use a built-in table of about 50 models (OpenAI, Anthropic,
+Google, Mistral, Meta, DeepSeek), USD per 1M input and output tokens, matched by the longest
+model-name prefix (`gpt-4o-2024-08-06` is `gpt-4o`; `gpt-4o-mini` is its own entry). It is dated
+(`cost::TABLE_AS_OF`, 2026-06) and approximate: list prices change, and differ by region, tier,
+batch and cache use, and hosted open models differ most by provider. **Check it against the
+vendors' pages before you rely on a figure for billing.** Override or add a model:
+
+```yaml
+routing:
+  prices:
+    gpt-4o: { input: 2.0, output: 8.0 }        # per 1M tokens
+    my-finetune: { input: 3.0, output: 6.0 }
+```
+
+A cost the span states is never replaced.
+
+## Mappings (`destinations.<name>.map`)
+
+A mapping runs after the transforms. It keeps every attribute it does not convert, and leaves a
+span that is not a GenAI call alone (except `genai_only`). A call already in the destination's
+dialect keeps its own message content.
+
+| `map` | For | Writes |
+|---|---|---|
+| `none` (default, unless a preset sets one) | any OTLP backend | the span as received |
+| `genai_1_37` | newer GenAI readers, Raindrop (the `raindrop` preset's default) | `gen_ai.input.messages`, `gen_ai.output.messages` (JSON, `parts`), `gen_ai.operation.name`, `gen_ai.provider.name` and its name before 1.37, `gen_ai.system` (Raindrop reads it), models, tokens, `gen_ai.usage.cost`, `gen_ai.conversation.id`, agent and tool names |
+| `genai_legacy` | older readers | `gen_ai.prompt.N.*`, `gen_ai.completion.N.*`, the `gen_ai.*.message` and `gen_ai.choice` events, `gen_ai.system`, token counts under both names |
+| `openinference` | Phoenix, Arize | `openinference.span.kind`, `llm.model_name`, `llm.provider`, `llm.token_count.*`, `llm.input_messages.N.*`, `llm.output_messages.N.*`, `input.value`, `output.value`, `session.id`, `tag.tags` |
+| `langfuse` | Langfuse | `langfuse.observation.type` (generation, span, tool, agent, embedding), `.model.name`, `.usage_details`, `.cost_details`, `.input`, `.output`, `.level` and `.status_message` on errors, `langfuse.session.id`, `langfuse.user.id`, `langfuse.trace.name` (root spans), `langfuse.trace.tags` |
+| `genai_only` | Datadog LLM Observability, Braintrust | keeps spans that are part of an LLM call or an agent's work (an operation, model, provider, agent or tool name) and drops the rest, counted as `filtered`. Spans that are children of a kept span are not kept until `trace_scope: trace` exists |
+
+For the message fields, each mapping claims the role and text of every message, the models, token
+counts and operation (Langfuse has no provider field), and the conversation id: they survive a
+mapping from any source shape (property-tested). It does not model tool-call structure, images or
+other message parts: those are in the source shapes and are dropped when a mapping rewrites a
+side that was not already in the destination's dialect.

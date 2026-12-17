@@ -1,0 +1,15 @@
+{
+  "id": "evt_01JABCDEF",
+  "timestamp": "2025-12-17T10:15:30.500Z",
+  "service": "support-bot",
+  "trace": {
+    "model": "claude-3-5-sonnet",
+    "provider": "anthropic",
+    "operation": "chat",
+    "input": [{"role": "user", "content": "Where is my order?"}],
+    "output": {"role": "assistant", "content": "It ships tomorrow."},
+    "metrics": {"tokens": {"input": 18, "output": 7, "total": 25}, "latency": 1200, "cost": 0.0004},
+    "metadata": {"customer_tier": "gold", "retries": 1},
+    "error": null
+  }
+}

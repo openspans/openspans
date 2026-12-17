@@ -1,0 +1,12 @@
+# Optional: requires the Prometheus Operator CRDs. Not part of kustomization.yaml.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: openspans
+  labels: {app.kubernetes.io/name: openspans}
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: openspans}
+  endpoints:
+    - port: metrics
+      interval: 30s

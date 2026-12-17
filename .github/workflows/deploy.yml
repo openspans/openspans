@@ -1,0 +1,115 @@
+name: deploy
+on:
+  pull_request:
+    paths: ['deploy/**', 'Dockerfile', '.dockerignore', 'crates/**', 'examples/**', 'Cargo.*', 'rust-toolchain.toml', '.github/workflows/deploy.yml']
+  push:
+    branches: [main]
+    paths: ['deploy/**', 'Dockerfile', '.dockerignore', 'crates/**', 'examples/**', 'Cargo.*', 'rust-toolchain.toml', '.github/workflows/deploy.yml']
+permissions:
+  contents: read
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
+      - name: Mirror Docker Hub pulls through Google's registry mirror
+        run: |
+          echo '{"registry-mirrors":["https://mirror.gcr.io"]}' | sudo tee /etc/docker/daemon.json >/dev/null
+          sudo systemctl restart docker
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+        with:
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        with:
+          context: .
+          push: false
+          tags: openspans:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  configs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
+        with:
+          version: v3.16.3
+      - name: Every shipped config passes `openspans check`
+        run: |
+          cargo build -q -p openspans
+          examples/check-all.sh "$PWD/target/debug/openspans"
+          deploy/check-configs.sh "$PWD/target/debug/openspans"
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
+      - name: Mirror Docker Hub pulls through Google's registry mirror
+        run: |
+          echo '{"registry-mirrors":["https://mirror.gcr.io"]}' | sudo tee /etc/docker/daemon.json >/dev/null
+          sudo systemctl restart docker
+      - run: deploy/compose/e2e/run.sh
+
+  kind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
+      - name: Mirror Docker Hub pulls through Google's registry mirror
+        run: |
+          echo '{"registry-mirrors":["https://mirror.gcr.io"]}' | sudo tee /etc/docker/daemon.json >/dev/null
+          sudo systemctl restart docker
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
+        with:
+          version: v3.16.3
+      - name: Install kubeconform
+        run: |
+          curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz -C /usr/local/bin kubeconform
+      - name: Helm lint and schema validation
+        run: |
+          helm lint deploy/helm/openspans -f deploy/helm/openspans/ci/full-values.yaml
+          for f in deploy/helm/openspans/ci/*.yaml; do
+            helm template t deploy/helm/openspans -f "$f" | kubeconform -strict -summary -ignore-missing-schemas -
+          done
+          kubectl kustomize deploy/k8s | kubeconform -strict -summary -ignore-missing-schemas -
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376
+        with:
+          cluster_name: kind-setup
+      - name: kind deploy test
+        env: { KIND_REGISTRY_MIRROR: "https://mirror.gcr.io" }
+        run: deploy/k8s/kind-test.sh
+
+  # The chart's NetworkPolicy, enforced: kindnet (kind >= v0.24) implements NetworkPolicy.
+  helm-policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
+      - name: Mirror Docker Hub pulls through Google's registry mirror
+        run: |
+          echo '{"registry-mirrors":["https://mirror.gcr.io"]}' | sudo tee /etc/docker/daemon.json >/dev/null
+          sudo systemctl restart docker
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
+        with:
+          version: v3.16.3
+      - name: Rendered chart checks
+        run: deploy/helm/check_rendered.py
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376
+        with:
+          version: v0.25.0
+          install_only: true
+      - name: NetworkPolicy enforcement on kind
+        env: { KIND_REGISTRY_MIRROR: "https://mirror.gcr.io" }
+        run: deploy/helm/kind-policy-test.sh
