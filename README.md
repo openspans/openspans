@@ -70,8 +70,9 @@ To see it working with Jaeger, Arize Phoenix and an OpenTelemetry Collector as d
 plus a load generator sending traces:
 
 ```bash
-git clone https://github.com/openspans/openspans && cd openspans/deploy/compose/demo
-docker compose up --build
+mkdir openspans-demo && cd openspans-demo
+curl -fsSLO https://raw.githubusercontent.com/openspans/openspans/main/deploy/compose/demo/docker-compose.yml
+docker compose up
 ```
 
 To put it in front of your own backend, tell it where traces go (any OTLP/HTTP endpoint, as

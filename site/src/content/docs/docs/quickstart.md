@@ -12,8 +12,9 @@ The demo starts OpenSpans with three destinations (Jaeger, Arize Phoenix and an 
 Collector) and a load generator that sends traces for 60 seconds:
 
 ```bash
-git clone https://github.com/openspans/openspans && cd openspans/deploy/compose/demo
-docker compose up --build
+mkdir openspans-demo && cd openspans-demo
+curl -fsSLO https://raw.githubusercontent.com/openspans/openspans/main/deploy/compose/demo/docker-compose.yml
+docker compose up
 ```
 
 Then look at the same traces in each tool:

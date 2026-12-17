@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Compose demo: runs the published image instead of building from source, with its configs
+  inline, so `docker-compose.yml` runs on its own without cloning the repository.
+
 ## [1.0.0] - 2026-12-17
 
 ### Security

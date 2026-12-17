@@ -1,14 +1,16 @@
 # Demo: openspans fans one stream of traces out to Jaeger, Phoenix and an OTel Collector.
+# Self-contained, so it runs without the repository:
+#   curl -fsSLO https://raw.githubusercontent.com/openspans/openspans/main/deploy/compose/demo/docker-compose.yml
+#   docker compose up
 # Published ports bind to loopback. OPENSPANS_DEMO_BIND=0.0.0.0 exposes them (see README.md: that
 # needs OPENSPANS_KEY and TLS in front; Jaeger and Phoenix have no auth here).
 name: openspans-demo
 services:
   openspans:
-    build:
-      context: ../../..
-    image: openspans:dev
-    volumes:
-      - ./config.yaml:/etc/openspans/config.yaml:ro
+    image: ghcr.io/openspans/openspans:1.0.0
+    configs:
+      - source: openspans
+        target: /etc/openspans/config.yaml
     ports:
       - "${OPENSPANS_DEMO_BIND:-127.0.0.1}:4318:4318"
       - "${OPENSPANS_DEMO_BIND:-127.0.0.1}:4317:4317"
@@ -33,8 +35,9 @@ services:
   collector:
     image: otel/opentelemetry-collector-contrib:0.111.0
     command: ["--config=/etc/otelcol/config.yaml"]
-    volumes:
-      - ./collector.yaml:/etc/otelcol/config.yaml:ro
+    configs:
+      - source: collector
+        target: /etc/otelcol/config.yaml
 
   loadgen:
     image: ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen:v0.111.0
@@ -47,3 +50,46 @@ services:
       - --service=demo-agent
       - --rate=5
       - --duration=60s
+
+configs:
+  openspans:
+    content: |
+      server:
+        otlp_http: 0.0.0.0:4318
+        otlp_grpc: 0.0.0.0:4317
+        admin: 0.0.0.0:8888
+        metrics: 0.0.0.0:9464
+
+      destinations:
+        jaeger:
+          preset: jaeger
+          url: http://jaeger:4318
+          allow_private: true
+        phoenix:
+          preset: phoenix
+          url: http://phoenix:6006
+          allow_private: true
+        collector:
+          preset: otel_collector
+          url: http://collector:4318
+          allow_private: true
+
+      routing:
+        default:
+          to: [jaeger, phoenix, collector]
+
+  collector:
+    content: |
+      receivers:
+        otlp:
+          protocols:
+            http:
+              endpoint: 0.0.0.0:4318
+      exporters:
+        debug:
+          verbosity: basic
+      service:
+        pipelines:
+          traces:
+            receivers: [otlp]
+            exporters: [debug]

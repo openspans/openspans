@@ -21,7 +21,7 @@ CRATES="openspans openspans-core openspans-otlp"
 
 # The files that pin the released image: the one-click deploys, the README's quick start and the
 # Kubernetes manifest (set-version moves them).
-PINNED="render.yaml deploy/cloudrun/app.json README.md deploy/k8s/deployment.yaml"
+PINNED="render.yaml deploy/cloudrun/app.json README.md deploy/k8s/deployment.yaml deploy/compose/demo/docker-compose.yml"
 
 # Each version source, one line each: `<file>: <version>`.
 manifests() {
@@ -170,7 +170,7 @@ EOF
   grep -q "^## \[$new\] - 2026-01-02$" "$t/CHANGELOG.md" || die "self-test: no CHANGELOG heading for $new"
   local f
   for f in $PINNED; do
-    [ "$(grep -o 'openspans:[0-9.]*' "$t/$f" | sort -u)" = "openspans:$new" ] || die "self-test: $f does not pin $new"
+    [ "$(grep -o 'ghcr.io/openspans/openspans:[0-9.]*' "$t/$f" | sort -u)" = "ghcr.io/openspans/openspans:$new" ] || die "self-test: $f does not pin $new"
   done
   grep -q "^## \[Unreleased\]$" "$t/CHANGELOG.md" || die "self-test: no new Unreleased section"
   "$t/scripts/release.sh" notes "$new" | grep -q "self-test change" || die "self-test: the notes for $new are not its section"
