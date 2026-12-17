@@ -1,7 +1,15 @@
 # openspans demo
 
 ```sh
-docker compose up --build
+docker compose up
+```
+
+The compose file is self-contained: it runs the published image, with the router's and the
+Collector's configs inline, so you can download it on its own and run it anywhere:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/openspans/openspans/main/deploy/compose/demo/docker-compose.yml
+docker compose up
 ```
 
 A load generator (`telemetrygen`) sends traces to the router for 60 seconds. The router
@@ -24,7 +32,7 @@ without auth, and the router's admin API can reload its config.
 To reach the demo from another machine on purpose, set the bind address:
 
 ```sh
-OPENSPANS_DEMO_BIND=0.0.0.0 docker compose up --build
+OPENSPANS_DEMO_BIND=0.0.0.0 docker compose up
 ```
 
 Remote exposure is not safe as shipped. Before you do it, require a key on ingest

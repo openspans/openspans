@@ -22,7 +22,11 @@ for d in yaml.safe_load_all(sys.stdin):
 ' "$tmp/secrets" "$1"
 }
 
-for f in deploy/compose/demo/config.yaml deploy/compose/e2e/config.yaml; do "$bin" check --config "$f"; done
+"$bin" check --config deploy/compose/e2e/config.yaml
+# The demo is one self-contained file: its router config is the compose file's `openspans` config.
+python3 -c 'import sys, yaml; open(sys.argv[1], "w").write(yaml.safe_load(sys.stdin)["configs"]["openspans"]["content"])' \
+  "$tmp/demo.yaml" < deploy/compose/demo/docker-compose.yml
+"$bin" check --config "$tmp/demo.yaml"
 extract "$tmp/k8s.yaml" < deploy/k8s/configmap.yaml
 "$bin" check --config "$tmp/k8s.yaml"
 if command -v helm >/dev/null; then
