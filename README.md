@@ -7,13 +7,14 @@
   </a>
 </p>
 
-<h3 align="center">Own your agent traces. Choose what each tool sees.</h3>
+<h3 align="center">Redact agent traces once, before any vendor sees them.</h3>
 
 <p align="center">
-  OpenSpans is an open-source router for AI agent traces. Your agents send their traces once, over
-  OpenTelemetry. You decide what each destination gets: a full copy in your own S3 bucket, a
-  sample of sessions for Braintrust or Langfuse. PII can be redacted before anything reaches a
-  vendor, with emails and API keys hashed and prompts removed.
+  OpenSpans is an open-source router for AI agent traces. Every agent SDK redacts prompts its
+  own way, and leaks keep turning up in their issue trackers. OpenSpans sits between your agents
+  and your tools instead: your agents send their traces once, over OpenTelemetry, and it hashes
+  emails and API keys or drops prompts per destination, keeps a full copy in your own S3 bucket
+  if you want one, and sends Braintrust, Langfuse or Datadog only what each may see.
 </p>
 
 <p align="center">
@@ -63,6 +64,15 @@ their exporters stay as they are.
 There's little to run. It's a 28 MB distroless image with no database and no disk, and one core
 redacts and delivers about 16,000 spans per second ([benchmarks](docs/performance.md)). If a
 span gets dropped, Prometheus counts it.
+
+### Why not the OpenTelemetry Collector?
+
+The Collector can redact and fan out too, and the two work well together, with the Collector in
+front of OpenSpans or behind it. What the Collector doesn't know is LLM traffic: where each
+convention keeps prompts (GenAI, OpenInference, Langfuse, the Vercel AI SDK), which spans belong to
+one conversation, and what a call cost. OpenSpans does, so `content: drop` removes prompts from
+all of them at once, sampling keeps or drops whole conversations, and 31 presets carry each
+vendor's endpoint, auth and the format it reads.
 
 ## Quick start
 
@@ -317,11 +327,8 @@ trade-offs:
 like and decide what each one receives, for example a full copy in S3 and a sample for the eval
 team.
 
-**How is this different from the OpenTelemetry Collector?** The Collector is a general-purpose
-pipeline. OpenSpans knows about agent sessions and model calls: it has presets for 31 vendors
-with their auth and endpoints, routes on model, cost and session, ships PII patterns, and maps
-spans into the conventions each LLM tool reads. The two work well together, with the Collector
-in front of OpenSpans or behind it.
+**How is this different from the OpenTelemetry Collector?** See
+[Why not the OpenTelemetry Collector?](#why-not-the-opentelemetry-collector) above.
 
 **What happens when a destination is down?** Its own queue fills and retries while the other
 routes carry on. Queues live in memory, so a restart can lose spans that were still waiting.
