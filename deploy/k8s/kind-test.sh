@@ -95,7 +95,7 @@ data:
     routing:
       default: {to: [jaeger]}
 YAML
-sed -i "s#ghcr.io/openspans/openspans:[0-9.]*#${IMAGE}#; s#imagePullPolicy: IfNotPresent#imagePullPolicy: Never#" "$TMP/deployment.yaml"
+sed -i "s#get\.openspans\.com/openspans/openspans:[0-9.]*#${IMAGE}#; s#imagePullPolicy: IfNotPresent#imagePullPolicy: Never#" "$TMP/deployment.yaml"
 kubectl -n "$NS" apply -k "$TMP"
 # The shipped NetworkPolicy allows only DNS and 443 egress; opt in to the test's in-cluster Jaeger.
 kubectl -n "$NS" apply -f - <<YAML

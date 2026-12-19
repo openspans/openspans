@@ -18,17 +18,21 @@ The config file is read from `--config`, else `OPENSPANS_CONFIG`, else
 
 ## Docker
 
-The image is `ghcr.io/openspans/openspans`, multi-arch (`linux/amd64`, `linux/arm64`), on a
+The image is `get.openspans.com/openspans/openspans`, multi-arch (`linux/amd64`, `linux/arm64`), on a
 distroless base, running as a non-root user. Its entrypoint is `openspans` and its command `run`.
+
+`get.openspans.com` is a Scarf address that redirects to `ghcr.io/openspans/openspans`, where
+releases are published. It tells us which companies pull the image and keeps no personal data. Pull
+from `ghcr.io/openspans/openspans` directly if you'd rather not be counted.
 
 ```bash
 docker run --rm -p 4318:4318 -p 4317:4317 -p 8888:8888 -p 9464:9464 \
   -v "$PWD/config.yaml:/etc/openspans/config.yaml:ro" \
-  ghcr.io/openspans/openspans:1.0.0
+  get.openspans.com/openspans/openspans:1.0.0
 ```
 
 Any subcommand works the same way, for example
-`docker run --rm ghcr.io/openspans/openspans:1.0.0 presets`.
+`docker run --rm get.openspans.com/openspans/openspans:1.0.0 presets`.
 
 To pin the image by content rather than by tag, read the multi-arch index digest:
 

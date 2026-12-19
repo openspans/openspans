@@ -7,7 +7,7 @@
 name: openspans-demo
 services:
   openspans:
-    image: ghcr.io/openspans/openspans:1.0.0
+    image: get.openspans.com/openspans/openspans:1.0.0
     configs:
       - source: openspans
         target: /etc/openspans/config.yaml
