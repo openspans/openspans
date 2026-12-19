@@ -73,6 +73,11 @@ export default defineConfig({
       // (no grammar ships for these: PromQL reads fine as plain text, Alloy is HCL-like)
       expressiveCode: { shiki: { langAlias: { promql: 'txt', alloy: 'hcl' } } },
       head: [
+        // Scarf pixel: which companies read the docs (no cookies, no personal data).
+        {
+          tag: 'script',
+          content: `(() => { const i = new Image(); i.referrerPolicy = 'no-referrer-when-downgrade'; i.src = 'https://get.openspans.com/a.png?x-pxid=4e5d7269-8152-48b1-acc1-acd390c67b5e'; })();`,
+        },
         ...[
           {
             property: 'og:image',
