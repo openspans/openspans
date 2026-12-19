@@ -10,11 +10,11 @@
 <h3 align="center">Redact agent traces once, before any vendor sees them.</h3>
 
 <p align="center">
-  Every agent SDK redacts prompts its own way, and leaks keep turning up in their issue trackers.
-  OpenSpans is an open-source router that sits between your agents and your tools. Your agents
-  send their traces once, over OpenTelemetry. OpenSpans hashes emails and API keys or drops
-  prompts per destination, keeps a full copy in your own S3 bucket if you want one, and sends
-  Braintrust, Langfuse or Datadog only what each may see.
+  OpenSpans is an open-source router for AI agent traces. Every agent SDK redacts prompts its
+  own way, and leaks keep turning up in their issue trackers. OpenSpans sits between your agents
+  and your tools instead: your agents send their traces once, over OpenTelemetry, and it hashes
+  emails and API keys or drops prompts per destination, keeps a full copy in your own S3 bucket
+  if you want one, and sends Braintrust, Langfuse or Datadog only what each may see.
 </p>
 
 <p align="center">
