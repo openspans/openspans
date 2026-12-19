@@ -592,6 +592,48 @@ async fn presets_fill_vendor_headers_and_paths() {
             "authorization",
             "Bearer lt",
         ),
+        (
+            "ai_observer",
+            "api_key: ao",
+            "/v1/traces",
+            "authorization",
+            "Bearer ao",
+        ),
+        (
+            "clawmetry",
+            "api_key: cmk_a_b",
+            "/v1/traces",
+            "x-clawmetry-key",
+            "cmk_a_b",
+        ),
+        (
+            "magpie",
+            "api_key: mgp_k",
+            "/v1/traces",
+            "authorization",
+            "Bearer mgp_k",
+        ),
+        (
+            "tracely",
+            "api_key: tk_k",
+            "/v1/traces",
+            "authorization",
+            "Bearer tk_k",
+        ),
+        (
+            "cetra",
+            "api_key: sk-cetra-k",
+            "/v1/traces",
+            "authorization",
+            "Bearer sk-cetra-k",
+        ),
+        (
+            "uncoil",
+            "api_key: uk",
+            "/api/otel/v1/traces",
+            "authorization",
+            "Bearer uk",
+        ),
     ] {
         let before = sink.count();
         let router = Router::spawn(|p| {

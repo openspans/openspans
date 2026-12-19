@@ -70,19 +70,33 @@ const V_SMOKE: &str =
     "verified 2026-12-17: a container of it runs in the smoke test (deploy/integrations)";
 const V_CI: &str =
     "verified 2026-12-17: a container of it runs in e2e (deploy/compose/e2e) and the smoke test";
+const V_CODE: &str = "unverified as of 2026-12-19: read from the project's own ingest code and docs; not run against it";
 const V_DD: &str = "unverified as of 2026-12-17: Datadog's docs read 16 Dec 2026; their intake host is per site and not listed, so `otlp.{site}` is not checked live; tier 2 smoke when `DD_API_KEY` is set";
 
 macro_rules! row {
     ($($k:ident: $v:expr),* $(,)?) => { PresetInfo { $($k: $v,)* ..NONE } };
 }
 
-pub static PRESETS: [PresetInfo; 32] = [
+pub static PRESETS: [PresetInfo; 40] = [
     row! { name: "otel_collector", required: &["url"], docs: "https://opentelemetry.io/docs/collector/", verified: V_CI },
     row! { name: "jaeger", required: &["url"], docs: "https://www.jaegertracing.io/docs/latest/apis/#opentelemetry-protocol-stable", verified: V_CI },
     row! { name: "tempo", required: &["url"], docs: "https://grafana.com/docs/tempo/latest/api_docs/", verified: V_SMOKE },
     row! { name: "lotel", required: &["url", "api_key"],
     docs: "https://lotel.io/docs/sending-telemetry/", verified: "unverified as of 2026-12-19: lotel's docs, read 19 Dec 2026; not checked against a running lotel",
     headers: &[("authorization", "Bearer {api_key}")] },
+    row! { name: "ai_observer", required: &["url"], optional: &["api_key"], max_body: 10 << 20,
+    docs: "https://github.com/tobilg/ai-observer#readme", verified: V_CODE,
+    headers: &[("?authorization", "Bearer {api_key}")] },
+    row! { name: "clawmetry", required: &["url"], optional: &["api_key"], max_body: 8 << 20,
+    docs: "https://github.com/vivekchand/clawmetry/blob/main/docs/OPENTELEMETRY.md", verified: V_CODE,
+    headers: &[("?x-clawmetry-key", "{api_key}")] },
+    row! { name: "magpie", required: &["url"], optional: &["api_key"], max_body: 64 << 20,
+    docs: "https://github.com/magpiedb/magpie/blob/main/crates/server/docs/reference.md", verified: V_CODE,
+    headers: &[("?authorization", "Bearer {api_key}")] },
+    row! { name: "otelop", required: &["url"], max_body: 20 << 20,
+    docs: "https://github.com/mashiro/otelop#readme", verified: V_CODE },
+    row! { name: "spoor", required: &["url"], max_body: 8 << 20,
+    docs: "https://github.com/jhisse/spoor#readme", verified: V_CODE },
     row! { name: "langfuse", required: &["public_key", "secret_key"], optional: &["region", "url"],
     docs: "https://langfuse.com/docs/opentelemetry/get-started", verified: "verified 2026-12-17: end to end by deltapack, tier 2 smoke when secrets are set",
     origin: "https://{region}", regions: &[("eu", "cloud.langfuse.com"), ("us", "us.cloud.langfuse.com")],
@@ -173,6 +187,17 @@ pub static PRESETS: [PresetInfo; 32] = [
     docs: "https://raindrop.ai/docs/sdk/opentelemetry", verified: "unverified as of 2026-12-17: Raindrop's docs, read 16 Dec 2026; not checked against a live account; tier 2 smoke when secrets are set",
     origin: "https://api.raindrop.ai", map: Mapping::Genai137, max_body: 32 << 20, protobuf_only: true,
     headers: &[("authorization", "Bearer {api_key}"), ("?x-raindrop-project-id", "{project}")] },
+    row! { name: "tracely", required: &["api_key"], optional: &["url"], max_body: 16 << 20,
+    docs: "https://github.com/Jwuthri/Tracely-ai#readme", verified: V_CODE,
+    origin: "https://api.tracely-ai.com", headers: &[("authorization", "Bearer {api_key}")] },
+    row! { name: "cetra", required: &["api_key"], optional: &["region", "url"], max_body: 10 << 20,
+    docs: "https://cetra.sh/docs/reference/otlp/", verified: V_CODE,
+    origin: "https://{region}", regions: &[("eu", "eu1.cetra.sh"), ("us", "us1.cetra.sh")],
+    headers: &[("authorization", "Bearer {api_key}")] },
+    row! { name: "uncoil", required: &["api_key"], optional: &["url"], max_body: 4 << 20,
+    docs: "https://github.com/Uncoil-dev/Uncoil#readme", verified: V_CODE,
+    origin: "https://eu.cloud.uncoil.dev", path: "/api/otel/v1/traces",
+    headers: &[("authorization", "Bearer {api_key}")] },
     row! { name: "sentry", required: &["org_id", "project_id", "public_key"],
     docs: "https://docs.sentry.io/concepts/otlp/", verified: "unverified as of 2026-12-17: Sentry's OTLP traces endpoint is from memory of its docs; tier 2 smoke when secrets are set",
     origin: "https://o{org_id}.ingest.sentry.io", path: "/api/{project_id}/integration/otlp/v1/traces",
@@ -543,6 +568,92 @@ mod tests {
         assert_eq!(c.logs_target().unwrap(), "http://127.0.0.1:4318/v1/logs");
         let e = dest(base).target().unwrap_err();
         assert!(format!("{e}").contains("api_key"), "{e}");
+    }
+
+    /// Why: small agent trace stores, as their own code reads them (19 Dec 2026): a local one takes
+    /// the operator's `url` and its key only where one is set; a hosted one has its origin, path and
+    /// body cap, and needs its key.
+    #[test]
+    fn agent_trace_stores_get_their_paths_keys_and_caps() {
+        let local = "http://127.0.0.1:4318";
+        for (j, url, header, max) in [
+            (
+                serde_json::json!({"preset": "ai_observer", "url": local, "api_key": "k"}),
+                "http://127.0.0.1:4318/v1/traces",
+                Some(("authorization", "Bearer k")),
+                10 << 20,
+            ),
+            (
+                serde_json::json!({"preset": "clawmetry", "url": "http://127.0.0.1:8900", "api_key": "cmk_a_b"}),
+                "http://127.0.0.1:8900/v1/traces",
+                Some(("x-clawmetry-key", "cmk_a_b")),
+                8 << 20,
+            ),
+            (
+                serde_json::json!({"preset": "magpie", "url": local, "api_key": "mgp_k"}),
+                "http://127.0.0.1:4318/v1/traces",
+                Some(("authorization", "Bearer mgp_k")),
+                64 << 20,
+            ),
+            (
+                serde_json::json!({"preset": "otelop", "url": local}),
+                "http://127.0.0.1:4318/v1/traces",
+                None,
+                20 << 20,
+            ),
+            (
+                serde_json::json!({"preset": "spoor", "url": local}),
+                "http://127.0.0.1:4318/v1/traces",
+                None,
+                8 << 20,
+            ),
+            (
+                serde_json::json!({"preset": "tracely", "api_key": "tk_k"}),
+                "https://api.tracely-ai.com/v1/traces",
+                Some(("authorization", "Bearer tk_k")),
+                16 << 20,
+            ),
+            (
+                serde_json::json!({"preset": "cetra", "api_key": "sk-cetra-k"}),
+                "https://eu1.cetra.sh/v1/traces",
+                Some(("authorization", "Bearer sk-cetra-k")),
+                10 << 20,
+            ),
+            (
+                serde_json::json!({"preset": "cetra", "api_key": "k", "region": "us"}),
+                "https://us1.cetra.sh/v1/traces",
+                Some(("authorization", "Bearer k")),
+                10 << 20,
+            ),
+            (
+                serde_json::json!({"preset": "uncoil", "api_key": "uncoil_sk_live_eu_k"}),
+                "https://eu.cloud.uncoil.dev/api/otel/v1/traces",
+                Some(("authorization", "Bearer uncoil_sk_live_eu_k")),
+                4 << 20,
+            ),
+        ] {
+            let t = dest(j.clone())
+                .target()
+                .unwrap_or_else(|e| panic!("{j}: {e:#}"));
+            assert_eq!((t.url.as_str(), t.max_body), (url, Some(max)), "{j}");
+            let want: Vec<_> = header.into_iter().collect();
+            let got: Vec<_> = t
+                .headers
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.expose()))
+                .collect();
+            assert_eq!(got, want, "{j}");
+        }
+        for p in ["ai_observer", "clawmetry", "magpie"] {
+            let t = dest(serde_json::json!({"preset": p, "url": local}))
+                .target()
+                .unwrap();
+            assert!(t.headers.is_empty(), "{p}");
+        }
+        for p in ["tracely", "cetra", "uncoil"] {
+            let e = dest(serde_json::json!({"preset": p})).target().unwrap_err();
+            assert!(format!("{e}").contains("api_key"), "{p}: {e}");
+        }
     }
 
     /// Why: a field a preset misses is named, and one it does not know is a typo.

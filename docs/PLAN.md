@@ -504,6 +504,8 @@ vendor's docs on the day it lands (status column).
 | 26 | `keywords_ai`, `galileo`, `honeyhive`, `agenta`, `lunary`, `patronus`, `sentry` | OTLP where offered | — | — | to verify, one by one; promoted from B when an OTLP door exists |
 | 27 | `raindrop` | `https://api.raindrop.ai/v1/traces` (traces only) | Bearer write key, `x-raindrop-project-id`; protobuf only; 32 MiB cap | `genai_1_37` (the preset's default) | docs, read 16 Dec 2026 |
 | 28 | `lotel` | `http://127.0.0.1:4318` (self-hosted) | Bearer ingest token | `none` | docs, read 19 Dec 2026 |
+| 29 | `ai_observer`, `clawmetry`, `magpie`, `otelop`, `spoor` | `{url}` (self-hosted, moved off OpenSpans' `:4318`; ClawMetry `:8900`) | optional Bearer / `x-clawmetry-key` (otelop, spoor: none) | `none` | their code, read 19 Dec 2026 |
+| 30 | `tracely`, `cetra`, `uncoil` | `api.tracely-ai.com`, `{eu1,us1}.cetra.sh`, `eu.cloud.uncoil.dev/api/otel` | Bearer | `none` | their code, read 19 Dec 2026 |
 
 Also `otlp_grpc` as a transport option on any preset, for collectors that only take gRPC.
 

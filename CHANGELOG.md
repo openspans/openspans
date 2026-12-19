@@ -10,6 +10,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 - `lotel` preset: sends to [lotel](https://lotel.io), a local OpenTelemetry store on DuckDB with
   bounded retention, with its ingest token as a Bearer token. It stores logs too, so `logs: true`
   sends Claude Code's events.
+- Presets for eight more agent trace stores, read from each one's ingest code: `ai_observer`,
+  `clawmetry`, `magpie`, `otelop` and `spoor` (local, at the operator's `url`) and `tracely`,
+  `cetra` and `uncoil` (hosted, with a self-hosted `url`), each with its auth and body cap.
 
 ### Changed
 
