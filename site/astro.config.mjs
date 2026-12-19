@@ -39,7 +39,7 @@ const REPO = 'https://github.com/openspans/openspans';
 const AGENT_GUIDANCE = [
   '## Agent guidance',
   '',
-  '- OpenSpans is self-hosted: the image is `ghcr.io/openspans/openspans:1.0.0`; static Linux binaries (x86_64, arm64) are on the GitHub releases. There is no hosted API to call.',
+  '- OpenSpans is self-hosted: the image is `get.openspans.com/openspans/openspans:1.0.0`; static Linux binaries (x86_64, arm64) are on the GitHub releases. There is no hosted API to call.',
   '- Ports: 4318 OTLP/HTTP (`/v1/traces`, `/v1/logs`, `/ingest/{format}`), 4317 OTLP/gRPC, 8888 admin and health, 9464 Prometheus metrics.',
   '- Without a config file, `OPENSPANS_DESTINATIONS=name=url,...` sends everything to those OTLP/HTTP endpoints, and the router refuses to start unless `OPENSPANS_KEY` (16+ characters) is set. Senders then pass `authorization: Bearer <key>`.',
   '- A config file has the top-level keys `server`, `limits`, `ingest`, `shutdown`, `destinations`, `transforms`, `routing`; an unknown key is refused. Validate with `openspans check --config FILE` and preview routing with `openspans test --config FILE span.json`.',
@@ -73,6 +73,11 @@ export default defineConfig({
       // (no grammar ships for these: PromQL reads fine as plain text, Alloy is HCL-like)
       expressiveCode: { shiki: { langAlias: { promql: 'txt', alloy: 'hcl' } } },
       head: [
+        // Scarf pixel: which companies read the docs (no cookies, no personal data).
+        {
+          tag: 'script',
+          content: `(() => { const i = new Image(); i.referrerPolicy = 'no-referrer-when-downgrade'; i.src = 'https://get.openspans.com/a.png?x-pxid=4e5d7269-8152-48b1-acc1-acd390c67b5e'; })();`,
+        },
         ...[
           {
             property: 'og:image',

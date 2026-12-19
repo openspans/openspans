@@ -7,6 +7,10 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Install commands, the one-click deploys, the Compose demo, the Kubernetes manifest and the Helm
+  chart pull `get.openspans.com/openspans/openspans`, a Scarf address that redirects to `ghcr.io/openspans/openspans` (still where
+  releases are published), so we can see which companies use OpenSpans. Pulling from GHCR
+  directly works as before.
 - Compose demo: runs the published image instead of building from source, with its configs
   inline, so `docker-compose.yml` runs on its own without cloning the repository.
 

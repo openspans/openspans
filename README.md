@@ -94,7 +94,7 @@ docker run --rm -p 4318:4318 -p 4317:4317 -p 8888:8888 -p 9464:9464 \
   --add-host=host.docker.internal:host-gateway \
   -e OPENSPANS_DESTINATIONS=collector=http://host.docker.internal:4319 \
   -e OPENSPANS_KEY \
-  ghcr.io/openspans/openspans:1.0.0
+  get.openspans.com/openspans/openspans:1.0.0
 ```
 
 It won't start without a key, so you can't end up running an open relay by accident. Point your
@@ -134,7 +134,7 @@ docker run --rm -p 4318:4318 -p 4317:4317 -p 9464:9464 \
   -v "$PWD/openspans.yaml:/etc/openspans/config.yaml:ro" \
   -e OPENSPANS_KEY -e LANGFUSE_PUBLIC_KEY -e LANGFUSE_SECRET_KEY \
   -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY \
-  ghcr.io/openspans/openspans:1.0.0
+  get.openspans.com/openspans/openspans:1.0.0
 ```
 
 From there, [Configure](#configure) shows routing, sampling and redaction.
@@ -271,7 +271,7 @@ described in [docs/operations.md](docs/operations.md#one-click-deploys).
 | How | |
 |---|---|
 | Render, Cloud Run | The buttons above ([`render.yaml`](render.yaml), [`deploy/cloudrun/app.json`](deploy/cloudrun/app.json)) |
-| Docker | `ghcr.io/openspans/openspans`, config at `/etc/openspans/config.yaml` |
+| Docker | `get.openspans.com/openspans/openspans`, config at `/etc/openspans/config.yaml` |
 | Kubernetes | `kubectl apply -k deploy/k8s`: Deployment, Service, HPA, PDB, NetworkPolicy |
 | Helm | `helm install openspans oci://ghcr.io/openspans/charts/openspans` |
 | Binary | Static Linux builds for x86_64 and arm64 on every [release](https://github.com/openspans/openspans/releases) |
@@ -340,9 +340,12 @@ the endpoint. Gateways that only write JSON logs (LiteLLM, Kong, OpenRouter) wor
 [OpenSpans Cloud](https://openspans.com/cloud) is the paid option if you want managed routing,
 storage and replay.
 
-**Does it send data anywhere else?** No. It collects no usage data and doesn't check for
-updates. It only connects to the destinations you configure, plus the cloud credential endpoints
-an S3 destination uses for workload identity (AWS STS or the GKE metadata server).
+**Does it send data anywhere else?** No. It collects no usage data and doesn't check for updates.
+(The install commands pull the image through `get.openspans.com`, a Scarf address that redirects to
+`ghcr.io/openspans/openspans` and tells us which companies download it, without personal data. Pull
+`ghcr.io/openspans/openspans` directly if you'd rather not be counted.) It only connects to the
+destinations you configure, plus the cloud credential endpoints an S3 destination uses for workload
+identity (AWS STS or the GKE metadata server).
 
 **Coming from untrace?** Its rules translate to OpenSpans one for one; see the
 [table](docs/routing.md#coming-from-untrace).
