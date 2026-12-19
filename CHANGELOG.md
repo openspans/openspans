@@ -5,6 +5,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `lotel` preset: sends to [lotel](https://lotel.io), a local OpenTelemetry store on DuckDB with
+  bounded retention, with its ingest token as a Bearer token. It stores logs too, so `logs: true`
+  sends Claude Code's events.
+
 ### Changed
 
 - Install commands, the one-click deploys, the Compose demo, the Kubernetes manifest and the Helm
