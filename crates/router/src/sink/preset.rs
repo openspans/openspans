@@ -191,7 +191,7 @@ pub static PRESETS: [PresetInfo; 40] = [
     docs: "https://github.com/Jwuthri/Tracely-ai#readme", verified: V_CODE,
     origin: "https://api.tracely-ai.com", headers: &[("authorization", "Bearer {api_key}")] },
     row! { name: "cetra", required: &["api_key"], optional: &["region", "url"], max_body: 10 << 20,
-    docs: "https://cetra.sh/docs/reference/otlp/", verified: V_CODE,
+    docs: "https://cetra.sh/docs/reference/otlp/", verified: "unverified as of 2026-12-20: its cloud hosts are not checked; self-hosted cetra 0.1.0 (af0c890) was run by hand end to end (traces stored at its main port, a wrong key refused)",
     origin: "https://{region}", regions: &[("eu", "eu1.cetra.sh"), ("us", "us1.cetra.sh")],
     headers: &[("authorization", "Bearer {api_key}")] },
     row! { name: "uncoil", required: &["api_key"], optional: &["url"], max_body: 4 << 20,
