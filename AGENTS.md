@@ -118,7 +118,7 @@ reasons.
 | End-to-end against real backends (Docker) | `deploy/compose/e2e/run.sh` |
 | Smoke test of one integration (Docker) | `deploy/integrations/smoke.sh jaeger` (names: `docs/integrations.md`) |
 | Kubernetes manifest on kind (Docker) | `deploy/k8s/kind-test.sh` |
-| Fuzz (nightly, cargo-fuzz; targets `otlp_protobuf`, `otlp_json`, `encodings`, `json_logs`, `redact`) | `cd fuzz && cargo +nightly fuzz run otlp_protobuf -- -max_total_time=60` |
+| Fuzz (nightly, cargo-fuzz; targets `otlp_protobuf`, `otlp_json`, `encodings`, `json_logs`, `redact`, `derive`) | `cd fuzz && cargo +nightly fuzz run otlp_protobuf -- -max_total_time=60` |
 | Dependency audit | `cargo deny check` |
 | Docs site (Node 22) | `cd site && npm ci && npm run verify` |
 | Run it | `cargo run -p openspans -- run --config examples/config.yaml` |

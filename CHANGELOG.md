@@ -5,6 +5,15 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `router::derive` (library only, nothing calls it yet): GenAI spans from a recorded model call.
+  A `chat` span per call carries the provider's own token counts, cached share included, along
+  with finish reasons, time to first token, the request id and rate limits. Each tool result in
+  the call's request becomes an `execute_tool` span, MCP tools named by server. It reads
+  Anthropic Messages, OpenAI Chat Completions and OpenAI Responses, streamed or not. A fuzz
+  target, `derive`, covers it.
+
 ### Changed
 
 - Install commands, the one-click deploys, the Compose demo, the Kubernetes manifest and the Helm

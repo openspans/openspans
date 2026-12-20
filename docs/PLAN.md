@@ -652,7 +652,10 @@ Built: `posthog`, `clickhouse`, `elasticsearch` / `opensearch`, `s3`. Not built:
 
 - Native-API sinks (§8 B) and the remaining transports (§8 C).
 - `trace_scope: trace` buffer and tail sampling.
-- Recording proxy receiver (OpenAI and Anthropic compatible, SSE; WebSocket later).
+- Recording proxy receiver (OpenAI and Anthropic compatible, SSE; WebSocket later). Its pure half
+  is built: `router::derive` turns a recorded call into a `chat` span and an `execute_tool` span per
+  tool result (Anthropic Messages, OpenAI Chat and Responses), shared with darkfiber's recording
+  proxy (aperiodic-io/darkfiber `docs/BROKER-TRACES.md`). The receiver that calls it is not built.
 - OTLP/gRPC as an egress option.
 - Self-traces.
 - A per-sink contract test suite in CI against official local images where they exist (Phoenix,

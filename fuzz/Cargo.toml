@@ -56,3 +56,10 @@ path = "fuzz_targets/redact.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "derive"
+path = "fuzz_targets/derive.rs"
+test = false
+doc = false
+bench = false
