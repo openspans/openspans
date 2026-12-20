@@ -76,7 +76,7 @@ macro_rules! row {
     ($($k:ident: $v:expr),* $(,)?) => { PresetInfo { $($k: $v,)* ..NONE } };
 }
 
-pub static PRESETS: [PresetInfo; 31] = [
+pub static PRESETS: [PresetInfo; 32] = [
     row! { name: "otel_collector", required: &["url"], docs: "https://opentelemetry.io/docs/collector/", verified: V_CI },
     row! { name: "jaeger", required: &["url"], docs: "https://www.jaegertracing.io/docs/latest/apis/#opentelemetry-protocol-stable", verified: V_CI },
     row! { name: "tempo", required: &["url"], docs: "https://grafana.com/docs/tempo/latest/api_docs/", verified: V_SMOKE },
@@ -166,6 +166,9 @@ pub static PRESETS: [PresetInfo; 31] = [
     row! { name: "langwatch", required: &["api_key"], optional: &["url"],
     docs: "https://docs.langwatch.ai/integration/opentelemetry/guide", verified: "unverified as of 2026-12-17: to verify; tier 2 smoke when secrets are set",
     origin: "https://app.langwatch.ai", path: "/api/otel/v1/traces", headers: &[("authorization", "Bearer {api_key}")] },
+    row! { name: "tracely", required: &["api_key"], optional: &["url"], max_body: 16 << 20,
+    docs: "https://github.com/Jwuthri/Tracely-ai#readme", verified: "unverified as of 2026-12-19: read from the project's own ingest code and docs; not run against it",
+    origin: "https://api.tracely-ai.com", headers: &[("authorization", "Bearer {api_key}")] },
     row! { name: "raindrop", required: &["api_key"], optional: &["project", "url"],
     docs: "https://raindrop.ai/docs/sdk/opentelemetry", verified: "unverified as of 2026-12-17: Raindrop's docs, read 16 Dec 2026; not checked against a live account; tier 2 smoke when secrets are set",
     origin: "https://api.raindrop.ai", map: Mapping::Genai137, max_body: 32 << 20, protobuf_only: true,
@@ -524,6 +527,24 @@ mod tests {
         assert!(format!("{e}").contains("api_key"), "{e}");
     }
 
+    /// Why: Tracely's API takes a Bearer `tk_` ingest key at `/v1/traces` and refuses bodies over 16 MiB;
+    /// self-hosted, the operator's url replaces its origin (its code, 19 Dec 2026).
+    #[test]
+    fn tracely_sends_its_ingest_key_to_its_api() {
+        let t = dest(serde_json::json!({"preset": "tracely", "api_key": "tk_k"}))
+            .target()
+            .unwrap();
+        assert_eq!(
+            (t.url.as_str(), t.max_body),
+            ("https://api.tracely-ai.com/v1/traces", Some(16 << 20))
+        );
+        assert_eq!(h(&t, "authorization").as_deref(), Some("Bearer tk_k"));
+        let e = dest(serde_json::json!({"preset": "tracely"}))
+            .target()
+            .unwrap_err();
+        assert!(format!("{e}").contains("api_key"), "{e}");
+    }
+
     /// Why: a field a preset misses is named, and one it does not know is a typo.
     #[test]
     fn a_missing_field_is_named_and_an_unknown_one_refused() {
@@ -645,9 +666,14 @@ mod tests {
     /// Why: every preset records the date it was verified or reviewed, and whether it is verified.
     #[test]
     fn every_preset_records_a_verified_date() {
+        let iso_date = |w: &[u8]| {
+            w.iter().enumerate().all(|(i, c)| {
+                [4, 7].contains(&i) == (*c == b'-') && (c.is_ascii_digit() || *c == b'-')
+            })
+        };
         for p in presets() {
             assert!(
-                p.verified.contains("2026-12-17"),
+                p.verified.as_bytes().windows(10).any(iso_date),
                 "{}: {}",
                 p.name,
                 p.verified

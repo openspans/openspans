@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- A `tracely` preset for [Tracely](https://github.com/Jwuthri/Tracely-ai): its API or a
+  self-hosted `url`, a Bearer ingest key, traces only, a 16 MiB body cap.
+
 ### Changed
 
 - Install commands, the one-click deploys, the Compose demo, the Kubernetes manifest and the Helm

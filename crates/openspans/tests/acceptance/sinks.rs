@@ -543,6 +543,13 @@ async fn presets_fill_vendor_headers_and_paths() {
             "Basic cGs6c2s=",
         ),
         (
+            "tracely",
+            "api_key: tk_k",
+            "/v1/traces",
+            "authorization",
+            "Bearer tk_k",
+        ),
+        (
             "braintrust",
             "api_key: bt\n    project_id: p1",
             "/otel/v1/traces",
