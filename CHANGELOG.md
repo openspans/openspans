@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- An `uncoil` preset for [Uncoil](https://github.com/Uncoil-dev/Uncoil): its EU cloud or a
+  self-hosted `url`, a Bearer key, traces only, a 4 MiB body cap.
+
 ### Changed
 
 - Install commands, the one-click deploys, the Compose demo, the Kubernetes manifest and the Helm
