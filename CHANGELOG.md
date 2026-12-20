@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- A `cetra` preset for [cetra](https://github.com/cetra-ai/cetra): its EU or US cloud cell or a
+  self-hosted `url`, a Bearer `sk-cetra-` key, traces only, a 10 MiB body cap.
+
 ### Changed
 
 - Install commands, the one-click deploys, the Compose demo, the Kubernetes manifest and the Helm

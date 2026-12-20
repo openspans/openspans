@@ -6,7 +6,7 @@ description: Common questions about OpenSpans - the OpenTelemetry Collector, ins
 ## How is this different from the OpenTelemetry Collector?
 
 The Collector is a general-purpose telemetry pipeline. OpenSpans is built for LLM and agent
-traces: presets for 31 vendors with their auth and endpoints, routing on model, cost and
+traces: presets for 32 vendors with their auth and endpoints, routing on model, cost and
 session, PII patterns, and mappings into the conventions each LLM tool reads. They work well
 together: a Collector in front of OpenSpans, or OpenSpans in front of a Collector. See
 [Telemetry pipelines](/docs/sources/pipelines/).
@@ -18,8 +18,8 @@ No. Anything that exports OTLP works: change the endpoint. Gateways that only wr
 
 ## Which tools can it send to?
 
-31 presets (Langfuse, Braintrust, LangSmith, Arize Phoenix and AX, Opik, Weave, MLflow, Logfire,
-Traceloop, Laminar, LangWatch, Raindrop, Datadog APM and LLM Observability, Honeycomb, Grafana
+32 presets (Langfuse, Braintrust, LangSmith, Arize Phoenix and AX, Opik, Weave, MLflow, Logfire,
+Traceloop, Laminar, LangWatch, Raindrop, cetra, Datadog APM and LLM Observability, Honeycomb, Grafana
 Cloud, Tempo, Jaeger, New Relic, Dynatrace, SigNoz, ClickStack, Elastic, Splunk, Axiom, Sentry, any
 OpenTelemetry Collector, Slack, Discord, PagerDuty) and 11 kinds (`otlp`, `webhook`, `stdout`,
 `file`, `kafka`, `nats`, `clickhouse`, `elasticsearch`, `opensearch`, `posthog`, `s3`). Any OTLP/HTTP
