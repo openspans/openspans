@@ -76,10 +76,13 @@ macro_rules! row {
     ($($k:ident: $v:expr),* $(,)?) => { PresetInfo { $($k: $v,)* ..NONE } };
 }
 
-pub static PRESETS: [PresetInfo; 31] = [
+pub static PRESETS: [PresetInfo; 32] = [
     row! { name: "otel_collector", required: &["url"], docs: "https://opentelemetry.io/docs/collector/", verified: V_CI },
     row! { name: "jaeger", required: &["url"], docs: "https://www.jaegertracing.io/docs/latest/apis/#opentelemetry-protocol-stable", verified: V_CI },
     row! { name: "tempo", required: &["url"], docs: "https://grafana.com/docs/tempo/latest/api_docs/", verified: V_SMOKE },
+    row! { name: "clawmetry", required: &["url"], optional: &["api_key"], max_body: 8 << 20,
+    docs: "https://github.com/vivekchand/clawmetry/blob/main/docs/OPENTELEMETRY.md", verified: "verified 2026-12-20: by hand, end to end against clawmetry 0.12.972 from PyPI (OTLP/JSON traces stored; protobuf refused without its [otel] extra); not in CI",
+    headers: &[("?x-clawmetry-key", "{api_key}")] },
     row! { name: "langfuse", required: &["public_key", "secret_key"], optional: &["region", "url"],
     docs: "https://langfuse.com/docs/opentelemetry/get-started", verified: "verified 2026-12-17: end to end by deltapack, tier 2 smoke when secrets are set",
     origin: "https://{region}", regions: &[("eu", "cloud.langfuse.com"), ("us", "us.cloud.langfuse.com")],
@@ -524,6 +527,22 @@ mod tests {
         assert!(format!("{e}").contains("api_key"), "{e}");
     }
 
+    /// Why: ClawMetry trusts senders on loopback and wants `x-clawmetry-key` from any other host, and its
+    /// ingest refuses bodies over 8 MiB (its code, 19 Dec 2026).
+    #[test]
+    fn clawmetry_sends_its_ingest_key_only_when_one_is_set() {
+        let t = dest(serde_json::json!({"preset": "clawmetry", "url": "http://127.0.0.1:8900", "api_key": "cmk_a_b"})).target().unwrap();
+        assert_eq!(
+            (t.url.as_str(), t.max_body),
+            ("http://127.0.0.1:8900/v1/traces", Some(8 << 20))
+        );
+        assert_eq!(h(&t, "x-clawmetry-key").as_deref(), Some("cmk_a_b"));
+        let t = dest(serde_json::json!({"preset": "clawmetry", "url": "http: //127.0.0.1: 8900"}))
+            .target()
+            .unwrap();
+        assert!(t.headers.is_empty());
+    }
+
     /// Why: a field a preset misses is named, and one it does not know is a typo.
     #[test]
     fn a_missing_field_is_named_and_an_unknown_one_refused() {
@@ -645,9 +664,14 @@ mod tests {
     /// Why: every preset records the date it was verified or reviewed, and whether it is verified.
     #[test]
     fn every_preset_records_a_verified_date() {
+        let iso_date = |w: &[u8]| {
+            w.iter().enumerate().all(|(i, c)| {
+                [4, 7].contains(&i) == (*c == b'-') && (c.is_ascii_digit() || *c == b'-')
+            })
+        };
         for p in presets() {
             assert!(
-                p.verified.contains("2026-12-17"),
+                p.verified.as_bytes().windows(10).any(iso_date),
                 "{}: {}",
                 p.name,
                 p.verified
