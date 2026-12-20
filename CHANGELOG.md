@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- An `ai_observer` preset for [AI Observer](https://github.com/tobilg/ai-observer): the operator's
+  `url`, a Bearer token only when one is set, a 10 MiB body cap.
+
 ### Changed
 
 - Install commands, the one-click deploys, the Compose demo, the Kubernetes manifest and the Helm
