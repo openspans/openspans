@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- A `magpie` preset for [Magpie](https://github.com/magpiedb/magpie): the operator's `url`, a
+  Bearer `mgp_` key when set, a 64 MiB body cap.
+
 ### Changed
 
 - Install commands, the one-click deploys, the Compose demo, the Kubernetes manifest and the Helm
