@@ -76,10 +76,13 @@ macro_rules! row {
     ($($k:ident: $v:expr),* $(,)?) => { PresetInfo { $($k: $v,)* ..NONE } };
 }
 
-pub static PRESETS: [PresetInfo; 31] = [
+pub static PRESETS: [PresetInfo; 32] = [
     row! { name: "otel_collector", required: &["url"], docs: "https://opentelemetry.io/docs/collector/", verified: V_CI },
     row! { name: "jaeger", required: &["url"], docs: "https://www.jaegertracing.io/docs/latest/apis/#opentelemetry-protocol-stable", verified: V_CI },
     row! { name: "tempo", required: &["url"], docs: "https://grafana.com/docs/tempo/latest/api_docs/", verified: V_SMOKE },
+    row! { name: "ai_observer", required: &["url"], optional: &["api_key"], max_body: 10 << 20,
+    docs: "https://github.com/tobilg/ai-observer#readme", verified: "unverified as of 2026-12-19: read from the project's own ingest code and docs; not run against it",
+    headers: &[("?authorization", "Bearer {api_key}")] },
     row! { name: "langfuse", required: &["public_key", "secret_key"], optional: &["region", "url"],
     docs: "https://langfuse.com/docs/opentelemetry/get-started", verified: "verified 2026-12-17: end to end by deltapack, tier 2 smoke when secrets are set",
     origin: "https://{region}", regions: &[("eu", "cloud.langfuse.com"), ("us", "us.cloud.langfuse.com")],
@@ -524,6 +527,23 @@ mod tests {
         assert!(format!("{e}").contains("api_key"), "{e}");
     }
 
+    /// Why: AI Observer takes OTLP/HTTP at the operator's url, checks a Bearer token only when
+    /// `AI_OBSERVER_AUTH_TOKEN` is set, and refuses bodies over 10 MiB (its code, 19 Dec 2026).
+    #[test]
+    fn ai_observer_sends_a_bearer_token_only_when_one_is_set() {
+        let t = dest(serde_json::json!({"preset": "ai_observer", "url": "http://127.0.0.1:4319", "api_key": "k"})).target().unwrap();
+        assert_eq!(
+            (t.url.as_str(), t.max_body),
+            ("http://127.0.0.1:4319/v1/traces", Some(10 << 20))
+        );
+        assert_eq!(h(&t, "authorization").as_deref(), Some("Bearer k"));
+        let t =
+            dest(serde_json::json!({"preset": "ai_observer", "url": "http: //127.0.0.1: 4319"}))
+                .target()
+                .unwrap();
+        assert!(t.headers.is_empty());
+    }
+
     /// Why: a field a preset misses is named, and one it does not know is a typo.
     #[test]
     fn a_missing_field_is_named_and_an_unknown_one_refused() {
@@ -645,9 +665,14 @@ mod tests {
     /// Why: every preset records the date it was verified or reviewed, and whether it is verified.
     #[test]
     fn every_preset_records_a_verified_date() {
+        let iso_date = |w: &[u8]| {
+            w.iter().enumerate().all(|(i, c)| {
+                [4, 7].contains(&i) == (*c == b'-') && (c.is_ascii_digit() || *c == b'-')
+            })
+        };
         for p in presets() {
             assert!(
-                p.verified.contains("2026-12-17"),
+                p.verified.as_bytes().windows(10).any(iso_date),
                 "{}: {}",
                 p.name,
                 p.verified
