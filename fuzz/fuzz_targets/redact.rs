@@ -21,22 +21,12 @@ fuzz_target!(|text: &str| {
     let span = Span {
         name: text.to_string(),
         status_message: text.to_string(),
-        attributes: vec![
-            (text.to_string(), s()),
-            ("a".into(), Value::Array(vec![s()])),
-        ],
-        events: vec![Event {
-            name: text.to_string(),
-            attributes: vec![("e".into(), s())],
-            ..Default::default()
-        }],
+        attributes: vec![(text.to_string(), s()), ("a".into(), Value::Array(vec![s()]))],
+        events: vec![Event { name: text.to_string(), attributes: vec![("e".into(), s())], ..Default::default() }],
         ..Default::default()
     };
     let out = apply(plan(), span);
     // idempotent: redacting what is redacted changes nothing
     let again = apply(plan(), out.clone());
-    assert_eq!(
-        format!("{:?}", out.attributes),
-        format!("{:?}", again.attributes)
-    );
+    assert_eq!(format!("{:?}", out.attributes), format!("{:?}", again.attributes));
 });
