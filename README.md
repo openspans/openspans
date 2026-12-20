@@ -71,7 +71,7 @@ The Collector can redact and fan out too, and the two work well together, with t
 front of OpenSpans or behind it. What the Collector doesn't know is LLM traffic: where each
 convention keeps prompts (GenAI, OpenInference, Langfuse, the Vercel AI SDK), which spans belong to
 one conversation, and what a call cost. OpenSpans does, so `content: drop` removes prompts from
-all of them at once, sampling keeps or drops whole conversations, and 31 presets carry each
+all of them at once, sampling keeps or drops whole conversations, and 32 presets carry each
 vendor's endpoint, auth and the format it reads.
 
 ## Quick start
@@ -174,11 +174,11 @@ get them. [docs/sources.md](docs/sources.md) has the settings for every tool bel
 
 ## Works with
 
-It sends to 31 presets and 11 sink kinds. `openspans presets` lists them, and
+It sends to 32 presets and 11 sink kinds. `openspans presets` lists them, and
 [docs/destinations.md](docs/destinations.md) has the fields and caveats for each.
 
 - LLM observability and evals: Langfuse, Braintrust, LangSmith, Arize Phoenix, Arize AX, Opik, Weights & Biases Weave, MLflow, Pydantic Logfire, Traceloop, Laminar, LangWatch, Raindrop
-- APM and tracing: Datadog (APM and LLM Observability), Honeycomb, Grafana Cloud, Tempo, Jaeger, New Relic, Dynatrace, SigNoz, ClickStack, Elastic, Splunk, Axiom, Sentry, any OTLP endpoint or Collector
+- APM and tracing: Datadog (APM and LLM Observability), Honeycomb, Grafana Cloud, Tempo, Jaeger, otelop, New Relic, Dynatrace, SigNoz, ClickStack, Elastic, Splunk, Axiom, Sentry, any OTLP endpoint or Collector
 - Alerts: Slack, Discord, PagerDuty, signed webhooks
 - Data: Kafka, NATS, S3 (and R2, MinIO), ClickHouse, Elasticsearch, OpenSearch, PostHog, stdout, file
 

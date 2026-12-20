@@ -503,6 +503,7 @@ vendor's docs on the day it lands (status column).
 | 25 | `helicone` | OTLP or native (B) | — | — | to verify which |
 | 26 | `keywords_ai`, `galileo`, `honeyhive`, `agenta`, `lunary`, `patronus`, `sentry` | OTLP where offered | — | — | to verify, one by one; promoted from B when an OTLP door exists |
 | 27 | `raindrop` | `https://api.raindrop.ai/v1/traces` (traces only) | Bearer write key, `x-raindrop-project-id`; protobuf only; 32 MiB cap | `genai_1_37` (the preset's default) | docs, read 16 Dec 2026 |
+| 32 | `otelop` | `{url}` (self-hosted; default `:4318`) | none | `none` | its code, read 19 Dec 2026 |
 
 Also `otlp_grpc` as a transport option on any preset, for collectors that only take gRPC.
 

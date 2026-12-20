@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- An `otelop` preset for [otelop](https://github.com/mashiro/otelop): the operator's `url`, no
+  auth, a 20 MiB body cap.
+
 ### Changed
 
 - Install commands, the one-click deploys, the Compose demo, the Kubernetes manifest and the Helm
