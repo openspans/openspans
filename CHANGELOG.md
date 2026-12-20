@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- A `spoor` preset for [spoor](https://github.com/jhisse/spoor): the operator's `url`, no auth,
+  an 8 MiB body cap.
+
 ### Changed
 
 - Install commands, the one-click deploys, the Compose demo, the Kubernetes manifest and the Helm

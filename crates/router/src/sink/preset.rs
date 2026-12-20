@@ -76,10 +76,12 @@ macro_rules! row {
     ($($k:ident: $v:expr),* $(,)?) => { PresetInfo { $($k: $v,)* ..NONE } };
 }
 
-pub static PRESETS: [PresetInfo; 31] = [
+pub static PRESETS: [PresetInfo; 32] = [
     row! { name: "otel_collector", required: &["url"], docs: "https://opentelemetry.io/docs/collector/", verified: V_CI },
     row! { name: "jaeger", required: &["url"], docs: "https://www.jaegertracing.io/docs/latest/apis/#opentelemetry-protocol-stable", verified: V_CI },
     row! { name: "tempo", required: &["url"], docs: "https://grafana.com/docs/tempo/latest/api_docs/", verified: V_SMOKE },
+    row! { name: "spoor", required: &["url"], max_body: 8 << 20,
+    docs: "https://github.com/jhisse/spoor#readme", verified: "unverified as of 2026-12-19: read from the project's own ingest code and docs; not run against it" },
     row! { name: "langfuse", required: &["public_key", "secret_key"], optional: &["region", "url"],
     docs: "https://langfuse.com/docs/opentelemetry/get-started", verified: "verified 2026-12-17: end to end by deltapack, tier 2 smoke when secrets are set",
     origin: "https://{region}", regions: &[("eu", "cloud.langfuse.com"), ("us", "us.cloud.langfuse.com")],
@@ -524,6 +526,20 @@ mod tests {
         assert!(format!("{e}").contains("api_key"), "{e}");
     }
 
+    /// Why: spoor has no auth by design and reads at most 8 MiB of OTLP/JSON (64 MiB of protobuf), so the
+    /// preset sends nothing extra and splits at the smaller cap (its code, 19 Dec 2026).
+    #[test]
+    fn spoor_posts_with_no_auth_under_its_json_cap() {
+        let t = dest(serde_json::json!({"preset": "spoor", "url": "http://127.0.0.1:4319"}))
+            .target()
+            .unwrap();
+        assert_eq!(
+            (t.url.as_str(), t.max_body),
+            ("http://127.0.0.1:4319/v1/traces", Some(8 << 20))
+        );
+        assert!(t.headers.is_empty());
+    }
+
     /// Why: a field a preset misses is named, and one it does not know is a typo.
     #[test]
     fn a_missing_field_is_named_and_an_unknown_one_refused() {
@@ -645,9 +661,14 @@ mod tests {
     /// Why: every preset records the date it was verified or reviewed, and whether it is verified.
     #[test]
     fn every_preset_records_a_verified_date() {
+        let iso_date = |w: &[u8]| {
+            w.iter().enumerate().all(|(i, c)| {
+                [4, 7].contains(&i) == (*c == b'-') && (c.is_ascii_digit() || *c == b'-')
+            })
+        };
         for p in presets() {
             assert!(
-                p.verified.contains("2026-12-17"),
+                p.verified.as_bytes().windows(10).any(iso_date),
                 "{}: {}",
                 p.name,
                 p.verified
