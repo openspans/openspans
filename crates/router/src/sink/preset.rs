@@ -76,7 +76,7 @@ macro_rules! row {
     ($($k:ident: $v:expr),* $(,)?) => { PresetInfo { $($k: $v,)* ..NONE } };
 }
 
-pub static PRESETS: [PresetInfo; 31] = [
+pub static PRESETS: [PresetInfo; 32] = [
     row! { name: "otel_collector", required: &["url"], docs: "https://opentelemetry.io/docs/collector/", verified: V_CI },
     row! { name: "jaeger", required: &["url"], docs: "https://www.jaegertracing.io/docs/latest/apis/#opentelemetry-protocol-stable", verified: V_CI },
     row! { name: "tempo", required: &["url"], docs: "https://grafana.com/docs/tempo/latest/api_docs/", verified: V_SMOKE },
@@ -166,6 +166,10 @@ pub static PRESETS: [PresetInfo; 31] = [
     row! { name: "langwatch", required: &["api_key"], optional: &["url"],
     docs: "https://docs.langwatch.ai/integration/opentelemetry/guide", verified: "unverified as of 2026-12-17: to verify; tier 2 smoke when secrets are set",
     origin: "https://app.langwatch.ai", path: "/api/otel/v1/traces", headers: &[("authorization", "Bearer {api_key}")] },
+    row! { name: "cetra", required: &["api_key"], optional: &["region", "url"], max_body: 10 << 20,
+    docs: "https://cetra.sh/docs/reference/otlp/", verified: "unverified as of 2026-12-20: its cloud hosts are not checked; self-hosted cetra 0.1.0 (af0c890) was run by hand end to end (traces stored at its main port, a wrong key refused)",
+    origin: "https://{region}", regions: &[("eu", "eu1.cetra.sh"), ("us", "us1.cetra.sh")],
+    headers: &[("authorization", "Bearer {api_key}")] },
     row! { name: "raindrop", required: &["api_key"], optional: &["project", "url"],
     docs: "https://raindrop.ai/docs/sdk/opentelemetry", verified: "unverified as of 2026-12-17: Raindrop's docs, read 16 Dec 2026; not checked against a live account; tier 2 smoke when secrets are set",
     origin: "https://api.raindrop.ai", map: Mapping::Genai137, max_body: 32 << 20, protobuf_only: true,
@@ -524,6 +528,26 @@ mod tests {
         assert!(format!("{e}").contains("api_key"), "{e}");
     }
 
+    /// Why: cetra's cloud keys name their cell (`eu1`, `us1`), each its own host; it takes a Bearer
+    /// `sk-cetra-` key and refuses bodies over 10 MiB (its code, 19 Dec 2026).
+    #[test]
+    fn cetra_sends_its_key_to_the_cell_it_names() {
+        let t = dest(serde_json::json!({"preset": "cetra", "api_key": "sk-cetra-k"}))
+            .target()
+            .unwrap();
+        assert_eq!(
+            (t.url.as_str(), t.max_body),
+            ("https://eu1.cetra.sh/v1/traces", Some(10 << 20))
+        );
+        assert_eq!(h(&t, "authorization").as_deref(), Some("Bearer sk-cetra-k"));
+        let us = dest(serde_json::json!({"preset": "cetra", "api_key": "k", "region": "us"}));
+        assert_eq!(us.target().unwrap().url, "https://us1.cetra.sh/v1/traces");
+        let e = dest(serde_json::json!({"preset": "cetra"}))
+            .target()
+            .unwrap_err();
+        assert!(format!("{e}").contains("api_key"), "{e}");
+    }
+
     /// Why: a field a preset misses is named, and one it does not know is a typo.
     #[test]
     fn a_missing_field_is_named_and_an_unknown_one_refused() {
@@ -645,9 +669,14 @@ mod tests {
     /// Why: every preset records the date it was verified or reviewed, and whether it is verified.
     #[test]
     fn every_preset_records_a_verified_date() {
+        let iso_date = |w: &[u8]| {
+            w.iter().enumerate().all(|(i, c)| {
+                [4, 7].contains(&i) == (*c == b'-') && (c.is_ascii_digit() || *c == b'-')
+            })
+        };
         for p in presets() {
             assert!(
-                p.verified.contains("2026-12-17"),
+                p.verified.as_bytes().windows(10).any(iso_date),
                 "{}: {}",
                 p.name,
                 p.verified
