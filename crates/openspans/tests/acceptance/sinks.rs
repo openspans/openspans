@@ -543,6 +543,13 @@ async fn presets_fill_vendor_headers_and_paths() {
             "Basic cGs6c2s=",
         ),
         (
+            "clawmetry",
+            "api_key: cmk_a_b",
+            "/v1/traces",
+            "x-clawmetry-key",
+            "cmk_a_b",
+        ),
+        (
             "braintrust",
             "api_key: bt\n    project_id: p1",
             "/otel/v1/traces",

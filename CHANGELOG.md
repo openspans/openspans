@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- A `clawmetry` preset for [ClawMetry](https://github.com/vivekchand/clawmetry): its dashboard
+  port, `x-clawmetry-key` when set, an 8 MiB body cap; `encoding: json` on a plain install.
+
 ### Changed
 
 - Install commands, the one-click deploys, the Compose demo, the Kubernetes manifest and the Helm
