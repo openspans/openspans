@@ -543,6 +543,13 @@ async fn presets_fill_vendor_headers_and_paths() {
             "Basic cGs6c2s=",
         ),
         (
+            "magpie",
+            "api_key: mgp_k",
+            "/v1/traces",
+            "authorization",
+            "Bearer mgp_k",
+        ),
+        (
             "braintrust",
             "api_key: bt\n    project_id: p1",
             "/otel/v1/traces",
