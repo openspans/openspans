@@ -585,6 +585,13 @@ async fn presets_fill_vendor_headers_and_paths() {
             "x-axiom-dataset",
             "llm",
         ),
+        (
+            "lotel",
+            "api_key: lt",
+            "/v1/traces",
+            "authorization",
+            "Bearer lt",
+        ),
     ] {
         let before = sink.count();
         let router = Router::spawn(|p| {
