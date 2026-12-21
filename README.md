@@ -29,6 +29,7 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="#works-with">Integrations</a> ·
   <a href="#configure">Configure</a> ·
+  <a href="#know-what-your-agents-cost">Costs</a> ·
   <a href="https://openspans.github.io/openspans/docs/">Docs</a>
 </p>
 
@@ -53,6 +54,9 @@ live in one YAML file instead.
   and a 10% sample of whole sessions.
 - Control what leaves your network. Hash emails and API keys, or drop prompts and completions,
   for one destination while your internal copy stays complete.
+- Know what each call costs. Every SDK reports tokens its own way; OpenSpans reads them into one
+  schema, prices each model call and can send your own store one record per call, ready to add
+  up by team ([how](#know-what-your-agents-cost)).
 - Turn real failures into evals. Route failed and slow calls to the tool where you build test
   cases for the next release.
 - Keep an outage contained. Every destination has its own queue, so when Datadog stalls, traces
@@ -286,6 +290,9 @@ Before you rely on the totals:
   read into this view yet ([planned](docs/PLAN.md)).
 - To split spend by team, give each team its own ingest key (`ingest.auth`). Each record then
   carries the key's tenant as `router.tenant` on its resource.
+
+[The walkthrough on openspans.com](https://openspans.com/learn/track-agent-costs) runs six spans
+from three SDKs through this config and shows which ones count.
 
 The router adds cost up only where a feature needs it, such as a route's daily `budget`: in memory,
 per replica, until a restart. Planned for [OpenSpans Cloud](https://openspans.com/cloud) (early
