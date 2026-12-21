@@ -56,9 +56,11 @@ transforms:
 ```
 
 This removes the known content attributes and event bodies of every convention (GenAI, OpenInference,
-OpenLLMetry, Langfuse, Vercel AI SDK, Logfire), and blanks log record bodies on a `logs: true`
-destination. Model, token counts, timing and cost stay, so the destination can still chart usage and
-latency.
+OpenLLMetry, Langfuse, Vercel AI SDK, Pydantic AI, Logfire): messages, instructions, and tools'
+definitions, arguments and results. It also removes error text (exception messages and stack traces,
+the span's status message), since an error often quotes what failed, and blanks log record bodies on
+a `logs: true` destination. Model, token counts, timing, cost, tool names, the status code and the
+error type stay, so the destination can still chart usage, latency and errors.
 
 It is a denylist: a custom content field that is not one of the known names stays. Remove those by
 name with `redact.attributes: [my.prompt.*]`, or keep only what you list with `include_only`.

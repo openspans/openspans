@@ -5,6 +5,18 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- `redact.content: drop` now removes the tool content it missed: `ai.toolCall.args` / `result`
+  (Vercel AI SDK), `tool_arguments`, `tool_response`, `final_result` and
+  `pydantic_ai.all_messages` (Pydantic AI), `tool.parameters`, `tool.description` and `llm.tools.*`
+  (OpenInference), `llm.request.functions.*` (OpenLLMetry), `request_data` / `response_data`
+  (Logfire) and `gen_ai.tool.description`. **Behaviour change:** it now drops error text too,
+  because it quotes what failed: `exception.message`, `exception.stacktrace`,
+  `langfuse.observation.status_message`, and the span's status message (blanked). The status code,
+  `exception.type` and `error.type` stay; route an error destination that needs the message
+  without `content: drop`.
+
 ### Changed
 
 - Install commands, the one-click deploys, the Compose demo, the Kubernetes manifest and the Helm

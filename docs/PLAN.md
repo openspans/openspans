@@ -378,7 +378,7 @@ routing:
 
 | Transform | What |
 |---|---|
-| `redact.content: drop` | drop the content attributes (`transform::CONTENT`) and span-event bodies (`EVENT_CONTENT`); Broadcast's "Privacy Mode" |
+| `redact.content: drop` | drop the content attributes, tool content and error text (`transform::CONTENT`), span-event bodies (`EVENT_CONTENT`) and the status message; Broadcast's "Privacy Mode" |
 | `redact.attributes` | drop by name or glob, from span, events, links and resource |
 | `redact.patterns` + `with` | built-ins: `email`, `phone`, `credit_card` (Luhn-checked), `ssn`, `iban`, `ip`, `api_key` (`sk-…`, `AKIA…`, `ghp_…`, …), `jwt`; plus custom regex. `mask` (`[REDACTED]`), `hash` (HMAC-SHA256 with a key, so joins still work), `remove` |
 | `include_only` | an allowlist of attributes (untrace's) |

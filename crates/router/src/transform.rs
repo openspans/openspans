@@ -97,8 +97,9 @@ pub struct Enrich {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Redact {
-    /// `drop`: the messages in and out, system instructions and tool definitions go, from
-    /// the span and its events (`CONTENT`).
+    /// `drop`: the messages in and out, system instructions, tools' definitions, arguments
+    /// and results, and error text (exception message and stack trace, the status message)
+    /// go, from the span and its events (`CONTENT`).
     #[serde(default)]
     pub content: Content,
     /// Attributes that go (names or globs), from the span, its events, its links and its resource.
@@ -130,12 +131,15 @@ pub enum Content {
 
 /// The attributes that hold a call's content, across the conventions (GenAI semconv's
 /// opt-in ones and their older shapes, OpenInference, OpenLLMetry, Langfuse, the Vercel AI
-/// SDK, Pydantic AI), matched by name or as a prefix followed by `.`.
-pub const CONTENT: [&str; 26] = [
+/// SDK, Pydantic AI, Logfire): messages, instructions, tools' definitions, arguments and
+/// results, and the error text that can quote them. Matched by name or as a prefix followed
+/// by `.`.
+pub const CONTENT: &[&str] = &[
     "gen_ai.input.messages",
     "gen_ai.output.messages",
     "gen_ai.system_instructions",
     "gen_ai.tool.definitions",
+    "gen_ai.tool.description",
     "gen_ai.tool.call.arguments",
     "gen_ai.tool.call.result",
     "gen_ai.prompt",
@@ -146,29 +150,47 @@ pub const CONTENT: [&str; 26] = [
     "llm.output_messages",
     "llm.prompts",
     "llm.invocation_parameters",
+    "llm.tools",
+    "tool.description",
+    "tool.parameters",
     "retrieval.documents",
+    "llm.request.functions",
     "ai.prompt",
     "ai.response.text",
     "ai.response.object",
     "ai.response.toolCalls",
     "ai.response.reasoning",
+    "ai.toolCall.args",
+    "ai.toolCall.result",
     "langfuse.observation.input",
     "langfuse.observation.output",
+    "langfuse.observation.status_message",
     "langfuse.trace.input",
     "langfuse.trace.output",
     "traceloop.entity.input",
     "traceloop.entity.output",
+    // Pydantic AI's (`events` is as broad as its name: it goes with the content, to be safe)
+    "all_messages_events",
+    "events",
+    "model_request_parameters",
+    "pydantic_ai.all_messages",
+    "final_result",
+    "tool_arguments",
+    "tool_response",
+    // Logfire's
+    "request_data",
+    "response_data",
+    // an error's text quotes what failed (a stack trace repeats the message)
+    "exception.message",
+    "exception.stacktrace",
 ];
-
-/// More content: Pydantic AI's message lists (`events` is as broad as its name: it goes with
-/// the content, to be safe).
-const CONTENT_MORE: [&str; 3] = ["all_messages_events", "events", "model_request_parameters"];
 
 /// An event's attributes that hold content (the message, choice and operation-details events).
 pub const EVENT_CONTENT: [&str; 4] = ["content", "message", "body", "gen_ai.event.content"];
 
 pub fn is_content(k: &str) -> bool {
-    (CONTENT.iter().chain(CONTENT_MORE.iter()))
+    CONTENT
+        .iter()
         .any(|c| k == *c || k.strip_prefix(c).is_some_and(|r| r.starts_with('.')))
 }
 
@@ -450,6 +472,9 @@ pub fn apply(plan: &Plan, mut span: Span) -> Span {
     let keep = |k: &str| !gone(k) && plan.include_only.as_ref().is_none_or(|i| globbed(i, k));
     span.attributes.retain(|(k, _)| keep(k));
     span.scope.attributes.retain(|(k, _)| keep(k));
+    if plan.drop_content {
+        span.status_message.clear();
+    }
     for e in &mut span.events {
         let event_content = |k: &str| plan.drop_content && EVENT_CONTENT.contains(&k);
         e.attributes.retain(|(k, _)| keep(k) && !event_content(k));
@@ -832,6 +857,31 @@ mod props {
             }
         }
 
+        /// Why (the privacy mode promise): with content drop, text under any content key, at any
+        /// depth, on the span, its scope, events or resource, or quoted by an exception or the
+        /// status, is in no string a destination receives; what is not content stays, and
+        /// dropping again changes nothing.
+        #[test]
+        fn content_drop_leaves_no_content_behind(
+            i in 0..CONTENT.len(),
+            suffix in "(\\.[0-9a-z_]{1,6}){0,2}",
+            t in "[A-Z]{6,12}",
+        ) {
+            let kv = |k: &str| (k.to_string(), s(&t));
+            let k = format!("{}{suffix}", CONTENT[i]);
+            let mut sp = span(vec![kv(&k), ("note".into(), s("kept"))], vec![kv(&k)]);
+            sp.status_message = t.clone();
+            sp.scope.attributes = vec![kv(&k)];
+            let errors = [k.as_str(), "exception.message", "exception.stacktrace"];
+            sp.events = vec![otlp::Event { time_ns: 1, name: "exception".into(),
+                attributes: errors.iter().chain(&EVENT_CONTENT).map(|k| kv(k)).collect() }];
+            let p = plan(serde_json::json!({"redact": {"content": "drop"}}));
+            let out = apply(&p, sp);
+            prop_assert!(strings(&out).iter().all(|x| !x.contains(&t)), "{out:?}");
+            prop_assert_eq!(&out.attributes, &vec![("note".to_string(), s("kept"))]);
+            prop_assert_eq!(&apply(&p, out.clone()), &out);
+        }
+
         /// Why: truncation is a cap that keeps text valid, says what it cut, and cutting again
         /// changes nothing.
         #[test]
@@ -1123,6 +1173,60 @@ mod props {
         );
         let left: Vec<&str> = out.attributes.iter().map(|(k, _)| k.as_str()).collect();
         assert_eq!(left, keep);
+    }
+
+    /// Why: a tool's arguments, results and definition are content in every convention, and an
+    /// error's message, stack trace and status quote it (a tool's bad arguments, a model's
+    /// reply), so content drop takes them from the span and its events. That the span failed,
+    /// with which error, in which tool, stays for the destination that charts errors.
+    #[test]
+    fn content_drop_removes_tool_content_and_error_text() {
+        let gone = [
+            "ai.toolCall.args",
+            "ai.toolCall.result",
+            "tool_arguments",
+            "tool_response",
+            "final_result",
+            "pydantic_ai.all_messages",
+            "tool.parameters",
+            "tool.description",
+            "llm.tools.0.tool.json_schema",
+            "gen_ai.tool.description",
+            "llm.request.functions.0.parameters",
+            "request_data",
+            "response_data",
+            "langfuse.observation.status_message",
+            "exception.message",
+            "exception.stacktrace",
+        ];
+        let keep = [
+            "ai.toolCall.name",
+            "gen_ai.tool.name",
+            "tool.name",
+            "exception.type",
+            "error.type",
+        ];
+        let kvs = || {
+            gone.iter()
+                .chain(&keep)
+                .map(|k| (k.to_string(), s("secret")))
+        };
+        let mut sp = span(kvs().collect(), vec![]);
+        sp.status_code = 2;
+        sp.status_message = "secret".into();
+        sp.events = vec![otlp::Event {
+            time_ns: 1,
+            name: "exception".into(),
+            attributes: kvs().collect(),
+        }];
+        let out = apply(
+            &plan(serde_json::json!({"redact": {"content": "drop"}})),
+            sp,
+        );
+        let names = |kv: &[(String, Value)]| kv.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&out.attributes), keep);
+        assert_eq!(names(&out.events[0].attributes), keep);
+        assert_eq!((out.status_code, out.status_message.as_str()), (2, ""));
     }
 
     /// Why: cost, tenant and route are added where the span says none, and a stated cost stays.
