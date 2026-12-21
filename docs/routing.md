@@ -254,7 +254,9 @@ drops, and `keep` is what every transform that drops it lists; patterns and attr
 `remove` beats `mask` beats `hash`, `include_only` is the intersection, `truncate` the smallest,
 `set`/`rename` the later route's. **Two transforms that
 hash with different keys, or encrypt with different keys, for one destination are refused at
-load**: pick one key.
+load**: pick one key. So a second route to the same destination cannot bring back what another
+route's transform removes: to send the error messages `content: drop` blanks to an error tracker,
+make it a destination of its own.
 
 ### PII patterns
 
@@ -271,7 +273,8 @@ load**: pick one key.
 
 Patterns are heuristics: they find what looks like the thing, and miss what is written another
 way (names, addresses, a card number split in words). Redaction is a safety net, not a guarantee
-about content; to keep content out of a destination, drop it (`content: drop`).
+about content; to keep content out of a destination, drop it (`content: drop`), and where it must
+never leave, list what may with `include_only`.
 
 ### The price table
 

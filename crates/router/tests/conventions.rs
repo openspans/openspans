@@ -14,12 +14,17 @@ fn bytes(name: &str) -> Vec<u8> {
     std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 
-fn fixture(name: &str) -> Span {
+/// Every span of a captured export.
+fn export(name: &str) -> Vec<Span> {
     let spans = otlp::decode_json::<Span>(&bytes(name)).unwrap().records;
     assert!(!spans.is_empty(), "{name}");
+    spans
+}
+
+fn fixture(name: &str) -> Span {
     // A captured trace can hold parent/lifecycle spans too: take the model call (the span with
     // the most attributes, e.g. Vercel's doGenerate, Pydantic AI's chat, not its parent run).
-    spans
+    export(name)
         .into_iter()
         .max_by_key(|s| s.attributes.len())
         .unwrap()
@@ -235,7 +240,7 @@ fn every_mapping_keeps_what_it_claims_of_every_convention() {
 }
 
 fn pi_trace() -> Vec<Span> {
-    let mut spans = otlp::decode_json::<Span>(&bytes("pi")).unwrap().records;
+    let mut spans = export("pi");
     // (the extension also exports pi.otel.lifecycle spans; the convention fixtures are its runs)
     spans.retain(|s| s.name.starts_with("pi.coding."));
     spans
@@ -330,6 +335,15 @@ fn said(fixture: &str) -> &'static [&'static str] {
         | "openllmetry"
         | "pydantic_ai"
         | "vercel_ai" => &["Be brief.", "Where is my order?", "It ships today."],
+        "openinference_tools" | "pydantic_ai_tools" | "vercel_ai_tools" => &[
+            "Where is my order",
+            "ships today",
+            "Be brief.",
+            "shipping status",
+            "ORD-",
+            "not found",
+            "could not find",
+        ],
         new => panic!("{new}.json: list what was said in it"),
     }
 }

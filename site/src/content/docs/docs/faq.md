@@ -42,7 +42,8 @@ the project's benchmark; see [Performance](/docs/operations/performance/) to mea
 
 No. Spans live only in memory until they are delivered. Nothing is written to disk unless you add
 a `file` destination. To keep prompts away from a third party, drop them for that destination with
-`redact: {content: drop}`.
+`redact: {content: drop}`. It keeps only names known not to hold content, so a field it has never
+heard of goes too.
 
 ## Can I send a vendor's key from the exporter instead of the router?
 

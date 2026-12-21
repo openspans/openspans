@@ -18,8 +18,10 @@ These are tested promises (see `AGENTS.md`); a break of one is a vulnerability:
   runs at connect time, so a name that later resolves to an internal address is refused too
   (including NAT64, 6to4 and IPv4-compatible forms).
 - **Redaction is total.** A redacted pattern or attribute appears in no field a destination
-  receives (span, events, links, resource, or the encoded body). Patterns are heuristics, though:
-  to keep content out entirely, use `redact.content: drop`.
+  receives (span, events, links, resource, or the encoded body). Patterns are heuristics, though.
+  `redact.content: drop` keeps only names known not to hold content, but a number or a one-word span
+  name stays whatever it says: to choose every field yourself, list what may leave with
+  `include_only`.
 - **Secrets stay secret.** They are referenced only (`${env:}`, `${file:}`, `${secret:}`), never
   logged, and never in metric labels or admin answers (`/v1/admin/config` shows `<redacted>`).
 - **Memory is bounded**, so a flood cannot exhaust it: past the caps ingest answers 429.

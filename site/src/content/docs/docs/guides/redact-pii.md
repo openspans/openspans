@@ -55,7 +55,7 @@ transforms:
     redact: { content: drop }
 ```
 
-This keeps only what is known not to be content: every number and boolean (tokens, cost, timing),
+This keeps only what is known not to be content: numbers and booleans (tokens, cost, timing),
 and the text of known names (model, provider, operation, ids, finish reasons, agent and tool names,
 error type, service and host) in every convention OpenSpans reads. Everything else goes from the
 span, its events, links and scope, whether or not we have heard of the field: prompts, answers, tool
@@ -70,8 +70,13 @@ transforms:
     redact: { content: drop, keep: [team, app.*] }
 ```
 
-[Transforms and redaction](/docs/reference/transforms/#what-content-drop-keeps) says what stays. The
-names of spans and events stay, so do not write content into them.
+[Transforms and redaction](/docs/reference/transforms/#what-content-drop-keeps) says what stays. Of a
+span's or event's name the first word stays, and the rest only where it is metadata too
+(`chat gpt-4o`).
+
+A chat alert still names the error type. Transforms merge per destination and the strictest wins, so
+a second route to the same destination cannot bring the error messages back. To send them to an error
+tracker, make it a destination of its own.
 
 ## Keep only what you list
 
