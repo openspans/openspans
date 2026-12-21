@@ -450,3 +450,43 @@ async fn sampler_warns_once_when_decisions_stop_fitting() {
     }
     assert_eq!(r.log().matches("sampler decision cache full").count(), 1);
 }
+
+/// Claude Code's own trace export (`docs/sources.md`) routes by what its spans say: the tool it ran
+/// and the tokens a request used.
+#[tokio::test]
+async fn claude_codes_traces_route_by_tool_and_tokens() {
+    let (tools, big) = (
+        Destination::start(Answer::Ok).await,
+        Destination::start(Answer::Ok).await,
+    );
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "destinations:\n{}{}routing:\n  routes:\n    - {{name: tools, when: {{genai.tool_name: Bash}}, to: [tools]}}\n    - {{name: big, when: {{genai.input_tokens: {{gt: 900}}}}, to: [big]}}\n",
+            dest("tools", &tools, ""),
+            dest("big", &big, ""),
+        ))
+    })
+    .await;
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../router/tests/fixtures/conventions/claude_code.json"
+    );
+    let r = router
+        .post("application/json", std::fs::read(path).unwrap())
+        .await;
+    assert_eq!(r.status(), 200);
+    let names = |d: &Destination| -> Vec<String> {
+        d.spans
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|s| s.name.clone())
+            .collect()
+    };
+    wait_until("both routes", || {
+        tools.received() == 1 && big.received() == 2
+    })
+    .await;
+    assert_eq!(names(&tools), ["claude_code.tool"]);
+    assert_eq!(names(&big), ["claude_code.llm_request"; 2]);
+}
