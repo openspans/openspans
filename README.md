@@ -76,6 +76,9 @@ carry each vendor's endpoint, auth and the format it reads.
 
 ## Quick start
 
+To see what your agent actually sends (calls, cost, and which fields carry prompts or personal
+data), run `openspans doctor`, point the agent at `http://127.0.0.1:4318` and press Ctrl-C.
+
 To see it working with Jaeger, Arize Phoenix and an OpenTelemetry Collector as destinations,
 plus a load generator sending traces:
 

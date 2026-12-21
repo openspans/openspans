@@ -346,6 +346,7 @@ set, those endpoints need `Authorization: Bearer <token>`. Nothing here changes 
 openspans run [--config FILE]          # or OPENSPANS_CONFIG; default /etc/openspans/config.yaml
 openspans check [--config FILE] [--probe]
 openspans test [--config FILE] SPAN.json   # offline route test, the same answer as /v1/debug/route
+openspans doctor [--config FILE] [TRACE]  # what your agent sends
 openspans presets
 openspans version
 ```
@@ -355,6 +356,14 @@ openspans version
   or answers 401, 403, 404 or 5xx.
 - `test` reads an OTLP/JSON trace export (`-` for stdin) and prints, as JSON, the routes it matches
   and what each destination would receive.
+- `doctor` reports what a set of spans holds: model and tool calls, tokens, cost, the fields
+  `content: drop` would remove and where the built-in PII patterns match. It prints names and
+  counts, never a value (names are checked against the same patterns). With `--config` it adds
+  what each destination would get, routes that matched nothing and spans no route takes; nothing
+  is sent. `TRACE` is an OTLP/JSON trace export (`-` for stdin). Without it, `doctor` receives
+  OTLP on `127.0.0.1:4318` and `:4317` until Ctrl-C, keeps at most 10,000 spans (256 MiB) in
+  memory and writes nothing to disk. It listens on loopback only, so run the binary on the
+  agent's machine (a container's published port does not reach it).
 - **Quick start without a file**: when no config is given and `OPENSPANS_DESTINATIONS` is set,
   as `name=url,name=url`, the router sends everything to those OTLP/HTTP endpoints (a base such as
   `http://jaeger:4318` gets `/v1/traces`). It lets in only requests with

@@ -8,6 +8,7 @@ mod admin;
 mod auth;
 mod cli;
 mod delivery;
+mod doctor;
 mod grpc;
 mod ingest;
 mod json_logs;
