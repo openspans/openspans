@@ -55,13 +55,23 @@ transforms:
     redact: { content: drop }
 ```
 
-This removes the known content attributes and event bodies of every convention (GenAI, OpenInference,
-OpenLLMetry, Langfuse, Vercel AI SDK, Logfire), and blanks log record bodies on a `logs: true`
-destination. Model, token counts, timing and cost stay, so the destination can still chart usage and
-latency.
+This keeps only what is known not to be content: every number and boolean (tokens, cost, timing),
+and the text of known names (model, provider, operation, ids, finish reasons, agent and tool names,
+error type, service and host) in every convention OpenSpans reads. Everything else goes from the
+span, its events, links and scope, whether or not we have heard of the field: prompts, answers, tool
+arguments and results, documents, error messages and stack traces. The status message goes too, and
+so do log record bodies on a `logs: true` destination.
 
-It is a denylist: a custom content field that is not one of the known names stays. Remove those by
-name with `redact.attributes: [my.prompt.*]`, or keep only what you list with `include_only`.
+Your own string attributes go as well. List the ones the destination needs, by name or glob:
+
+```yaml
+transforms:
+  no-content:
+    redact: { content: drop, keep: [team, app.*] }
+```
+
+[Transforms and redaction](/docs/reference/transforms/#what-content-drop-keeps) says what stays. The
+names of spans and events stay, so do not write content into them.
 
 ## Keep only what you list
 
@@ -102,8 +112,8 @@ openspans test --config config.yaml span.json
 - Redaction leaves **no match behind** in any field a destination receives, including the encoded
   body. This is property-tested and has an acceptance scenario.
 - When several routes send one span to one destination, their transforms **merge**, strictest
-  first: content drops if any drops, patterns and attributes are unioned, `remove` beats `mask`
-  beats `hash`, `include_only` is the intersection.
+  first: content drops if any drops, `keep` is what all that drop it list, patterns and attributes
+  are unioned, `remove` beats `mask` beats `hash`, `include_only` is the intersection.
 - Two transforms that hash (or encrypt) with **different keys** for one destination are refused at
   load: pick one key.
 - The order inside one transform is fixed: `include_only`, deletions, `rename`, `set`, enrichment,

@@ -108,14 +108,17 @@ async fn logs_get_the_destinations_transforms() {
     let a = Destination::start(Answer::Ok).await;
     let router = Router::spawn(|p| {
         p.config(&format!(
-            "transforms:\n  safe: {{redact: {{patterns: [email], content: drop}}}}\ndestinations:\n  a: {{url: {}, allow_private: true, logs: true}}\nrouting: {{default: {{to: [a], transforms: [safe]}}}}\n",
+            "transforms:\n  safe: {{redact: {{patterns: [email], content: drop, keep: [note]}}}}\ndestinations:\n  a: {{url: {}, allow_private: true, logs: true}}\nrouting: {{default: {{to: [a], transforms: [safe]}}}}\n",
             a.url()
         ))
     })
     .await;
     let mut l = log("nothing");
     l.body = Value::Str("contact me@x.io".into());
-    l.attributes = vec![("note".into(), Value::Str("mail me@x.io".into()))];
+    l.attributes = vec![
+        ("note".into(), Value::Str("mail me@x.io".into())),
+        ("my.prompt".into(), Value::Str("who is Jane?".into())),
+    ];
     let r = router
         .post_to(
             "/v1/logs",
@@ -131,6 +134,11 @@ async fn logs_get_the_destinations_transforms() {
         got.body,
         Value::Empty,
         "content drop applies to the log body"
+    );
+    assert_eq!(
+        got.attributes.len(),
+        1,
+        "an attribute the operator did not list goes"
     );
     let note = got
         .attributes

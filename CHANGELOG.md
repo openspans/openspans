@@ -7,6 +7,15 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **`redact.content: drop` keeps only what is known not to be content**, instead of removing the
+  content fields we knew of. A field nobody listed used to get through: prompts, commands and tool
+  output in Claude Code's telemetry, tool arguments and results in the Vercel AI SDK and Pydantic
+  AI, retrieved documents, error messages and stack traces. Now numbers, booleans and known
+  metadata names stay (model, tokens, cost, ids, agent and tool names, error type) and everything
+  else goes, the span's status message included. **Upgrade note:** your own string attributes, tags
+  and metadata maps are now dropped too; list the ones a destination needs in the new
+  `redact.keep: [team, app.*]`. See
+  [what `content: drop` keeps](docs/routing.md#what-content-drop-keeps).
 - Install commands, the one-click deploys, the Compose demo, the Kubernetes manifest and the Helm
   chart pull `get.openspans.com/openspans/openspans`, a Scarf address that redirects to `ghcr.io/openspans/openspans` (still where
   releases are published), so we can see which companies use OpenSpans. Pulling from GHCR

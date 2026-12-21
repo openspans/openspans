@@ -192,7 +192,8 @@ deletions, `rename`, `set`, enrichment, pattern redaction, `truncate`, `encrypt`
 
 | Key | What |
 |---|---|
-| `redact.content: drop` | removes the known content attributes and event bodies of every convention (a denylist: a new or custom content field not listed here is not dropped; prefer `redact.attributes` for custom fields): `gen_ai.input.messages`, `output.messages`, `system_instructions`, `tool.definitions`, `tool.call.arguments` / `result`, `gen_ai.prompt.*`, `gen_ai.completion.*`, `input.value`, `output.value`, `llm.input_messages.*`, `llm.output_messages.*`, `llm.prompts.*`, `llm.invocation_parameters`, `retrieval.documents`, `ai.prompt*`, `ai.response.text` / `object` / `toolCalls` / `reasoning`, `langfuse.observation.input` / `output`, `langfuse.trace.input` / `output`, `traceloop.entity.input` / `output`, `all_messages_events`, `events`, and the `content`, `message`, `body` attributes of events. Model, tokens, timing and cost stay. On a `logs: true` destination it also blanks every log record's body. |
+| `redact.content: drop` | keeps only what is known not to be content, so a field nobody has heard of goes. Of the attributes of the span, its events, links and scope (and of a log record), every number and boolean stays (tokens, cost, timing, flags); any other value stays only under a [known metadata name](#what-content-drop-keeps) or one that `redact.keep` lists. The status message and every log body are blanked. The resource stays, but for the command line (`process.command*`, `process.title`, `container.command*`), which can hold a prompt |
+| `redact.keep: [a, b.*]` | with `content: drop`, attributes of your own that stay too (names or globs, as the span arrives with them, before `rename`). Refused at load without `content: drop` |
 | `redact.attributes: [a, b.*]` | removes attributes by name or glob from the span, events, links, scope and resource |
 | `redact.patterns: [...]` | hides matches in every string of the span (attributes at any depth, events, links, scope, resource, name, status message, trace state). An entry is a built-in name, a regex, or `{ name, pattern }` |
 | `redact.allow: [regex]` | a match that one of these matches is never hidden |
@@ -208,13 +209,37 @@ deletions, `rename`, `set`, enrichment, pattern redaction, `truncate`, `encrypt`
 | `enrich.tenant: acme` | `router.tenant` |
 | `enrich.route: true` | `router.route`: the names of the routes that sent the span there |
 
+### What `content: drop` keeps
+
+The text of these stays: a model, a provider, an operation, an id, a finish reason, the name or type
+of an agent, tool or error, a session, conversation or user id, in the name each convention gives it
+(GenAI semconv, OpenInference, OpenLLMetry, Langfuse, the Vercel AI SDK, Pydantic AI, Logfire, Pi,
+Claude Code), and `service.*`, `telemetry.*`, `deployment.*`, `host.*`, `os.*`, `cloud.*`, `k8s.*` and
+the host, method and route of an HTTP, RPC or database call. The whole list is `METADATA` in
+[`transform.rs`](https://github.com/openspans/openspans/blob/main/crates/router/src/transform.rs).
+
+What could hold content is not on it, so it goes: tags and metadata maps (`langfuse.trace.tags`,
+`tag.tags`, `metadata`, `ai.telemetry.metadata.*`, `traceloop.association.properties.*`), URLs,
+queries, file paths, error messages and stack traces, and your own string attributes, a number sent as
+text included. Name the ones you need:
+
+```yaml
+transforms:
+  no-content:
+    redact: { content: drop, keep: [team, app.*, langfuse.trace.tags] }
+```
+
+Conditions, sampling, budgets and cost read the span as it arrived, so they work the same on
+dropped attributes. The names of spans, events and logs stay: do not write content into them.
+
 A transform is idempotent (applying it again changes nothing). Redaction leaves no match behind in
 any field a destination receives. Content inside a JSON string (a message body) is redacted like
 any string.
 
 When several routes send a span to one destination their transforms merge: content drops if any
-drops, patterns and attributes are unioned, `remove` beats `mask` beats `hash`, `include_only` is
-the intersection, `truncate` the smallest, `set`/`rename` the later route's. **Two transforms that
+drops, and `keep` is what every transform that drops it lists; patterns and attributes are unioned,
+`remove` beats `mask` beats `hash`, `include_only` is the intersection, `truncate` the smallest,
+`set`/`rename` the later route's. **Two transforms that
 hash with different keys, or encrypt with different keys, for one destination are refused at
 load**: pick one key.
 

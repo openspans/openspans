@@ -97,10 +97,12 @@ pub struct Enrich {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Redact {
-    /// `drop`: the messages in and out, system instructions and tool definitions go, from
-    /// the span and its events (`CONTENT`).
+    /// `drop`: only numbers, booleans and known metadata stay (`METADATA`).
     #[serde(default)]
     pub content: Content,
+    /// With `content: drop`, attributes (names or globs) that stay too.
+    #[serde(default)]
+    pub keep: Vec<String>,
     /// Attributes that go (names or globs), from the span, its events, its links and its resource.
     #[serde(default)]
     pub attributes: Vec<String>,
@@ -128,55 +130,194 @@ pub enum Content {
     Drop,
 }
 
-/// The attributes that hold a call's content, across the conventions (GenAI semconv's
-/// opt-in ones and their older shapes, OpenInference, OpenLLMetry, Langfuse, the Vercel AI
-/// SDK, Pydantic AI), matched by name or as a prefix followed by `.`.
-pub const CONTENT: [&str; 26] = [
-    "gen_ai.input.messages",
-    "gen_ai.output.messages",
-    "gen_ai.system_instructions",
-    "gen_ai.tool.definitions",
-    "gen_ai.tool.call.arguments",
-    "gen_ai.tool.call.result",
-    "gen_ai.prompt",
-    "gen_ai.completion",
-    "input.value",
-    "output.value",
-    "llm.input_messages",
-    "llm.output_messages",
-    "llm.prompts",
-    "llm.invocation_parameters",
-    "retrieval.documents",
-    "ai.prompt",
-    "ai.response.text",
-    "ai.response.object",
-    "ai.response.toolCalls",
-    "ai.response.reasoning",
-    "langfuse.observation.input",
-    "langfuse.observation.output",
-    "langfuse.trace.input",
-    "langfuse.trace.output",
-    "traceloop.entity.input",
-    "traceloop.entity.output",
+/// Attributes whose text names or classifies a call: a model, an id, a finish reason, a host. One
+/// ending in `.` is every name under it. A field that could hold what a user, a model or a tool
+/// said (a URL, a path, an error's message, free tags and metadata), or a bare word that an
+/// application could use for that (`outcome`, `decision`, `source`), does not belong here.
+const METADATA: &[&str] = &[
+    // OpenTelemetry, and what the router itself adds
+    "router.",
+    "service.",
+    "telemetry.",
+    "deployment.",
+    "host.",
+    "os.",
+    "cloud.",
+    "k8s.",
+    "container.id",
+    "container.name",
+    "otel.scope.name",
+    "otel.scope.version",
+    "error.type",
+    "exception.type",
+    "session.id",
+    "user.id",
+    "enduser.id",
+    "server.address",
+    "network.protocol.name",
+    "network.protocol.version",
+    "net.peer.name",
+    "http.request.method",
+    "http.method",
+    "http.route",
+    "http.host",
+    "url.domain",
+    "db.system.name",
+    "db.system",
+    "db.namespace",
+    "db.name",
+    "db.operation.name",
+    "db.operation",
+    "db.collection.name",
+    "rpc.system.name",
+    "rpc.system",
+    "rpc.service",
+    "rpc.method",
+    "mcp.method.name",
+    "mcp.protocol.version",
+    "mcp.session.id",
+    // GenAI semconv
+    "gen_ai.operation.name",
+    "gen_ai.provider.name",
+    "gen_ai.system",
+    "gen_ai.request.model",
+    "gen_ai.request.reasoning.level",
+    "gen_ai.response.model",
+    "gen_ai.response.id",
+    "gen_ai.response.finish_reasons",
+    "gen_ai.output.type",
+    "gen_ai.conversation.id",
+    "gen_ai.data_source.id",
+    "gen_ai.workflow.name",
+    "gen_ai.agent.id",
+    "gen_ai.agent.name",
+    "gen_ai.agent.version",
+    "gen_ai.tool.name",
+    "gen_ai.tool.type",
+    "gen_ai.tool.call.id",
+    "finish_reason",
+    "openai.request.service_tier",
+    "openai.response.service_tier",
+    // OpenInference
+    "openinference.span.kind",
+    "llm.provider",
+    "llm.system",
+    "llm.model_name",
+    "llm.request.model_name",
+    "llm.response.model_name",
+    "llm.finish_reason",
+    "embedding.model_name",
+    "reranker.model_name",
+    "input.mime_type",
+    "output.mime_type",
+    "agent.name",
+    "tool.name",
+    "tool.id",
+    "graph.node.id",
+    "graph.node.name",
+    "graph.node.parent_id",
+    "prompt.id",
+    // OpenLLMetry
+    "llm.request.type",
+    "llm.request.model",
+    "llm.response.model",
+    "llm.response.finish_reason",
+    "llm.response.stop_reason",
+    "gen_ai.response.finish_reason",
+    "gen_ai.response.stop_reason",
+    "traceloop.span.kind",
+    "traceloop.workflow.name",
+    "traceloop.entity.name",
+    "traceloop.entity.path",
+    // Langfuse
+    "langfuse.environment",
+    "langfuse.release",
+    "langfuse.version",
+    "langfuse.session.id",
+    "langfuse.user.id",
+    "langfuse.trace.name",
+    "langfuse.observation.type",
+    "langfuse.observation.level",
+    "langfuse.observation.model.name",
+    "langfuse.observation.usage_details",
+    "langfuse.observation.cost_details",
+    "langfuse.observation.completion_start_time",
+    // Vercel AI SDK
+    "operation.name",
+    "ai.operationId",
+    "ai.model.id",
+    "ai.model.provider",
+    "ai.response.id",
+    "ai.response.model",
+    "ai.response.finishReason",
+    "ai.response.timestamp",
+    "ai.toolCall.id",
+    "ai.toolCall.name",
+    "ai.telemetry.functionId",
+    "ai.telemetry.metadata.sessionId",
+    "ai.telemetry.metadata.userId",
+    // Pydantic AI and Logfire
+    "agent_name",
+    "model_name",
+    "gen_ai.agent.call.id",
+    "logfire.span_type",
+    "logfire.pending_parent_id",
+    // Pi
+    "provider",
+    "model",
+    "stop",
+    "tool.call_id",
+    // Claude Code
+    "span.type",
+    "event.name",
+    "event.timestamp",
+    "anthropic.provider",
+    "canonical_model",
+    "stop_reason",
+    "effort",
+    "speed",
+    // (on a tool's result Claude Code sends the flag and the number as text)
+    "success",
+    "duration_ms",
+    "tool_name",
+    "tool_use_id",
+    "agent_id",
+    "parent_agent_id",
+    "query_source",
+    "skill.name",
+    "plugin.name",
+    "mcp_server.name",
+    "mcp_tool.name",
+    "request_id",
+    "client_request_id",
+    "message.uuid",
+    "organization.id",
+    "user.account_id",
+    "user.account_uuid",
+    "error_type",
+    "error_class",
+    "app.version",
+    // LiteLLM and Kong (json_logs)
+    "litellm.call_type",
+    "litellm.model_group",
+    "litellm.team",
+    "kong.service",
+    "kong.route",
 ];
 
-/// More content: Pydantic AI's message lists (`events` is as broad as its name: it goes with
-/// the content, to be safe).
-const CONTENT_MORE: [&str; 3] = ["all_messages_events", "events", "model_request_parameters"];
-
-/// An event's attributes that hold content (the message, choice and operation-details events).
-pub const EVENT_CONTENT: [&str; 4] = ["content", "message", "body", "gen_ai.event.content"];
-
-pub fn is_content(k: &str) -> bool {
-    (CONTENT.iter().chain(CONTENT_MORE.iter()))
-        .any(|c| k == *c || k.strip_prefix(c).is_some_and(|r| r.starts_with('.')))
+fn is_metadata(k: &str) -> bool {
+    (METADATA.iter()).any(|m| k == *m || (m.ends_with('.') && k.starts_with(m)))
 }
+
+/// Resource attributes (by prefix) that repeat a command line, which can hold a prompt.
+const COMMAND_LINE: [&str; 3] = ["process.command", "process.title", "container.command"];
 
 /// A destination's whole transform of a span: what every transform that applies asks, the
 /// strictest of each.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Plan {
-    pub drop_content: bool,
+    /// Content goes, with the attributes (names or globs) that stay all the same.
+    pub drop_content: Option<BTreeSet<String>>,
     pub attributes: BTreeSet<String>,
     pub patterns: Vec<Pattern>,
     pub with: With,
@@ -236,6 +377,10 @@ impl Plan {
         if r.with == With::Hash && !patterns.is_empty() && r.key.is_none() {
             bail!("redact: `with: hash` needs `key`");
         }
+        ensure!(
+            r.keep.is_empty() || r.content == Content::Drop,
+            "redact.keep: only with `content: drop` (`include_only` keeps nothing else)"
+        );
         let mut set = BTreeMap::new();
         for (k, v) in &t.set {
             set.insert(
@@ -257,7 +402,7 @@ impl Plan {
             None => None,
         };
         Ok(Plan {
-            drop_content: r.content == Content::Drop,
+            drop_content: (r.content == Content::Drop).then(|| r.keep.iter().cloned().collect()),
             attributes: r.attributes.iter().chain(&t.delete).cloned().collect(),
             with: r.with,
             hash_key: (r.with == With::Hash && !patterns.is_empty())
@@ -287,7 +432,7 @@ impl Plan {
     /// Whether this plan changes nothing: no transform, only the route and price metadata that
     /// compiling routes attaches.
     pub fn is_identity(&self) -> bool {
-        !self.drop_content
+        self.drop_content.is_none()
             && self.attributes.is_empty()
             && self.patterns.is_empty()
             && self.hash_key.is_none()
@@ -336,12 +481,9 @@ impl Plan {
             ensure!(a == b, "two transforms encrypt with different keys");
         }
         self.enc_key = self.enc_key.or(other.enc_key);
-        self.drop_content |= other.drop_content;
+        self.drop_content = narrower(self.drop_content.take(), other.drop_content);
         self.attributes.extend(other.attributes);
-        self.include_only = match (self.include_only.take(), other.include_only) {
-            (Some(a), Some(b)) => Some(a.intersection(&b).cloned().collect()),
-            (a, b) => a.or(b),
-        };
+        self.include_only = narrower(self.include_only.take(), other.include_only);
         self.truncate = match (self.truncate, other.truncate) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
@@ -356,6 +498,45 @@ impl Plan {
         self.routes.extend(other.routes);
         self.prices = self.prices.take().or(other.prices);
         Ok(())
+    }
+
+    /// Whether `k` is deleted wherever it is, by name or as the user's identity.
+    fn deletes(&self, k: &str) -> bool {
+        globbed(&self.attributes, k)
+            || (self.user_identity && (k.starts_with("user.") || k.starts_with("enduser.")))
+    }
+
+    /// Whether an attribute of a span, event, link, scope or log stays.
+    fn keeps(&self, k: &str, v: &Value) -> bool {
+        !self.deletes(k)
+            && self.include_only.as_ref().is_none_or(|i| globbed(i, k))
+            && self.drop_content.as_ref().is_none_or(|keep| {
+                matches!(v, Value::Int(_) | Value::Double(_) | Value::Bool(_))
+                    || is_metadata(k)
+                    || globbed(keep, k)
+            })
+    }
+
+    /// What stays of a resource. Whoever deploys the source sets it, not the call.
+    fn resource(&self, resource: &[(String, Value)]) -> Vec<(String, Value)> {
+        let keeps = |k: &str| {
+            !self.deletes(k)
+                && self.include_only.as_ref().is_none_or(|i| {
+                    k.starts_with("service.") || k.starts_with("router.") || globbed(i, k)
+                })
+                && self.drop_content.as_ref().is_none_or(|keep| {
+                    !COMMAND_LINE.iter().any(|c| k.starts_with(c)) || globbed(keep, k)
+                })
+        };
+        (resource.iter().filter(|(k, _)| keeps(k)).cloned()).collect()
+    }
+}
+
+/// Two allowlists as one: what both allow, or the only one there is.
+fn narrower(a: Option<BTreeSet<String>>, b: Option<BTreeSet<String>>) -> Option<BTreeSet<String>> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.intersection(&b).cloned().collect()),
+        (a, b) => a.or(b),
     }
 }
 
@@ -442,28 +623,19 @@ pub fn decrypt(key: &[u8; 32], enc: &str) -> Option<String> {
 /// `span` transformed by `plan`.
 pub fn apply(plan: &Plan, mut span: Span) -> Span {
     let view = plan.cost.then(|| GenAi::of(&span, plan.prices.as_deref()));
-    let gone = |k: &str| {
-        globbed(&plan.attributes, k)
-            || (plan.drop_content && is_content(k))
-            || (plan.user_identity && (k.starts_with("user.") || k.starts_with("enduser.")))
-    };
-    let keep = |k: &str| !gone(k) && plan.include_only.as_ref().is_none_or(|i| globbed(i, k));
-    span.attributes.retain(|(k, _)| keep(k));
-    span.scope.attributes.retain(|(k, _)| keep(k));
+    let keep = |(k, v): &(String, Value)| plan.keeps(k, v);
+    span.attributes.retain(keep);
+    span.scope.attributes.retain(keep);
     for e in &mut span.events {
-        let event_content = |k: &str| plan.drop_content && EVENT_CONTENT.contains(&k);
-        e.attributes.retain(|(k, _)| keep(k) && !event_content(k));
+        e.attributes.retain(keep);
     }
     for l in &mut span.links {
-        l.attributes.retain(|(k, _)| keep(k));
+        l.attributes.retain(keep);
     }
-    let mut resource: Vec<(String, Value)> = span.resource.iter().cloned().collect();
-    resource.retain(|(k, _)| {
-        !gone(k)
-            && plan.include_only.as_ref().is_none_or(|i| {
-                k.starts_with("service.") || k.starts_with("router.") || globbed(i, k)
-            })
-    });
+    if plan.drop_content.is_some() {
+        span.status_message.clear();
+    }
+    let mut resource = plan.resource(&span.resource);
     let kvs = span
         .attributes
         .iter_mut()
@@ -561,24 +733,13 @@ pub fn apply_log(plan: &Plan, mut log: Log) -> Log {
     if plan.is_identity() {
         return log;
     }
-    let gone = |k: &str| {
-        globbed(&plan.attributes, k)
-            || (plan.drop_content && is_content(k))
-            || (plan.user_identity && (k.starts_with("user.") || k.starts_with("enduser.")))
-    };
-    let keep = |k: &str| !gone(k) && plan.include_only.as_ref().is_none_or(|i| globbed(i, k));
-    if plan.drop_content {
+    let keep = |(k, v): &(String, Value)| plan.keeps(k, v);
+    log.attributes.retain(keep);
+    log.scope.attributes.retain(keep);
+    if plan.drop_content.is_some() {
         log.body = Value::Empty;
     }
-    log.attributes.retain(|(k, _)| keep(k));
-    log.scope.attributes.retain(|(k, _)| keep(k));
-    let mut resource: Vec<(String, Value)> = log.resource.iter().cloned().collect();
-    resource.retain(|(k, _)| {
-        !gone(k)
-            && plan.include_only.as_ref().is_none_or(|i| {
-                k.starts_with("service.") || k.starts_with("router.") || globbed(i, k)
-            })
-    });
+    let mut resource = plan.resource(&log.resource);
     for (k, _) in log
         .attributes
         .iter_mut()
@@ -799,7 +960,7 @@ mod props {
                 ..Default::default()
             };
             sp.events = vec![otlp::Event { time_ns: 1, name: "gen_ai.choice".into(),
-                attributes: vec![kv("message", &texts[1]), kv("index", "0")] }];
+                attributes: vec![kv("message", &texts[1]), ("index".into(), Value::Int(0))] }];
             sp.links = vec![otlp::Link { attributes: vec![kv("user.email", &texts[2])], ..Default::default() }];
             let with = ["mask", "hash", "remove"][with];
             let p = plan(serde_json::json!({
@@ -820,7 +981,7 @@ mod props {
             prop_assert_eq!(content, !drop_content);
             prop_assert_eq!(keys(&out.events[0].attributes).contains(&"message".into()), !drop_content);
             prop_assert!(keys(&out.events[0].attributes).contains(&"index".into()));
-            prop_assert!(keys(&out.attributes).contains(&"note".into()) && keys(&out.attributes).contains(&"n".into()));
+            prop_assert_eq!(keys(&out.attributes).contains(&"note".into()), !drop_content);
             prop_assert_eq!(&out.attributes.iter().find(|(k, _)| k == "n").unwrap().1, &Value::Int(4111));
             if with == "hash" {
                 prop_assert_eq!(&apply(&p, sp.clone()), &out, "a hash is stable");
@@ -830,6 +991,48 @@ mod props {
                     prop_assert_ne!(&apply(&other, sp.clone()).attributes[0], &apply(&same, sp.clone()).attributes[0]);
                 }
             }
+        }
+
+        /// Why: `content: drop` is total: text under a name nobody has heard of goes, whatever
+        /// its type and wherever on a span or a log it is, a number or a flag stays, and
+        /// dropping again changes nothing. `keep` is the only way through.
+        #[test]
+        fn an_unknown_text_never_survives_a_content_drop(
+            name in "[a-z]{1,8}([._][a-z]{1,8}){0,3}",
+            said in "[A-Z]{12}",
+            shape in 0..4usize,
+            n in any::<i64>(),
+        ) {
+            prop_assume!(!is_metadata(&name));
+            let v = match shape {
+                0 => s(&said),
+                1 => Value::Bytes(said.clone().into_bytes()),
+                2 => Value::Array(vec![Value::Int(1), s(&said)]),
+                _ => Value::Map(vec![(said.clone(), s(&said))]),
+            };
+            let kept: Vec<(String, Value)> = vec![
+                ("n".into(), Value::Int(n)),
+                ("d".into(), Value::Double(0.5)),
+                ("b".into(), Value::Bool(true)),
+                ("gen_ai.request.model".into(), s("gpt-4o")),
+            ];
+            let with = |kv: &[(String, Value)]| [vec![(name.clone(), v.clone())], kv.to_vec()].concat();
+            let all = |attributes: Vec<(String, Value)>, status: &str, body: Value| {
+                let scope = otlp::Scope { attributes: attributes.clone(), ..Default::default() };
+                let mut sp = span(attributes.clone(), vec![]);
+                sp.status_message = status.into();
+                sp.scope = scope.clone();
+                sp.events = vec![otlp::Event { attributes: attributes.clone(), ..Default::default() }];
+                sp.links = vec![otlp::Link { attributes: attributes.clone(), ..Default::default() }];
+                (sp, Log { attributes, body, scope, ..Log::default() })
+            };
+            let (sp, lg) = all(with(&kept), &said, v.clone());
+            let drop = plan(serde_json::json!({"redact": {"content": "drop"}}));
+            let out = (apply(&drop, sp.clone()), apply_log(&drop, lg.clone()));
+            prop_assert_eq!(&out, &all(kept.clone(), "", Value::Empty));
+            prop_assert_eq!(&(apply(&drop, out.0.clone()), apply_log(&drop, out.1.clone())), &out);
+            let keep = plan(serde_json::json!({"redact": {"content": "drop", "keep": [name]}}));
+            prop_assert_eq!((apply(&keep, sp), apply_log(&keep, lg)), all(with(&kept), "", Value::Empty));
         }
 
         /// Why: truncation is a cap that keeps text valid, says what it cut, and cutting again
@@ -1074,46 +1277,60 @@ mod props {
         );
     }
 
-    /// Why: content drop covers every convention's prompts and completions (the privacy mode
-    /// promise) and keeps what is not content (model, tokens, mime types).
+    /// Why: content drop covers what the captured fixtures do not hold (tools, retrieval, errors,
+    /// free metadata) in every convention, and keeps what says which call it was.
     #[test]
     fn content_drop_covers_every_convention() {
-        let attrs = [
-            "gen_ai.input.messages",
-            "gen_ai.output.messages",
-            "gen_ai.system_instructions",
-            "gen_ai.tool.definitions",
+        let gone = [
             "gen_ai.prompt.0.content",
             "gen_ai.completion.1.role",
-            "input.value",
-            "output.value",
-            "llm.input_messages.0.message.content",
-            "llm.output_messages.0.message.content",
+            "gen_ai.tool.call.arguments",
+            "gen_ai.tool.call.result",
+            "gen_ai.retrieval.documents",
+            "gen_ai.request.stop_sequences",
             "llm.prompts.0.prompt.text",
-            "ai.prompt",
-            "ai.prompt.messages",
-            "ai.response.text",
-            "ai.response.object",
-            "ai.response.toolCalls",
-            "langfuse.observation.input",
-            "langfuse.observation.output",
+            "llm.tools.0.tool.json_schema",
+            "tool.parameters",
+            "tag.tags",
+            "metadata",
+            "ai.toolCall.args",
+            "ai.toolCall.result",
+            "ai.telemetry.metadata.note",
+            "langfuse.trace.input",
+            "langfuse.trace.tags",
+            "langfuse.observation.status_message",
             "traceloop.entity.input",
-            "all_messages_events",
+            "traceloop.association.properties.note",
+            "tool_arguments",
+            "tool_response",
+            "logfire.msg",
+            "file_path",
+            "error",
+            "exception.message",
+            "exception.stacktrace",
+            "url.full",
+            "http.request.header.cookie",
+            "db.query.text",
+            "process.command_line",
+            // (a known name is not a prefix)
+            "gen_ai.system.note",
+            "services",
         ];
-        let keep = [
+        let kept = [
             "gen_ai.request.model",
-            "gen_ai.usage.input_tokens",
-            "input.mime_type",
+            "gen_ai.tool.call.id",
             "llm.model_name",
+            "input.mime_type",
             "ai.response.model",
-            "ai.usage.promptTokens",
-            "gen_ai.promptly",
+            "ai.toolCall.name",
+            "traceloop.entity.name",
+            "exception.type",
+            "error.type",
+            "service.name",
         ];
         let sp = span(
-            attrs
-                .iter()
-                .chain(&keep)
-                .map(|k| (k.to_string(), s("secret text")))
+            (gone.iter().chain(&kept))
+                .map(|k| (k.to_string(), s("text")))
                 .collect(),
             vec![],
         );
@@ -1122,7 +1339,81 @@ mod props {
             sp,
         );
         let left: Vec<&str> = out.attributes.iter().map(|(k, _)| k.as_str()).collect();
-        assert_eq!(left, keep);
+        assert_eq!(left, kept);
+    }
+
+    /// Why: a resource describes a deployment, so it stays, but `claude -p "..."` puts a prompt
+    /// in the command line that OpenTelemetry's process detector reports.
+    #[test]
+    fn content_drop_keeps_the_resource_but_not_a_command_line() {
+        let resource = [
+            "service.name",
+            "team",
+            "process.command",
+            "process.command_args",
+            "process.command_line",
+            "process.title",
+            "process.runtime.name",
+            "container.command_line",
+        ]
+        .map(|k| (k.to_string(), s("text")))
+        .to_vec();
+        let left = |redact: serde_json::Value| {
+            let p = plan(serde_json::json!({ "redact": redact }));
+            let lg = Log {
+                resource: resource.clone().into(),
+                ..Log::default()
+            };
+            let out = apply(&p, span(vec![], resource.clone())).resource;
+            assert_eq!(out, apply_log(&p, lg).resource);
+            (out.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>()).join(",")
+        };
+        assert_eq!(
+            left(serde_json::json!({"content": "drop"})),
+            "service.name,team,process.runtime.name"
+        );
+        assert_eq!(
+            left(serde_json::json!({"content": "drop", "keep": ["process.title"]})),
+            "service.name,team,process.title,process.runtime.name"
+        );
+    }
+
+    /// Why: what a transform adds is the operator's, not the call's, so it is there after a
+    /// content drop; the cost is worked out from the span as received; and a new name does not
+    /// carry an unknown attribute through, nor `keep` one that `attributes` removes.
+    #[test]
+    fn a_content_drop_comes_before_what_the_transform_adds() {
+        let mut p = plan(serde_json::json!({
+            "redact": {"content": "drop", "keep": ["app.*"], "attributes": ["app.secret"]},
+            "set": {"env": "prod"},
+            "rename": {"note": "gen_ai.request.model", "app.team": "team"},
+            "enrich": {"cost": true, "tenant": "acme"},
+        }));
+        p.prices = Some(Arc::new(Prices::builtin().clone()));
+        let text = |k: &str, v: &str| (k.to_string(), s(v));
+        let out = apply(
+            &p,
+            span(
+                vec![
+                    text("note", "Jane"),
+                    text("app.team", "search"),
+                    text("app.secret", "Jane"),
+                    text("gen_ai.response.model", "gpt-4o"),
+                    text("gen_ai.usage.input_tokens", "1000000"),
+                ],
+                vec![],
+            ),
+        );
+        assert_eq!(
+            out.attributes,
+            [
+                text("team", "search"),
+                text("gen_ai.response.model", "gpt-4o"),
+                text("env", "prod"),
+                ("gen_ai.usage.cost".into(), Value::Double(2.5)),
+                text("router.tenant", "acme"),
+            ]
+        );
     }
 
     /// Why: cost, tenant and route are added where the span says none, and a stated cost stays.
@@ -1171,7 +1462,7 @@ mod props {
     #[test]
     fn log_records_get_the_plans_redaction_and_content_drop() {
         let pl = plan(serde_json::json!({"redact": {
-            "patterns": ["email"], "content": "drop", "attributes": ["user.email"], "with": "hash", "key": "k"
+            "patterns": ["email"], "content": "drop", "keep": ["note", "user.*"], "attributes": ["user.email"], "with": "hash", "key": "k"
         }}));
         let l = Log {
             body: Value::Str("mail me@x.io".into()),
@@ -1229,6 +1520,7 @@ mod props {
             serde_json::json!({"encrypt": {"fields": [], "key": key}}),
             serde_json::json!({"truncate": {"max_bytes": 0}}),
             serde_json::json!({"set": {"a": [1]}}),
+            serde_json::json!({"redact": {"keep": ["a"]}}),
         ] {
             assert!(check("t", &t(bad.clone())).is_err(), "{bad}");
         }
@@ -1305,8 +1597,8 @@ mod props {
         assert_eq!(p.patterns.len(), 1, "the same pattern once");
         p.merge(mask.clone()).unwrap();
         assert_eq!(
-            (p.hash_key.clone(), p.with, p.drop_content),
-            (None, With::Mask, true)
+            (p.hash_key.clone(), p.with, p.drop_content.clone()),
+            (None, With::Mask, Some([].into()))
         );
         p.merge(remove).unwrap();
         assert_eq!(p.with, With::Remove);
@@ -1329,6 +1621,18 @@ mod props {
             (m.include_only, m.truncate),
             (Some(["b".to_string()].into()), Some(4))
         );
+        let drop =
+            |keep: &[&str]| plan(serde_json::json!({"redact": {"content": "drop", "keep": keep}}));
+        let mut m = Plan::default();
+        m.merge(drop(&["a", "b"])).unwrap();
+        m.merge(hash.clone()).unwrap();
+        assert_eq!(
+            m.drop_content,
+            Some(["a".to_string(), "b".to_string()].into()),
+            "one that drops nothing asks nothing"
+        );
+        m.merge(drop(&["b", "c"])).unwrap();
+        assert_eq!(m.drop_content, Some(["b".to_string()].into()), "both do");
         let k = |b: u8| {
             plan(serde_json::json!({"encrypt": {"fields": ["a"], "key": STANDARD.encode([b; 32])}}))
         };

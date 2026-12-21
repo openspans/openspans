@@ -1,10 +1,11 @@
 # Captured SDK convention exports
 
-These OTLP/JSON exports were captured on 2026-12-17 by instrumenting an SDK call against a local
-stub OpenAI-compatible endpoint and exporting from the SDK's own OpenTelemetry exporter (no vendor
-account or real model API was used). Each test in `tests/conventions.rs` reads them as real SDK
-output; the payloads are real instrumentation output, except that `genai_legacy_events.json` pairs
-the real trace span with the same SDK call's real log-event payloads in `events` (see below).
+These OTLP/JSON exports were captured by instrumenting an SDK call against a local stub
+OpenAI-compatible endpoint and exporting from the SDK's own OpenTelemetry exporter (no vendor
+account or real model API was used), on 2026-12-17 unless the row says otherwise. Each test in
+`tests/conventions.rs` reads them as real SDK output; the payloads are real instrumentation output,
+except that `genai_legacy_events.json` pairs the real trace span with the same SDK call's real
+log-event payloads in `events` (see below).
 
 | Fixture | SDK / package | Capture notes |
 |---|---|---|
@@ -16,6 +17,7 @@ the real trace span with the same SDK call's real log-event payloads in `events`
 | `pydantic_ai.json` | `pydantic-ai-slim==2.82.0`, `OpenAIChatModel` | `InstrumentationSettings(version=5)`; the agent run and model-call spans are both in the real export (the test reads the model-call span) |
 | `vercel_ai.json` | `ai==5.0.300`, `@ai-sdk/openai==2.0.146`, `@opentelemetry/sdk-trace-node==2.0.0` | `generateText` with telemetry `functionId: support`, metadata `sessionId: conv-ai`; parent and `doGenerate` spans are both in the real export |
 | `pi.json` | `@leocavalcante/pi-otel==0.2.0` (its resource reports `telemetry.sdk.version=0.1.2`, as the package does) | `codingObserver()` agent/model/tool lifecycle events with `responseModels`; two real export batches were merged and the extension's `pi.otel.lifecycle` spans kept in the capture (the test filters `pi.coding.*` runs; Durable spans are covered by normalize's unit tests) |
+| `claude_code.json`, `claude_code_logs.json` | Claude Code 2.1.354 | captured on 2026-12-21 against a local stub of the Anthropic API: one session that reads a file about an invented customer. The spans and log records of the same run, with `CLAUDE_CODE_ENABLE_TELEMETRY=1 CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 OTEL_TRACES_EXPORTER=otlp OTEL_LOGS_EXPORTER=otlp OTEL_LOG_USER_PROMPTS=1 OTEL_LOG_TOOL_DETAILS=1 OTEL_LOG_TOOL_CONTENT=1` |
 
 To recapture, install the listed package versions in a throwaway environment, point the SDK's
 OTLP/HTTP exporter at a local capture server, and call the API as noted. Keep the resource
