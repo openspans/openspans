@@ -240,6 +240,25 @@ openspans run   --config examples/pii-and-alerts.yaml
 every route it matches, and spans that match none go to `routing.default`. There are more
 configs in [`examples/`](examples/), and the full reference is in [docs/routing.md](docs/routing.md).
 
+## Know what your agents cost
+
+Every SDK reports tokens its own way: `gen_ai.usage.input_tokens`, `llm.token_count.prompt`,
+`ai.usage.promptTokens`, Langfuse's `usage_details`. OpenSpans reads them into one view
+(`genai.input_tokens`, `genai.output_tokens`, `genai.cost_usd`) and prices the calls that state no
+cost from a table of about 50 models, with your own prices on top
+([the price table](docs/routing.md#the-price-table)). Then, per destination:
+
+- `enrich: {cost: true}` writes the cost onto every span, so each tool shows spend even when the
+  SDK never sent it.
+- `redact: {content: drop}` sends a usage-only copy: model, tokens, latency and cost, no prompts.
+  Send it to ClickHouse or S3 and sum it there.
+- `when: {cost: "> 0.50"}` gives expensive calls a route of their own, such as a Slack alert.
+
+The router keeps no state, so it prices each call but never adds them up.
+[OpenSpans Cloud](https://openspans.com/cloud) keeps that ledger: spend by team, user, agent and
+model over months, team budgets with alerts, and a monthly export for finance. Your router can
+stay where it is and send Cloud the usage-only copy.
+
 ## Features
 
 - Routing on model, provider, cost, latency, status, tags, tenant, environment or any attribute.
@@ -275,7 +294,7 @@ described in [docs/operations.md](docs/operations.md#one-click-deploys).
 | Kubernetes | `kubectl apply -k deploy/k8s`: Deployment, Service, HPA, PDB, NetworkPolicy |
 | Helm | `helm install openspans oci://ghcr.io/openspans/charts/openspans` |
 | Binary | Static Linux builds for x86_64 and arm64 on every [release](https://github.com/openspans/openspans/releases) |
-| Hosted | [OpenSpans Cloud](https://openspans.com/cloud) runs the same router for you, in the EU or in your own cloud account, with a durable trace archive and replay (early access) |
+| Hosted | [OpenSpans Cloud](https://openspans.com/cloud) runs the same router for you, in the EU or in your own cloud account, with a durable trace archive, replay and spend by team (early access) |
 
 Ports: `4318` OTLP/HTTP, `4317` OTLP/gRPC, `8888` admin and health, `9464` metrics. Secrets come
 from `${env:NAME}`, `${file:/path}` or `${secret:name}` (a mounted Kubernetes Secret, for
@@ -338,7 +357,8 @@ the endpoint. Gateways that only write JSON logs (LiteLLM, Kong, OpenRouter) wor
 
 **Is it free?** Yes, the router is Apache-2.0 and you can run it anywhere.
 [OpenSpans Cloud](https://openspans.com/cloud) is the paid option if you want managed routing,
-storage and replay.
+storage, replay and spend tracking by team. The line between them: anything the router can do
+with one span in memory stays here, under Apache-2.0; what needs storage is Cloud.
 
 **Does it send data anywhere else?** No. It collects no usage data and doesn't check for updates.
 (The install commands pull the image through `get.openspans.com`, a Scarf address that redirects to

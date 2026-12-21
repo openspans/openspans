@@ -2,6 +2,7 @@
 
 **Status: phases 0 to 2 are built; phase 3 is partly built. 1.0.0 is released.** Written 2026-12-16.
 Not built yet: `trace_scope: trace` and tail sampling, the recording proxy receiver, `/v1/metrics`,
+usage from harnesses that report it in log records (Claude Code, Codex CLI, Gemini CLI),
 the native-API sinks except `posthog`, the other transports (Pub/Sub, Kinesis, SQS, Event Hubs,
 GCS, Azure Blob, BigQuery), the APISIX JSON-log converter, OTLP/gRPC egress, self-traces and fuzz
 targets.
@@ -658,6 +659,9 @@ Built: `posthog`, `clickhouse`, `elasticsearch` / `opensearch`, `s3`. Not built:
 - A per-sink contract test suite in CI against official local images where they exist (Phoenix,
   Langfuse, Jaeger, Tempo, SigNoz, ClickStack, MLflow, OTel Collector, Kafka, NATS, MinIO) and
   recorded fixtures where they do not.
+- Usage from every harness: tokens and cost from the agents that report them in log records or
+  metrics, not spans (Claude Code, Codex CLI, Gemini CLI, Pi), in the same `genai.*` view; cache
+  read and write tokens in the price.
 
 ### Later, only when asked
 
@@ -665,7 +669,6 @@ Built: `posthog`, `clickhouse`, `elasticsearch` / `opensearch`, `s3`. Not built:
 - A config API with write access.
 - An OTTL-like expression language.
 - A WASM transform hook.
-- The SaaS (§11 D9).
 
 ---
 
@@ -681,7 +684,7 @@ Built: `posthog`, `clickhouse`, `elasticsearch` / `opensearch`, `s3`. Not built:
 | D6 | Kafka client and YAML parser crates | `rskafka` (pure Rust, no C build) unless a feature gap appears; YAML via a maintained `serde_yaml` successor, checked at P1.2 |
 | D7 | Which native-API sinks (§8 B) are worth the encoder | Only where the vendor's OTLP door loses information or doesn't exist: decide per vendor at phase 3 with a fixture diff |
 | D8 | Name and license of this repository | `openspans`, Apache-2.0 (as deltapack) |
-| D9 | Is there a hosted version | Not in this plan. If wanted, it is this binary with the multi-tenant ingest keys plus a config API; nothing in phases 0–3 blocks it |
+| D9 | Is there a hosted version | Yes: OpenSpans Cloud (openspans.com/cloud, early access), a separate product outside this repository. The line: what the router can do with one span in memory stays here, under Apache-2.0; what needs storage is Cloud (the trace archive and replay, the spend ledger by team, user and model, budgets and alerts over days, the export for finance). Cloud reads what this router writes (`gen_ai.usage.cost`, `router.tenant`, OTLP), so a self-hosted router sends it a `content: drop` copy as one more destination. Nothing that fits here is held back for Cloud |
 
 ## 12. Risks
 
