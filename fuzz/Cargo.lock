@@ -760,7 +760,6 @@ dependencies = [
  "aes-gcm",
  "anyhow",
  "base64 0.22.1",
- "bytes",
  "flate2",
  "hmac",
  "httpdate",
@@ -800,9 +799,9 @@ dependencies = [
  "bytes",
  "flate2",
  "http",
- "serde",
  "serde_json",
  "snap",
+ "tokio",
  "zstd-safe",
 ]
 
