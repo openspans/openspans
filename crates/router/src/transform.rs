@@ -1360,6 +1360,23 @@ mod props {
         assert_eq!(names(&apply_log(&p, lg).attributes), keep);
     }
 
+    /// Why: an operator checks what content drop removes in `docs/routing.md`, so its row names
+    /// every key in full; a key added here and not there fails.
+    #[test]
+    fn the_routing_docs_name_every_content_key() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/routing.md");
+        let docs = std::fs::read_to_string(path).unwrap();
+        let row = (docs.lines())
+            .find(|l| l.starts_with("| `redact.content: drop`"))
+            .unwrap();
+        for k in CONTENT.iter().chain(EVENT_CONTENT) {
+            assert!(
+                row.contains(&format!("`{k}`")),
+                "docs/routing.md does not name `{k}`"
+            );
+        }
+    }
+
     /// Why: cost, tenant and route are added where the span says none, and a stated cost stays.
     #[test]
     fn enrichment_adds_cost_tenant_and_route() {
