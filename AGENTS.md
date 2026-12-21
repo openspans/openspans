@@ -148,7 +148,8 @@ Nothing in the workspace needs external system libraries: TLS is rustls, and Kaf
 - **Releases** are cut by `.github/workflows/cut-release.yml` (bump, tag, then `release.yml`; see
   `docs/release.md`), or a tag `vX.Y.Z` pushed by hand (`.github/workflows/release.yml`, still on
   `ubuntu-latest`):
-  - static musl binaries for x86_64 and aarch64 (cross-compiled), with checksums;
+  - static musl binaries for x86_64 and aarch64, and macOS ones without NATS (cross-compiled), with
+    checksums; `packages.yml`, run by hand, publishes them to npm and PyPI;
   - the multi-arch image to `ghcr.io/openspans/openspans`;
   - the Helm chart.
 
