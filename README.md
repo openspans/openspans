@@ -244,20 +244,53 @@ configs in [`examples/`](examples/), and the full reference is in [docs/routing.
 
 Every SDK reports tokens its own way: `gen_ai.usage.input_tokens`, `llm.token_count.prompt`,
 `ai.usage.promptTokens`, Langfuse's `usage_details`. OpenSpans reads them into one view
-(`genai.input_tokens`, `genai.output_tokens`, `genai.cost_usd`) and prices the calls that state no
-cost from a table of about 50 models, with your own prices on top
-([the price table](docs/routing.md#the-price-table)). Then, per destination:
+(`genai.input_tokens`, `genai.output_tokens`, `genai.cost_usd`) and prices calls that state no cost
+from a table of about 50 models, with your own prices on top. This config sends your own store one
+record per model call, with its model, tokens and cost and nothing else, ready to add up:
 
-- `enrich: {cost: true}` writes the cost onto every span, so each tool shows spend even when the
-  SDK never sent it.
-- `redact: {content: drop}` sends a usage-only copy: model, tokens, latency and cost, no prompts.
-  Send it to ClickHouse or S3 and sum it there.
-- `when: {cost: "> 0.50"}` gives expensive calls a route of their own, such as a Slack alert.
+```yaml
+destinations:
+  usage:
+    kind: s3                          # or clickhouse
+    bucket: agent-usage
+    region: eu-west-1
+    map: genai_1_37                   # the same gen_ai.* names, whichever SDK sent the span
 
-The router keeps no state, so it prices each call but never adds them up.
-[OpenSpans Cloud](https://openspans.com/cloud) keeps that ledger: spend by team, user, agent and
-model over months, team budgets with alerts, and a monthly export for finance. Your router can
-stay where it is and send Cloud the usage-only copy.
+transforms:
+  usage_only:
+    include_only: [gen_ai.request.model, gen_ai.response.model, gen_ai.usage.*,
+                   ai.model.id, ai.usage.*, llm.model_name, llm.token_count.*,
+                   langfuse.observation.model.name, langfuse.observation.usage_details,
+                   langfuse.observation.cost_details]
+    enrich: {cost: true}              # the price, where the span states none
+
+routing:
+  routes:
+    - name: usage
+      when:
+        genai.operation: {in: [chat, text_completion, embeddings]}  # not agent or tool spans
+        not: {name: {regex: '^ai\.\w+$'}}  # the Vercel AI SDK repeats usage on its outer ai.* span
+      transforms: [usage_only]
+      to: [usage]
+```
+
+The `when` keeps parent spans out, so a call is counted once. `include_only` is an allowlist, so
+prompts, tool arguments and event text stay out; a failed span's status message still gets through.
+Before you rely on the totals:
+
+- The table holds list prices, without cache, batch or regional discounts, so an agent that reads
+  mostly from cache costs far less than it says. A model missing from the table gets no cost and
+  drops out of the sum. Check [the price table](docs/routing.md#the-price-table) and override what
+  differs.
+- Claude Code, Codex CLI, Gemini CLI and Pi report usage in log records or metrics, which aren't
+  read into this view yet ([planned](docs/PLAN.md)).
+- To split spend by team, give each team its own ingest key (`ingest.auth`). Each record then
+  carries the key's tenant as `router.tenant` on its resource.
+
+The router adds cost up only where a feature needs it, such as a route's daily `budget`: in memory,
+per replica, until a restart. Planned for [OpenSpans Cloud](https://openspans.com/cloud) (early
+access): a durable ledger of spend by team, user and model over months, team budgets with alerts,
+and a monthly export for finance. A self-hosted router would send it the copy above.
 
 ## Features
 
@@ -294,7 +327,7 @@ described in [docs/operations.md](docs/operations.md#one-click-deploys).
 | Kubernetes | `kubectl apply -k deploy/k8s`: Deployment, Service, HPA, PDB, NetworkPolicy |
 | Helm | `helm install openspans oci://ghcr.io/openspans/charts/openspans` |
 | Binary | Static Linux builds for x86_64 and arm64 on every [release](https://github.com/openspans/openspans/releases) |
-| Hosted | [OpenSpans Cloud](https://openspans.com/cloud) runs the same router for you, in the EU or the US (you choose) or in your own cloud account, with a durable trace archive, replay and spend by team (early access) |
+| Hosted | [OpenSpans Cloud](https://openspans.com/cloud) runs the same router for you, in the EU or the US (you choose) or in your own cloud account, with a durable trace archive, replay and spend by team, user and model (early access) |
 
 Ports: `4318` OTLP/HTTP, `4317` OTLP/gRPC, `8888` admin and health, `9464` metrics. Secrets come
 from `${env:NAME}`, `${file:/path}` or `${secret:name}` (a mounted Kubernetes Secret, for
@@ -357,8 +390,9 @@ the endpoint. Gateways that only write JSON logs (LiteLLM, Kong, OpenRouter) wor
 
 **Is it free?** Yes, the router is Apache-2.0 and you can run it anywhere.
 [OpenSpans Cloud](https://openspans.com/cloud) is the paid option if you want managed routing,
-storage, replay and spend tracking by team. The line between them: anything the router can do
-with one span in memory stays here, under Apache-2.0; what needs storage is Cloud.
+storage, replay and spend by team, user and model. The line between them: what fits in one
+router's bounded memory stays here, under Apache-2.0; what needs durable or fleet-wide storage is
+Cloud.
 
 **Does it send data anywhere else?** No. It collects no usage data and doesn't check for updates.
 (The install commands pull the image through `get.openspans.com`, a Scarf address that redirects to
