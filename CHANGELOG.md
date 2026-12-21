@@ -11,21 +11,48 @@ versions follow [Semantic Versioning](https://semver.org/).
   model and tool calls, tokens and cost, and which fields carry prompts or personal data, without
   ever printing a value.
 
+### Security
+
+- A `failover` or `dead_letter` destination no longer gets what its own routes hide from it. It got
+  the spans as the failing destination would have, so a destination that drops content was sent
+  prompts whenever it stood in for one that does not.
+
 ### Changed
 
 - **`redact.content: drop` keeps only what is known not to be content**, instead of removing the
-  content fields we knew of. A field nobody listed used to get through: prompts, commands and tool
-  output in Claude Code's telemetry, tool arguments and results in the Vercel AI SDK and Pydantic
-  AI, retrieved documents, error messages and stack traces. Now known metadata stays
+  content fields we know of, so what a new SDK version adds cannot get through. Known metadata stays
   (model, tokens, cost, ids, agent and tool names, error type), with other numbers and booleans, and
-  everything else goes, the span's status message included. Of a span's name the first word stays,
-  and the rest where it is metadata too (`chat gpt-4o`): some SDKs write a task or a log message
-  there. **Upgrade note:** your own string attributes, tags and metadata maps are now dropped too;
-  list the ones a destination needs in the new `redact.keep: [team, app.*]`, with `name` for span
-  names as they are. See
+  everything else goes. Of a span's name the first word stays, and the rest where it is metadata too
+  (`chat gpt-4o`): some SDKs write a task or a log message there. **Upgrade note:** your own string
+  attributes, tags and metadata maps are now dropped too; list the ones a destination needs in the
+  new `redact.keep: [team, app.*]`, with `name` for span names as they are. See
   [what `content: drop` keeps](docs/routing.md#what-content-drop-keeps).
-- A `failover` or `dead_letter` destination no longer gets what its own routes hide from it. It got
-  the spans as the failing destination would have, prompts included.
+
+### Security
+
+- `redact.content: drop` let content through in several conventions; it now removes:
+  - log records' content attributes, as an event's: a Claude Code conversation with
+    `OTEL_LOG_RAW_API_BODIES` (its `body` attribute) passed through whole, and so did Claude Code's
+    and Gemini CLI's `prompt`, `response`, `tool_parameters`, `function_args`, `request_text`,
+    `response_text` and `error`;
+  - tool arguments, results and definitions: `ai.toolCall.args` / `result` and `ai.value(s)`
+    (Vercel AI SDK), `tool_arguments`, `tool_response`, `final_result` and
+    `pydantic_ai.all_messages` (Pydantic AI), `tool.parameters`, `tool.description`, `llm.tools`,
+    `llm.function_call` and prompt templates (OpenInference), `llm.request.functions`, MCP, Chroma,
+    CrewAI and prompt template variables (OpenLLMetry), `request_data` / `response_data`
+    (Logfire), `tool.result` (Strands), Claude Code's span attributes, and GenAI retrieval and
+    evaluation text;
+  - **behaviour change:** error text, because it quotes what failed: `exception.message`,
+    `exception.stacktrace`, `error.message`, `langfuse.observation.status_message`, and the span's
+    status message (blanked). The status code, `exception.type` and `error.type` stay, and Slack,
+    Discord and PagerDuty alerts name the error type when the message is gone. Transforms merge
+    per destination, so an error tracker that needs the message must be a destination of its own.
+
+  `docs/routing.md` names every key it removes. It is still a denylist: where content must never
+  leave, use `include_only` (`SECURITY.md` no longer says otherwise).
+
+### Changed
+
 - Install commands, the one-click deploys, the Compose demo, the Kubernetes manifest and the Helm
   chart pull `get.openspans.com/openspans/openspans`, a Scarf address that redirects to `ghcr.io/openspans/openspans` (still where
   releases are published), so we can see which companies use OpenSpans. Pulling from GHCR
