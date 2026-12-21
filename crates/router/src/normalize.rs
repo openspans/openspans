@@ -296,7 +296,7 @@ fn message(j: &Json, default_role: &str) -> Vec<Msg> {
             None => m.other.push(c.clone()),
         }
     }
-    let said = first(j, &["content", "text", "prompt"]);
+    let said = first(j, &["content", "text", "prompt", "refusal"]);
     let list = said.filter(|c| c.is_array() || c.is_object());
     let lists = [first(j, &["contents"]), first(j, &["parts"]), list];
     let parts: Vec<&Json> = lists.into_iter().flatten().flat_map(items).collect();
@@ -333,7 +333,14 @@ fn message(j: &Json, default_role: &str) -> Vec<Msg> {
 /// that holds one of these. Anything else is data, and none.
 fn msgs_from_json(j: &Json, default_role: &str) -> Vec<Msg> {
     let whole = |j: &Json| message(&json!({ "role": role_of(j), "content": [j] }), default_role);
-    let body = ["content", "contents", "parts", "text", "tool_calls"];
+    let body = [
+        "content",
+        "contents",
+        "parts",
+        "text",
+        "tool_calls",
+        "refusal",
+    ];
     match j {
         Json::String(s) => return vec![Msg::new(default_role, s)],
         Json::Array(a) => {
@@ -417,14 +424,16 @@ pub(crate) fn event_msgs(e: &Event, input: bool) -> Vec<Msg> {
         Json::Array(a) => !a.is_empty() && a.iter().all(Json::is_object),
         _ => role_of(j).is_some() || (j.is_object() && field("message").is_some()),
     });
-    let m = match read {
+    let mut m = match read {
         Some(m) if m.is_object() => m,
-        parts => json!({
-            "content": parts.or(body.map(to_json)),
-            "tool_calls": field("tool_calls").map(|v| json_of(v).unwrap_or_else(|| to_json(v))),
-            "id": field("id").map(to_json),
-        }),
+        parts => json!({ "content": parts.or(body.map(to_json)) }),
     };
+    // (GenAI semconv 1.36 has these beside the message)
+    for k in ["tool_calls", "id"] {
+        if let (None, Some(v)) = (first(&m, &[k]), field(k)) {
+            m[k] = json_of(v).unwrap_or_else(|| to_json(v));
+        }
+    }
     let mut msgs = message(&m, role);
     msgs.retain(|m| !m.is_empty() || m.answers.is_some());
     msgs
@@ -485,6 +494,21 @@ pub(crate) fn sources(input: bool) -> &'static [&'static str] {
             "traceloop.entity.output",
         ],
     }
+}
+
+/// Whether the span holds anything that was said: messages with content, or data.
+fn has_content(span: &Span) -> bool {
+    let data = |source: &str| {
+        let text = attr(&span.attributes, source).map(|v| json_text(&to_json(v)));
+        text.is_some_and(|t| !matches!(t.trim(), "" | "null" | "[]" | "{}"))
+    };
+    let said = |input: bool| {
+        sources(input).iter().any(|source| {
+            let msgs = msgs_in(span, source, input);
+            msgs.iter().any(Msg::has_content) || (msgs.is_empty() && data(source))
+        })
+    };
+    said(true) || said(false)
 }
 
 /// The messages in one of the `sources`; none if it is absent, cut short or holds data.
@@ -765,8 +789,7 @@ impl GenAi {
                 "execute_tool",
                 &["gen_ai.tool.name", "tool.name", "ai.toolCall.name"],
             ),
-            has_content: (input_messages(span).iter().chain(&output_messages(span)))
-                .any(Msg::has_content),
+            has_content: has_content(span),
             error: span.status_code == 2
                 || error_type.is_some()
                 || (pi
@@ -1264,6 +1287,14 @@ mod tests {
         ] {
             assert_eq!(read(name, kv.clone()), (vec![], false), "{kv:?}");
         }
+        // (GenAI semconv 1.36 has the calls beside the message)
+        let call = r#"[{"id":"c1","type":"function","function":{"name":"find","arguments":"{}"}}]"#;
+        let kv = vec![
+            ("message", s(r#"{"role":"assistant"}"#)),
+            ("tool_calls", s(call)),
+        ];
+        let (msgs, has_content) = read(choice, kv);
+        assert_eq!((&*msgs[0].calls[0].name, has_content), ("find", true));
         // (with content capture off, an event may still name the call)
         let named = r#"{"role":"assistant","tool_calls":[{"id":"c1","type":"function","function":{"name":"find"}}]}"#;
         let (msgs, has_content) = read(choice, vec![("message", s(named))]);
@@ -1297,6 +1328,31 @@ mod tests {
         }
     }
 
+    /// Why: a route sends what `has_content` to a destination that may hold it, so data (a
+    /// structured answer, messages in a shape we do not know) counts, and capture off does not.
+    #[test]
+    fn data_is_content_and_an_empty_message_is_not() {
+        let has_content =
+            |v: &str| GenAi::of(&span(vec![("output.value", s(v))]), None).has_content;
+        for said in [
+            r#"{"order_id":"A-17"}"#,
+            "42",
+            r#"[{"content":"doc1","score":0.9}]"#,
+            r#"[{"role":"user","blocks":[{"block_type":"text","text":"hi"}]}]"#,
+        ] {
+            assert!(has_content(said), "{said}");
+        }
+        for empty in [
+            "",
+            "{}",
+            "[]",
+            "null",
+            r#"[{"role":"assistant","content":""}]"#,
+        ] {
+            assert!(!has_content(empty), "{empty}");
+        }
+    }
+
     /// Why: a message reads as what was said, once, by whoever said it, in every spelling.
     #[test]
     fn a_message_reads_as_what_was_said() {
@@ -1316,6 +1372,10 @@ mod tests {
             (r#"{"type":"ai","content":"yo"}"#, assistant("yo")),
             (r#"{"prompt":"hi"}"#, user("hi")),
             (
+                r#"{"role":"assistant","content":null,"refusal":"No"}"#,
+                assistant("No"),
+            ),
+            (
                 r#"{"message":{"role":"assistant","content":"yo"}}"#,
                 assistant("yo"),
             ),
@@ -1329,13 +1389,13 @@ mod tests {
         let sp = span(vec![("gen_ai.completion.0.content", Value::Int(42))]);
         assert_eq!(output_messages(&sp), [assistant("42")]);
         // What has a role and nothing that can be read goes along whole.
-        let refusal = json!({"role": "assistant", "refusal": "No"});
-        let refused = Msg {
-            other: vec![refusal.clone()],
-            ..assistant("")
+        let blocks = json!({"role": "user", "blocks": [{"block_type": "text", "text": "hi"}]});
+        let whole = Msg {
+            other: vec![blocks.clone()],
+            ..user("")
         };
-        let read = sent(&json!([{"role": "user", "content": "hi"}, refusal]).to_string());
-        assert_eq!(read, [user("hi"), refused]);
+        let read = sent(&json!([{"role": "user", "content": "hi"}, blocks]).to_string());
+        assert_eq!(read, [user("hi"), whole]);
         // Langfuse's LangChain handler lists the tools the model may call as messages.
         let tool = r#"{"function":{"description":"Finds","name":"find"},"type":"function"}"#;
         let read = sent(&format!(r#"[{{"role":"tool","content":{tool}}}]"#));

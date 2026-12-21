@@ -95,7 +95,8 @@ so `genai_only` keeps them.
 Claude Code and Gemini CLI write log records, not spans; they are handled by the logs receivers,
 not here.
 
-Details: `error` is the span's status or an `error.type`; `error_code` is `error.code`, else an
+Details: `has_content` is whether the span's input or output holds anything that was said, as messages
+or as data; `error` is the span's status or an `error.type`; `error_code` is `error.code`, else an
 HTTP status of 400 or more; `cost_usd` is the cost the span states (`gen_ai.usage.cost`,
 `llm.cost.total`, Langfuse's `cost_details`), else tokens times the price table (below), else
 absent. `conversation_id` is `gen_ai.conversation.id`, else `session.id`.

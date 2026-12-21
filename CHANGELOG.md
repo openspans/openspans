@@ -20,7 +20,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   was not already in the destination's dialect; now it writes their ids, names, arguments and
   results in that dialect. A tool span's arguments and result become its input and output in
   `openinference` and `langfuse`, and a message's other parts go along as JSON.
-- `genai.has_content` is false for a span whose SDK sent its messages without their content.
+- `genai.has_content` is true for an input or output that is data (a structured answer), and false
+  for a span whose SDK sent its messages without their content.
 
 ## [1.0.0] - 2026-12-17
 
