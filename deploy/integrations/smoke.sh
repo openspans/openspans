@@ -98,13 +98,17 @@ EOF
 metric_sum() { # a regex over sample lines of the router's /metrics
   curl -fsS "http://localhost:$METRICS/metrics" | awk -v re="$1" '$0 ~ re {s += $NF} END {print s + 0}'
 }
+# (a function, so that wait_for reads the count again on each try)
+delivered() { # destination, spans
+  [ "$(metric_sum "^router_spans_total[{]destination=\"$1\",outcome=\"delivered\"[}]")" -eq "$2" ]
+}
 # The router counts what it received, and every destination delivered all of it: nothing dropped.
 assert_delivered() {
   local want=13 received d bad
-  received=$(metric_sum '^router_received_spans_total\{')
+  received=$(metric_sum '^router_received_spans_total[{]')
   [ "$received" -eq "$want" ] || { echo "router received $received spans, sent $want" >&2; return 1; }
   for d in "${DESTS[@]}"; do
-    wait_for "router delivered $want spans to $d" 30 test "$(metric_sum "^router_spans_total\\{destination=\"$d\",outcome=\"delivered\"\\}")" -eq "$want"
+    wait_for "router delivered $want spans to $d" 30 delivered "$d" "$want"
     # shellcheck disable=SC2016
     bad=$(curl -fsS "http://localhost:$METRICS/metrics" |
       awk -v d="destination=\"$d\"" '/^router_spans_total\{/ && index($0, d) && !/outcome="delivered"/ && $NF > 0')
