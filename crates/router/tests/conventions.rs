@@ -254,8 +254,17 @@ fn no_mapping_loses_a_tool_call() {
         "weekday",
         "packed",
         "Friday",
+        "lookup_order",
+        "ORD-7731",
+        "ORD-0000",
     ];
-    for file in TOOL_TRACES {
+    // (and three where the tool then fails)
+    let failing = [
+        "openinference_tools",
+        "pydantic_ai_tools",
+        "vercel_ai_tools",
+    ];
+    for file in TOOL_TRACES.into_iter().chain(failing) {
         for sp in export(file) {
             let before = format!("{sp:?}");
             for map in MAPS {
