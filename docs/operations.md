@@ -102,8 +102,10 @@ Log sends are awaited at shutdown (within `shutdown.drain`). Count them with
 `router_logs_total{destination,outcome}`; records no matching route sends to a
 `logs: true` destination are `destination="none",outcome="unrouted"`. `/v1/metrics` is not received.
 
-- `redact.content: drop` blanks the body of every log record on that destination (and removes
-  its content attributes).
+- `redact.content: drop` blanks the body of every log record on that destination and removes its
+  content attributes, the generic names an event's content has included (`body`, `prompt`,
+  `response`, `error`, …; the list is in `docs/routing.md`), as Claude Code and Gemini CLI put
+  content there.
 - `encrypt` covers log attributes only, not the body.
 - `logs: true` is refused at load on a destination that is not OTLP (`kind: webhook`, `kafka`,
   `file` and the others answered 501 for every batch).
