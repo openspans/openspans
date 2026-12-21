@@ -52,6 +52,8 @@ destinations:
   `cooldown` one probe is sent (2); an answer closes it (0).
 - **Dead letter.** Dropped batches go to the named destination (a `file`, `stdout` or `webhook`
   makes sense) and are counted `dead_lettered`. `failover` and `dead_letter` may not loop.
+- **What they get.** A failover and a dead letter take the spans as this destination would have sent
+  them: with the transforms of the routes to this destination, not of their own.
 - **Splitting.** A request over `max_body` is split in halves until each fits; a single span over it
   is sent alone, and counted if the destination refuses it. `router_split_requests_total` counts
   the extra requests.
