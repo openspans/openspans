@@ -12,6 +12,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   metrics, which the router refuses.
 - An OTLP metrics export is still refused, and the answer now says which setting stops it.
 
+## [1.0.1] - 2026-12-21
+
 ### Security
 
 - `redact.content: drop` let content through in several conventions; it now removes:
