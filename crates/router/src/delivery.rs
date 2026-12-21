@@ -22,6 +22,7 @@ use crate::metrics::Metrics;
 use crate::sink::{
     Batch, BreakerConfig, DestinationConfig, Overflow, RetryConfig, SendOutcome, Sink,
 };
+use crate::transform::{Plan, apply};
 
 /// What to do after the `attempt`th send of a batch (from 1) was answered.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -242,6 +243,8 @@ struct Queue {
 struct Links {
     failover: Vec<Arc<Inner>>,
     dead_letter: Option<Arc<Inner>>,
+    /// What this destination's own routes hide from it, in what others hand it too.
+    hides: Plan,
 }
 
 struct Inner {
@@ -365,7 +368,11 @@ impl Inner {
         let Some(target) = to.iter().find(|t| !t.breaker_open()).or(to.first()) else {
             return;
         };
-        for s in spans {
+        let hides = lock(&target.links).hides.clone();
+        for mut s in spans {
+            if !hides.is_identity() {
+                s.span = apply(&hides, s.span);
+            }
             target.enqueue(s);
         }
     }
@@ -543,19 +550,20 @@ impl Delivery {
     /// siblings): called once they are all built. A name that is none is skipped (config checks it).
     pub fn link(&self, all: &BTreeMap<String, Delivery>) {
         let pick = |n: &String| all.get(n).map(|d| d.inner.clone());
-        self.set_links(pick);
+        self.set_links(pick, Plan::default());
     }
 
-    /// As `link`, for a state whose deliveries are behind `Arc`.
-    pub fn link_arcs(&self, all: &BTreeMap<String, Arc<Delivery>>) {
+    /// As `link`, for a state whose deliveries are behind `Arc`; `hides` is `Rules::hides`.
+    pub fn link_arcs(&self, all: &BTreeMap<String, Arc<Delivery>>, hides: Plan) {
         let pick = |n: &String| all.get(n).map(|d| d.inner.clone());
-        self.set_links(pick);
+        self.set_links(pick, hides);
     }
 
-    fn set_links(&self, pick: impl Fn(&String) -> Option<Arc<Inner>>) {
+    fn set_links(&self, pick: impl Fn(&String) -> Option<Arc<Inner>>, hides: Plan) {
         let links = Links {
             failover: self.inner.failover_names.iter().filter_map(&pick).collect(),
             dead_letter: self.inner.dead_letter_name.as_ref().and_then(&pick),
+            hides,
         };
         *lock(&self.inner.links) = links;
     }

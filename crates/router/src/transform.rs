@@ -97,10 +97,10 @@ pub struct Enrich {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Redact {
-    /// `drop`: only numbers, booleans and known metadata stay (`METADATA`).
+    /// `drop`: only known metadata (`METADATA`) and numbers not named as content (`SAID`) stay.
     #[serde(default)]
     pub content: Content,
-    /// With `content: drop`, attributes (names or globs) that stay too.
+    /// With `content: drop`, attributes (names or globs) that stay too; `name`: names, whole.
     #[serde(default)]
     pub keep: Vec<String>,
     /// Attributes that go (names or globs), from the span, its events, its links and its resource.
@@ -161,6 +161,8 @@ const METADATA: &[&str] = &[
     "http.method",
     "http.route",
     "http.host",
+    "http.request.body.size",
+    "http.response.body.size",
     "url.domain",
     "db.system.name",
     "db.system",
@@ -206,6 +208,8 @@ const METADATA: &[&str] = &[
     "llm.request.model_name",
     "llm.response.model_name",
     "llm.finish_reason",
+    "llm.token_count.",
+    "llm.cost.",
     "embedding.model_name",
     "reranker.model_name",
     "input.mime_type",
@@ -242,6 +246,15 @@ const METADATA: &[&str] = &[
     "langfuse.observation.usage_details",
     "langfuse.observation.cost_details",
     "langfuse.observation.completion_start_time",
+    // LangSmith and Weave
+    "langsmith.span.kind",
+    "langsmith.span.id",
+    "langsmith.span.parent_id",
+    "langsmith.span.dotted_order",
+    "langsmith.trace.id",
+    "langsmith.trace.session_id",
+    "langsmith.trace.session_name",
+    "wandb.thread_id",
     // Vercel AI SDK
     "operation.name",
     "ai.operationId",
@@ -305,8 +318,41 @@ const METADATA: &[&str] = &[
     "kong.route",
 ];
 
+/// Words that say an attribute holds what was said: a tool's result may be a bare number.
+const SAID: [&str; 11] = [
+    "input",
+    "output",
+    "prompt",
+    "completion",
+    "message",
+    "content",
+    "body",
+    "arguments",
+    "args",
+    "parameters",
+    "result",
+];
+
 fn is_metadata(k: &str) -> bool {
     (METADATA.iter()).any(|m| k == *m || (m.ends_with('.') && k.starts_with(m)))
+}
+
+/// `name` with content dropped: its first word (`chat`, `ai.toolCall`), and the rest only where an
+/// attribute that stays says the same (`chat gpt-4o`). Some SDKs write a task or a log message there.
+fn known_name(name: &mut String, attributes: &[(String, Value)]) {
+    let known = |t: &str| {
+        t.is_empty() || (attributes.iter()).any(|(_, v)| matches!(v, Value::Str(s) if s == t))
+    };
+    let (first, rest) = name.split_once(' ').unwrap_or((name, ""));
+    let plain = |c: char| c.is_ascii_alphanumeric() || "._-:/[]{}".contains(c);
+    let word = first.chars().all(plain);
+    if !known(name) && !(word && known(rest)) {
+        *name = if word {
+            format!("{first} {MASK}")
+        } else {
+            MASK.into()
+        };
+    }
 }
 
 /// Resource attributes (by prefix) that repeat a command line, which can hold a prompt.
@@ -429,6 +475,18 @@ impl Plan {
         })
     }
 
+    /// Only what hides: what it adds, renames and works out is for the spans its routes send.
+    pub fn redaction(self) -> Plan {
+        Plan {
+            set: BTreeMap::new(),
+            rename: BTreeMap::new(),
+            cost: false,
+            tenant: None,
+            route_attr: false,
+            ..self
+        }
+    }
+
     /// Whether this plan changes nothing: no transform, only the route and price metadata that
     /// compiling routes attaches.
     pub fn is_identity(&self) -> bool {
@@ -511,7 +569,8 @@ impl Plan {
         !self.deletes(k)
             && self.include_only.as_ref().is_none_or(|i| globbed(i, k))
             && self.drop_content.as_ref().is_none_or(|keep| {
-                matches!(v, Value::Int(_) | Value::Double(_) | Value::Bool(_))
+                let number = matches!(v, Value::Int(_) | Value::Double(_) | Value::Bool(_));
+                (number && !k.split('.').any(|w| SAID.contains(&w)))
                     || is_metadata(k)
                     || globbed(keep, k)
             })
@@ -632,8 +691,14 @@ pub fn apply(plan: &Plan, mut span: Span) -> Span {
     for l in &mut span.links {
         l.attributes.retain(keep);
     }
-    if plan.drop_content.is_some() {
+    if let Some(keep) = &plan.drop_content {
         span.status_message.clear();
+        if !globbed(keep, "name") {
+            known_name(&mut span.name, &span.attributes);
+            for e in &mut span.events {
+                known_name(&mut e.name, &span.attributes);
+            }
+        }
     }
     let mut resource = plan.resource(&span.resource);
     let kvs = span
@@ -736,8 +801,11 @@ pub fn apply_log(plan: &Plan, mut log: Log) -> Log {
     let keep = |(k, v): &(String, Value)| plan.keeps(k, v);
     log.attributes.retain(keep);
     log.scope.attributes.retain(keep);
-    if plan.drop_content.is_some() {
+    if let Some(keep) = &plan.drop_content {
         log.body = Value::Empty;
+        if !globbed(keep, "name") {
+            known_name(&mut log.event_name, &log.attributes);
+        }
     }
     let mut resource = plan.resource(&log.resource);
     for (k, _) in log
@@ -1327,6 +1395,11 @@ mod props {
             "exception.type",
             "error.type",
             "service.name",
+            // (LangSmith and Weave nest and group by these)
+            "langsmith.span.kind",
+            "langsmith.span.dotted_order",
+            "langsmith.trace.session_id",
+            "wandb.thread_id",
         ];
         let sp = span(
             (gone.iter().chain(&kept))
@@ -1340,6 +1413,116 @@ mod props {
         );
         let left: Vec<&str> = out.attributes.iter().map(|(k, _)| k.as_str()).collect();
         assert_eq!(left, kept);
+    }
+
+    /// Why: a tool may return a bare number or a yes, which its SDK sends as it is, while a token
+    /// count, a cost and a duration are what a destination without content is for.
+    #[test]
+    fn content_drop_keeps_a_number_unless_its_name_says_it_was_said() {
+        let gone = [
+            "output.value",
+            "input.value",
+            "gen_ai.tool.call.result",
+            "gen_ai.tool.call.arguments.pin",
+            "gen_ai.prompt.0.content",
+            "ai.toolCall.args",
+            "ai.toolCall.result",
+            "traceloop.entity.output",
+            "langfuse.observation.output",
+            "content",
+            "message",
+            "body",
+        ];
+        let kept = [
+            "gen_ai.usage.input_tokens",
+            "gen_ai.usage.output_tokens",
+            "llm.token_count.prompt",
+            "llm.token_count.completion",
+            "llm.token_count.prompt_details.cache_read",
+            "llm.cost.prompt",
+            "ai.usage.promptTokens",
+            "http.response.body.size",
+            "duration_ms",
+            "app.retries",
+        ];
+        for v in [Value::Int(184250), Value::Double(0.5), Value::Bool(true)] {
+            let sp = span(
+                (gone.iter().chain(&kept))
+                    .map(|k| (k.to_string(), v.clone()))
+                    .collect(),
+                vec![],
+            );
+            let out = apply(
+                &plan(serde_json::json!({"redact": {"content": "drop"}})),
+                sp,
+            );
+            let left: Vec<&str> = out.attributes.iter().map(|(k, _)| k.as_str()).collect();
+            assert_eq!(left, kept);
+        }
+    }
+
+    /// Why: OpenLLMetry names a CrewAI task's span after its description and Logfire's logging
+    /// handler after the message, while `chat gpt-4o` is how a person finds a call in a trace.
+    #[test]
+    fn content_drop_keeps_of_a_name_what_is_known() {
+        let kept = |k: &str, v: &str| (k.to_string(), s(v));
+        let attrs = vec![
+            kept("gen_ai.request.model", "gpt-4o"),
+            kept("gen_ai.agent.name", "Support Agent"),
+            kept("http.route", "/orders/{id}"),
+            kept("note", "Jane"),
+        ];
+        let named = |redact: serde_json::Value, name: &str| {
+            let p = plan(serde_json::json!({ "redact": redact }));
+            let mut sp = span(attrs.clone(), vec![]);
+            sp.name = name.into();
+            sp.events = vec![otlp::Event {
+                name: name.into(),
+                ..Default::default()
+            }];
+            let lg = Log {
+                event_name: name.into(),
+                attributes: attrs.clone(),
+                ..Log::default()
+            };
+            let out = apply(&p, sp);
+            assert_eq!(out.events[0].name, out.name);
+            assert_eq!(apply_log(&p, lg).event_name, out.name);
+            assert_eq!(apply(&p, out.clone()), out);
+            out.name
+        };
+        let drop = || serde_json::json!({"content": "drop"});
+        for name in [
+            "",
+            "chat",
+            "chat gpt-4o",
+            "invoke_agent Support Agent",
+            "Support Agent",
+            "GET /orders/{id}",
+            "ai.generateText.doGenerate",
+            "claude_code.tool",
+            "/orders/[id]",
+            "[EMAIL:ab12cd34c6d70877]",
+        ] {
+            assert_eq!(named(drop(), name), name);
+        }
+        for (name, left) in [
+            ("Write to jane@x.example.task", "Write [REDACTED]"),
+            ("chat Jane", "chat [REDACTED]"),
+            ("fetch GET https://x.example/?q=Jane", "fetch [REDACTED]"),
+            ("jane@x.example", "[REDACTED]"),
+            ("https://x.example/?q=Jane", "[REDACTED]"),
+            ("Schreib\u{a0}an\u{a0}Jane", "[REDACTED]"),
+            ("\u{7d66}\u{5979}\u{5beb}\u{4fe1}", "[REDACTED]"),
+        ] {
+            assert_eq!(named(drop(), name), left);
+        }
+        let keep = serde_json::json!({"content": "drop", "keep": ["name"]});
+        assert_eq!(named(keep, "Write to Jane"), "Write to Jane");
+        assert_eq!(
+            named(serde_json::json!({}), "Write to Jane"),
+            "Write to Jane"
+        );
     }
 
     /// Why: a resource describes a deployment, so it stays, but `claude -p "..."` puts a prompt

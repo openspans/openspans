@@ -736,6 +736,18 @@ impl Rules {
         }
     }
 
+    /// What the routes to `dest` hide from it: the strictest of each.
+    pub fn hides(&self, dest: &str) -> Plan {
+        let mut hides = Plan::default();
+        let routes = self.routes.iter().map(|r| (&r.to, &r.plan));
+        for (to, plan) in routes.chain(self.default.iter().map(|(to, plan)| (to, plan))) {
+            if to.iter().any(|t| t == dest) {
+                hides.merge(plan.clone()).expect("checked at load");
+            }
+        }
+        hides.redaction()
+    }
+
     /// The names of the routes `span` goes by (for route tests).
     pub fn matched(&self, span: &Span) -> Vec<&str> {
         let ctx = Ctx::new(span, &self.prices);
