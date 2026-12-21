@@ -55,13 +55,23 @@ transforms:
     redact: { content: drop }
 ```
 
-This removes the known content attributes and event bodies of every convention (GenAI, OpenInference,
-OpenLLMetry, Langfuse, Vercel AI SDK, Logfire), and blanks log record bodies on a `logs: true`
-destination. Model, token counts, timing and cost stay, so the destination can still chart usage and
-latency.
+This removes the content fields of every convention it knows (GenAI, OpenInference, OpenLLMetry,
+Langfuse, Vercel AI SDK, Pydantic AI, Logfire, Strands, CrewAI, Claude Code, Gemini CLI) from spans,
+their events and log records: messages, instructions, tools' definitions, arguments and results,
+retrieved documents. It also removes error text (exception messages and stack traces, the span's
+status message), since an error often quotes what failed, and blanks log record bodies on a
+`logs: true` destination. Model, token counts, timing, cost, tool names, the status code and the
+error type stay, so the destination can still chart usage, latency and errors, and a chat alert
+still names the error type. The full list is in the
+[transforms reference](/docs/reference/transforms/).
 
-It is a denylist: a custom content field that is not one of the known names stays. Remove those by
-name with `redact.attributes: [my.prompt.*]`, or keep only what you list with `include_only`.
+Transforms merge per destination and the strictest wins, so a second route to the same destination
+cannot bring the error messages back. To send them to an error tracker, make it a destination of its
+own.
+
+It is a denylist: a field it does not know, a new SDK version's or your own, stays. Remove those by
+name with `redact.attributes: [my.prompt.*]`. Where content must never leave, keep only what you
+list with `include_only`.
 
 ## Keep only what you list
 

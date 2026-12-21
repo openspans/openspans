@@ -144,6 +144,84 @@ async fn logs_get_the_destinations_transforms() {
     );
 }
 
+/// `content: drop` keeps a log record's content from the destination whether the source puts it
+/// in the body or in attributes, as Claude Code and Gemini CLI do; which event it was, and which
+/// tool, still arrive.
+#[tokio::test]
+async fn content_drop_removes_content_attributes_from_log_records() {
+    let a = Destination::start(Answer::Ok).await;
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "transforms:\n  nocontent: {{redact: {{content: drop}}}}\ndestinations:\n  a: {{url: {}, allow_private: true, logs: true}}\nrouting: {{default: {{to: [a], transforms: [nocontent]}}}}\n",
+            a.url()
+        ))
+    })
+    .await;
+    let record = |kvs: &[(&str, &str)]| Log {
+        attributes: (kvs.iter())
+            .map(|(k, v)| (k.to_string(), Value::Str(v.to_string())))
+            .collect(),
+        ..log("SECRET-BODY")
+    };
+    let logs = [
+        // Claude Code, with OTEL_LOG_RAW_API_BODIES, OTEL_LOG_USER_PROMPTS, OTEL_LOG_TOOL_DETAILS
+        record(&[
+            ("event.name", "api_request_body"),
+            (
+                "body",
+                r#"{"system":"SECRET-1","messages":[{"role":"user","content":"SECRET-2"}]}"#,
+            ),
+        ]),
+        record(&[("event.name", "user_prompt"), ("prompt", "SECRET-3")]),
+        record(&[
+            ("event.name", "tool_result"),
+            ("tool_name", "Bash"),
+            ("tool_input", "SECRET-4"),
+            ("tool_parameters", r#"{"command":"SECRET-5"}"#),
+        ]),
+        record(&[("event.name", "api_error"), ("error", "SECRET-6")]),
+        // Gemini CLI
+        record(&[
+            ("event.name", "gemini_cli.tool_call"),
+            ("function_name", "read_file"),
+            ("function_args", "SECRET-7"),
+        ]),
+        record(&[
+            ("event.name", "gemini_cli.api_response"),
+            ("request_text", "SECRET-8"),
+            ("response_text", "SECRET-9"),
+        ]),
+        record(&[
+            ("event.name", "gemini_cli.api_error"),
+            ("error", "SECRET-10"),
+            ("error.message", "SECRET-11"),
+        ]),
+    ];
+    let r = router
+        .post_to(
+            "/v1/logs",
+            "application/x-protobuf",
+            &[],
+            otlp::encode_logs(&logs),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    wait_until("the logs", || a.logs.lock().unwrap().len() == logs.len()).await;
+    let all = format!("{:?}", a.logs.lock().unwrap());
+    assert!(
+        !all.contains("SECRET"),
+        "content reached the destination: {all}"
+    );
+    for kept in [
+        "api_request_body",
+        "gemini_cli.api_error",
+        "Bash",
+        "read_file",
+    ] {
+        assert!(all.contains(kept), "{kept} is not content: {all}");
+    }
+}
+
 /// Logs are routed by the same rules as spans: a tenant's log records go only to the
 /// destinations its routes name.
 #[tokio::test]
