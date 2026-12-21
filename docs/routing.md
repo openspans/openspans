@@ -92,8 +92,8 @@ Pi's tokens and cost are metrics, not span attributes, so `genai.input_tokens` a
 GenAI semconv spans. `pi.durable.*` spans have no operation but count as part of the agent's work,
 so `genai_only` keeps them.
 
-Claude Code and Gemini CLI write log records, not spans; they are handled by the logs receivers,
-not here. Claude Code's beta traces are spans, and are read as GenAI semconv.
+Gemini CLI writes log records, not spans; the logs receivers handle them, not this. Claude Code
+writes both, and its spans are read as GenAI semconv.
 
 Cached input tokens are read too, and `genai.input_tokens` includes them:
 
@@ -111,7 +111,8 @@ it depends on the provider.
 Details: `error` is the span's status or an `error.type`; `error_code` is `error.code`, else an
 HTTP status of 400 or more; `cost_usd` is the cost the span states (`gen_ai.usage.cost`,
 `llm.cost.total`, Langfuse's `cost_details`, `cost_usd` on a `claude_code.llm_request` span),
-else tokens times the price table (below), else absent. `conversation_id` is `gen_ai.conversation.id`, else `session.id`.
+else tokens times the price table (below), else absent. `conversation_id` is
+`gen_ai.conversation.id`, else `session.id`.
 
 **Tags** are read from `untrace.tags.<k>` (tag `k` with that value), `langfuse.trace.tags` and
 `tag.tags` (a list of names; each is tag `name` with value `true`) and `tag.<k>`.
@@ -264,7 +265,8 @@ the vendors' pages before you rely on a figure for billing.** It does not model:
 - higher rates for long prompts (Claude Haiku 5.5 over 100,000 tokens costs five times the table's
   figure), batch, flex or priority tiers, regions, or audio and image tokens;
 - time of day (DeepSeek is priced at its peak rate);
-- introductory prices with an announced end (Gemini Flash is priced at its 2027 rate);
+- introductory prices with an announced end (Gemini Flash and Gemini 4 cache writes are priced at
+  their January 2027 rates);
 - longer cache writes (1 hour at Anthropic, 12 hours at OpenAI) or cache storage.
 
 Override or add a model. Here the key is a model-name prefix, and it wins over a table entry no

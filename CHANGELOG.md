@@ -20,7 +20,6 @@ versions follow [Semantic Versioning](https://semver.org/).
   `deepseek-chat`, `deepseek-reasoner`, `mistral-medium`, `codestral`, `open-mistral-nemo`) have no
   built-in price: add them to `routing.prices` if you still need one.
 - `routing.prices` entries take optional `cache_read` and `cache_write`.
-
 - Install commands, the one-click deploys, the Compose demo, the Kubernetes manifest and the Helm
   chart pull `get.openspans.com/openspans/openspans`, a Scarf address that redirects to `ghcr.io/openspans/openspans` (still where
   releases are published), so we can see which companies use OpenSpans. Pulling from GHCR

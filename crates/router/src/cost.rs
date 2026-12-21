@@ -82,9 +82,9 @@ const TABLE: &[(&str, f64, f64, f64, f64)] = &[
     ("claude-haiku-4-5", 1.00, 5.00, 0.10, 1.25),
     // Google: ai.google.dev/gemini-api/docs/pricing; 2.x Pro and Flash, 3.5 and 3.7 Flash:
     // cloud.google.com/vertex-ai/generative-ai/pricing
-    ("gemini-4-carbon", 4.00, 20.00, 0.20, 4.00),
-    ("gemini-4-neon", 3.00, 15.00, 0.15, 3.00),
-    ("gemini-4-hydrogen", 1.50, 7.50, 0.075, 1.50),
+    ("gemini-4-carbon", 4.00, 20.00, 0.20, 5.00),
+    ("gemini-4-neon", 3.00, 15.00, 0.15, 3.75),
+    ("gemini-4-hydrogen", 1.50, 7.50, 0.075, 1.875),
     ("gemini-helium", 1.50, 7.50, 0.075, 1.50),
     ("gemini-3.8-flash", 1.50, 7.50, 0.15, 1.50),
     ("gemini-3.7-flash", 1.50, 7.50, 0.15, 1.50),

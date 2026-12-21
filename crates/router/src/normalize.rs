@@ -2,8 +2,8 @@
 //! Computed once per span and only read: normalizing never rewrites the span (docs/PLAN.md
 //! §4.2). Conventions read: GenAI semconv (the ≤1.36 event and indexed shapes and the ≥1.37
 //! `gen_ai.input.messages` shape), OpenInference, OpenLLMetry/Traceloop, Langfuse, the Vercel
-//! AI SDK, Logfire/Pydantic AI and Pi (`pi.coding.*` and `pi.durable.*` spans). Claude Code and
-//! Gemini CLI write log records, not spans.
+//! AI SDK, Logfire/Pydantic AI and Pi (`pi.coding.*` and `pi.durable.*` spans). Gemini CLI writes
+//! log records, not spans.
 use crate::cost::{Prices, Tokens};
 use otlp::{Span, Value};
 
