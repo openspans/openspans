@@ -174,7 +174,7 @@ routing:
     to: [archive]
     transforms: []
   prices:                   # USD per 1M tokens, by model-name prefix, over the built-in table
-    my-finetune: {input: 3.0, output: 6.0}
+    my-finetune: {input: 3.0, output: 6.0}   # optional: cache_read, cache_write
   routes:
     - name: prod-gpt        # required
       when: {model: "gpt-*", environment: production}  # unset or {}: every span

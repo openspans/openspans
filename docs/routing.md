@@ -93,12 +93,25 @@ GenAI semconv spans. `pi.durable.*` spans have no operation but count as part of
 so `genai_only` keeps them.
 
 Claude Code and Gemini CLI write log records, not spans; they are handled by the logs receivers,
-not here.
+not here. Claude Code's beta traces are spans, and are read as GenAI semconv.
+
+Cached input tokens are read too, and `genai.input_tokens` includes them:
+
+| Convention | Cache read and write | In the source's input count? |
+|---|---|---|
+| GenAI semconv, Claude Code, Pydantic AI | `gen_ai.usage.cache_read.input_tokens`, `cache_write.input_tokens` or `cache_creation.input_tokens` | [yes](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/model/gen-ai/registry.yaml) |
+| OpenLLMetry | the same, or `gen_ai.usage.cache_read_input_tokens`, `cache_creation_input_tokens` | yes |
+| OpenInference | `llm.token_count.prompt_details.cache_read`, `cache_write` | [yes](https://github.com/Arize-ai/openinference/blob/main/spec/spans/llm.md) |
+| Vercel AI SDK v6 | `ai.usage.inputTokenDetails.cacheReadTokens`, `cacheWriteTokens` | yes |
+| Langfuse `usage_details` | `cache_read_input_tokens`, `input_cached_tokens` or `input_cache_read`; `cache_creation_input_tokens`, `input_cache_creation` or `input_cache_write` | [no](https://langfuse.com/docs/observability/features/token-and-cost-tracking), so they are added to it |
+
+The Vercel AI SDK v5's `ai.usage.cachedInputTokens` is not read: whether its input count includes
+it depends on the provider.
 
 Details: `error` is the span's status or an `error.type`; `error_code` is `error.code`, else an
 HTTP status of 400 or more; `cost_usd` is the cost the span states (`gen_ai.usage.cost`,
-`llm.cost.total`, Langfuse's `cost_details`), else tokens times the price table (below), else
-absent. `conversation_id` is `gen_ai.conversation.id`, else `session.id`.
+`llm.cost.total`, Langfuse's `cost_details`, `cost_usd` on a `claude_code.llm_request` span),
+else tokens times the price table (below), else absent. `conversation_id` is `gen_ai.conversation.id`, else `session.id`.
 
 **Tags** are read from `untrace.tags.<k>` (tag `k` with that value), `langfuse.trace.tags` and
 `tag.tags` (a list of names; each is tag `name` with value `true`) and `tag.<k>`.
@@ -237,19 +250,36 @@ about content; to keep content out of a destination, drop it (`content: drop`).
 
 ### The price table
 
-`enrich.cost` and `genai.cost_usd` use a built-in table of about 50 models (OpenAI, Anthropic,
-Google, Mistral, Meta, DeepSeek), USD per 1M input and output tokens, matched by the longest
-model-name prefix (`gpt-4o-2024-08-06` is `gpt-4o`; `gpt-4o-mini` is its own entry). It is dated
-(`cost::TABLE_AS_OF`, 2026-06) and approximate: list prices change, and differ by region, tier,
-batch and cache use, and hosted open models differ most by provider. **Check it against the
-vendors' pages before you rely on a figure for billing.** Override or add a model:
+`enrich.cost` and `genai.cost_usd` use a built-in table of about 90 models (OpenAI, Anthropic,
+Google, Mistral, Meta, DeepSeek): USD per 1M tokens of input, output, cache read and cache write.
+
+A table entry matches its model name exactly, or followed by a version or date suffix
+(`-latest`, `-20250929`, `@20250929`, `-2024-08-06`, `-0613`, `-001`, `-v1:0`), after any
+`vendor/` prefix. Any other name has no cost: a newer model is never billed as an older one. A call
+whose counts cannot be true (more cached tokens than input tokens) has none either.
+
+It is dated (`cost::TABLE_AS_OF`, 2026-12) and approximate: list prices change. **Check it against
+the vendors' pages before you rely on a figure for billing.** It does not model:
+
+- higher rates for long prompts (Claude Haiku 5.5 over 100,000 tokens costs five times the table's
+  figure), batch, flex or priority tiers, regions, or audio and image tokens;
+- time of day (DeepSeek is priced at its peak rate);
+- introductory prices with an announced end (Gemini Flash is priced at its 2027 rate);
+- longer cache writes (1 hour at Anthropic, 12 hours at OpenAI) or cache storage.
+
+Override or add a model. Here the key is a model-name prefix, and it wins over a table entry no
+longer than it:
 
 ```yaml
 routing:
   prices:
-    gpt-4o: { input: 2.0, output: 8.0 }        # per 1M tokens
+    gpt-4o: { input: 2.0, output: 8.0, cache_read: 1.0, cache_write: 2.0 }   # per 1M tokens
     my-finetune: { input: 3.0, output: 6.0 }
 ```
+
+`cache_read` and `cache_write` are optional. Without them a cache read costs the input price and a
+cache write twice the input price, so neither is understated; where your vendor charges nothing
+extra for writes, set `cache_write` to the input price. An override replaces the whole entry.
 
 A cost the span states is never replaced.
 

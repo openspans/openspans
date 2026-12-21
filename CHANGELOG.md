@@ -5,7 +5,21 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Cost: cached input tokens are priced at cache rates instead of as fresh input, and a model the
+  price table does not list has no cost instead of an older model's (`gpt-5.9` was billed as
+  `gpt-5`). Built-in names now match exactly or with a version or date suffix; `routing.prices`
+  keys are still prefixes. A call reporting more cached tokens than input tokens has no cost.
+- Claude Code's `cost_usd` is read as the call's stated cost.
+- Langfuse `usage_details` cache buckets are now counted in the input tokens.
+
 ### Changed
+
+- Price table refreshed (2026-12). Models the vendors no longer price (Claude 3.x, Gemini 1.5,
+  `deepseek-chat`, `deepseek-reasoner`, `mistral-medium`, `codestral`, `open-mistral-nemo`) have no
+  built-in price: add them to `routing.prices` if you still need one.
+- `routing.prices` entries take optional `cache_read` and `cache_write`.
 
 - Install commands, the one-click deploys, the Compose demo, the Kubernetes manifest and the Helm
   chart pull `get.openspans.com/openspans/openspans`, a Scarf address that redirects to `ghcr.io/openspans/openspans` (still where

@@ -229,6 +229,40 @@ async fn a_destination_s_map_reshapes_spans_for_it_alone() {
     assert_eq!(attr(&b, "gen_ai.usage.cost"), Some(Value::Double(2.5)));
 }
 
+/// `enrich.cost` bills cached input at the cache price, not as fresh input, and leaves a cost the
+/// span states alone.
+#[tokio::test]
+async fn enriched_cost_bills_cached_input_as_cached() {
+    let d = Destination::start(Answer::Ok).await;
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "destinations:\n{}transforms:\n  priced: {{enrich: {{cost: true}}}}\nrouting:\n  routes:\n    - {{name: all, to: [d], transforms: [priced]}}\n",
+            dest("d", &d, "")
+        ))
+    })
+    .await;
+    let mut cached = llm(1, "claude-sonnet-4-5-20250929", "production", "hi");
+    cached.attributes.push((
+        "gen_ai.usage.cache_read.input_tokens".into(),
+        Value::Int(950_000),
+    ));
+    let mut stated = llm(2, "claude-sonnet-4-5", "production", "hi");
+    stated
+        .attributes
+        .push(("gen_ai.usage.cost".into(), Value::Double(9.0)));
+    router.send(&[cached, stated]).await;
+    wait_until("both", || d.received() == 2).await;
+    let mut costs: Vec<f64> = (d.spans.lock().unwrap().iter())
+        .map(|sp| match attr(sp, "gen_ai.usage.cost") {
+            Some(Value::Double(c)) => c,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    costs.sort_by(f64::total_cmp);
+    assert!((costs[0] - 0.435).abs() < 1e-9, "{costs:?}");
+    assert_eq!(costs[1], 9.0);
+}
+
 /// `genai_only` and a spent budget drop spans, and every drop is counted (`filtered`).
 #[tokio::test]
 async fn filtered_and_over_budget_spans_are_counted() {
