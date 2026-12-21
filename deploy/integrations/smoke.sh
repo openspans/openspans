@@ -33,6 +33,8 @@ summary() { # result, detail
 }
 cleanup() {
   local rc=$?
+  # what each destination answered, asked while the router still runs
+  if [ "$rc" -ne 0 ]; then curl -fsS "http://localhost:$METRICS/metrics" 2>/dev/null | grep -E '^router_(spans|requests)_total[{]' >&2 || true; fi
   if [ -n "$ROUTER_PID" ]; then kill "$ROUTER_PID" 2>/dev/null && wait "$ROUTER_PID" 2>/dev/null || true; fi
   if [ "${#BG[@]}" -gt 0 ]; then kill "${BG[@]}" 2>/dev/null || true; fi
   if [ "$rc" -ne 0 ]; then
@@ -534,12 +536,12 @@ EOF
   start_router
   send
   assert_delivered
-  # Read-back, only where the vendor has a simple read API (Langfuse: GET /api/public/traces/{id}).
+  # Read-back, only where the vendor has a simple read API (Langfuse: its v2 observations).
   if [ "$NAME" = saas-langfuse ]; then
     local host=cloud.langfuse.com
     [ "${LANGFUSE_REGION:-eu}" != us ] || host=us.cloud.langfuse.com
     wait_for "Langfuse returns trace $TRACE_ID" 45 bash -c \
-      "curl -fsS -u \"\$LANGFUSE_PUBLIC_KEY:\$LANGFUSE_SECRET_KEY\" https://$host/api/public/traces/$TRACE_ID | grep -q $TRACE_ID"
+      "curl -fsS -u \"\$LANGFUSE_PUBLIC_KEY:\$LANGFUSE_SECRET_KEY\" 'https://$host/api/public/v2/observations?traceId=$TRACE_ID&fromStartTime=$(date -u -d '-1 hour' +%FT%TZ)' | grep -q $TRACE_ID"
     ASSERTED+="; Langfuse API returned the trace"
   else
     ASSERTED+="; read-back is manual (docs/release.md)"

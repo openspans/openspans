@@ -62,7 +62,7 @@ is not in it the job **passes** and the summary says `skipped: <NAME> not set`; 
 cannot be read the job fails. Otherwise it runs `openspans check --probe` (an empty
 export: the key and path are accepted), sends the same 13 spans, and requires them all `delivered`
 (the vendor answered 2xx). Only Langfuse has a read API simple enough to also fetch the trace back
-(`GET /api/public/traces/{id}`); for the others, look in the product by hand
+(`GET /api/public/v2/observations`); for the others, look in the product by hand
 (`docs/release.md`).
 
 | Integration | Asserted | Required | Optional |
