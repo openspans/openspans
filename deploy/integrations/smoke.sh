@@ -19,6 +19,7 @@ TELEMETRYGEN=ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen
 TMP=$(mktemp -d)
 SVC="smoke-${NAME//[^a-z0-9]/-}-$RANDOM"   # every service name of this run starts with it
 TRACE_ID=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+SPAN_ID=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
 # the router's ports (host side)
 HTTP=14318 GRPC=14317 ADMIN=18888 METRICS=19464
 DESTS=()    # destination names in the config: each must have every span delivered
@@ -86,7 +87,7 @@ send() {
   now=$(date +%s%N)
   curl -fsS -X POST "http://localhost:$HTTP/v1/traces" -H 'content-type: application/json' -d @- <<EOF
 {"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"$SVC-genai"}}]},
-"scopeSpans":[{"scope":{"name":"smoke"},"spans":[{"traceId":"$TRACE_ID","spanId":"00f067aa0ba902b7",
+"scopeSpans":[{"scope":{"name":"smoke"},"spans":[{"traceId":"$TRACE_ID","spanId":"$SPAN_ID",
 "name":"chat smoke-model","kind":3,"startTimeUnixNano":"$((now - 1500000000))","endTimeUnixNano":"$now",
 "attributes":[{"key":"gen_ai.system","value":{"stringValue":"openai"}},
 {"key":"gen_ai.operation.name","value":{"stringValue":"chat"}},
