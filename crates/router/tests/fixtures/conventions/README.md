@@ -17,6 +17,18 @@ the real trace span with the same SDK call's real log-event payloads in `events`
 | `vercel_ai.json` | `ai==5.0.300`, `@ai-sdk/openai==2.0.146`, `@opentelemetry/sdk-trace-node==2.0.0` | `generateText` with telemetry `functionId: support`, metadata `sessionId: conv-ai`; parent and `doGenerate` spans are both in the real export |
 | `pi.json` | `@leocavalcante/pi-otel==0.2.0` (its resource reports `telemetry.sdk.version=0.1.2`, as the package does) | `codingObserver()` agent/model/tool lifecycle events with `responseModels`; two real export batches were merged and the extension's `pi.otel.lifecycle` spans kept in the capture (the test filters `pi.coding.*` runs; Durable spans are covered by normalize's unit tests) |
 
+The `*_tools.json` fixtures are one conversation with two tool calls, captured the same way on
+2026-12-21 (the stub asks for `order_status` and `delivery_date`, then answers). A run's export
+batches were merged into one; no value was changed.
+
+| Fixture | SDK / package | Capture notes |
+|---|---|---|
+| `genai_1_37_tools.json` | as `genai_1_37.json`, `openai==1.109.1` | `OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental`; two model calls |
+| `openinference_tools.json` | as `openinference.json`, `openai==3.74.1`, `opentelemetry-sdk==1.46.2` | two model calls |
+| `openllmetry_tools.json` | as `openllmetry.json`, `openai==1.109.1` | two model calls |
+| `pydantic_ai_tools.json` | as `pydantic_ai.json`, `openai==3.74.1`, `opentelemetry-sdk==1.46.2` | an agent with two `tool_plain` tools; the run, two model calls and two tool spans |
+| `vercel_ai_tools.json` | as `vercel_ai.json` | `stopWhen: stepCountIs(3)`; the run, two model calls and two `ai.toolCall` spans |
+
 To recapture, install the listed package versions in a throwaway environment, point the SDK's
 OTLP/HTTP exporter at a local capture server, and call the API as noted. Keep the resource
 (`service.name`, `deployment.environment`) and span attributes as the SDK sends them.

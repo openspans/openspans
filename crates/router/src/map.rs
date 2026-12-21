@@ -4,13 +4,17 @@
 //! It runs after the route's transforms, so it only reshapes what those left.
 //!
 //! What a mapping claims, and so keeps: the operation, provider (where the dialect has a
-//! place for it), models, token counts, cost, conversation id, and the text and role of each
-//! message. What it does not: tool-call structure, images and other message parts
-//! (docs/routing.md).
+//! place for it), models, token counts, cost, conversation id, each message's role, text, tool
+//! calls (id, name, arguments) and tool results, and a tool span's arguments and result.
+//! A message's other parts (an image, reasoning) go along as the source's JSON. What it does not
+//! keep: a message's other fields, `name` and `finish_reason` among them (docs/routing.md).
 use otlp::{Event, Span, Value};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::IgnoredAny};
+use serde_json::json;
 
-use crate::normalize::{GenAi, Json, Msg, input_messages, output_messages};
+use crate::normalize::{
+    GenAi, Json, Msg, ToolCall, attr, input_messages, json_text, output_messages, to_json,
+};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub enum Mapping {
@@ -60,16 +64,29 @@ fn int_attr(span: &mut Span, k: &str, v: Option<f64>) {
     }
 }
 
-/// The attributes (by prefix) and events that hold messages in some convention: what a
-/// mapping removes from one side once it has written that side in its own shape.
-fn strip(span: &mut Span, input: bool) {
-    let prefixes: &[&str] = if input {
+/// Whether attribute `k` is `name`, or an item of the list flattened under it (`name.0.role`).
+fn holds(k: &str, name: &str) -> bool {
+    k.strip_prefix(name).is_some_and(|rest| {
+        rest.is_empty()
+            || (rest.strip_prefix('.')).is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()))
+    })
+}
+
+fn has(span: &Span, name: &str) -> bool {
+    span.attributes.iter().any(|(k, _)| holds(k, name))
+}
+
+/// Removes what holds a side's messages in any convention but `keep`, once a mapping has read
+/// them.
+fn strip(span: &mut Span, input: bool, keep: Option<&str>) {
+    let names: &[&str] = if input {
         &[
             "gen_ai.input.messages",
             "gen_ai.prompt",
             "llm.input_messages",
             "input.value",
             "ai.prompt",
+            "ai.prompt.messages",
             "langfuse.observation.input",
             "traceloop.entity.input",
         ]
@@ -81,15 +98,13 @@ fn strip(span: &mut Span, input: bool) {
             "output.value",
             "ai.response.text",
             "ai.response.object",
+            "ai.response.toolCalls",
             "langfuse.observation.output",
             "traceloop.entity.output",
         ]
     };
-    span.attributes.retain(|(k, _)| {
-        !prefixes
-            .iter()
-            .any(|p| k == p || k.strip_prefix(p).is_some_and(|r| r.starts_with('.')))
-    });
+    span.attributes
+        .retain(|(k, _)| keep == Some(k) || !names.iter().any(|n| holds(k, n)));
     span.events.retain(|e| {
         let is_in = e.name.starts_with("gen_ai.") && e.name.ends_with(".message");
         !(if input {
@@ -106,46 +121,136 @@ fn strip(span: &mut Span, input: bool) {
     span.attributes.retain(|(k, v)| !pydantic(k, v));
 }
 
-fn has(span: &Span, prefix: &str) -> bool {
-    span.attributes
-        .iter()
-        .any(|(k, _)| k == prefix || k.strip_prefix(prefix).is_some_and(|r| r.starts_with('.')))
-}
-
 fn json_str(j: Json) -> Value {
     Value::Str(j.to_string())
 }
 
-fn role_json(m: &Msg) -> Json {
-    serde_json::json!({"role": m.role, "content": m.text})
-}
-
-/// Writes `msgs` as the indexed attributes `prefix.N.<role>`, `prefix.N.<content>`.
-fn indexed(span: &mut Span, prefix: &str, role: &str, content: &str, msgs: &[Msg]) {
-    for (i, m) in msgs.iter().enumerate() {
-        span.attributes
-            .push((format!("{prefix}.{i}.{role}"), Value::Str(m.role.clone())));
-        span.attributes.push((
-            format!("{prefix}.{i}.{content}"),
-            Value::Str(m.text.clone()),
-        ));
-    }
-}
-
-/// Rewrites one side of the messages: if the dialect already holds it (`already`), it stays;
-/// else the other shapes are removed and `write` puts it in the dialect's.
+/// Writes one side in the dialect that keeps messages in `name`, unless it is there already.
+/// What is not messages (a tool's arguments or result, an agent's input) moves as it is to
+/// `raw`, where the dialect has a place for it, or stays.
 fn side(
     span: &mut Span,
     input: bool,
     msgs: &[Msg],
-    already: &[&str],
-    write: impl FnOnce(&mut Span, &[Msg]),
+    name: &str,
+    raw: Option<&str>,
+    write: impl FnOnce(&mut Span, &str, &[Msg]),
 ) {
-    if msgs.is_empty() || already.iter().any(|p| has(span, p)) {
+    if has(span, name) {
         return;
     }
-    strip(span, input);
-    write(span, msgs);
+    if !msgs.is_empty() {
+        strip(span, input, raw);
+        return write(span, name, msgs);
+    }
+    let Some(raw) = raw.filter(|r| !has(span, r)) else {
+        return;
+    };
+    let from = if input {
+        [
+            "gen_ai.tool.call.arguments",
+            "ai.toolCall.args",
+            "input.value",
+            "langfuse.observation.input",
+            "traceloop.entity.input",
+        ]
+    } else {
+        [
+            "gen_ai.tool.call.result",
+            "ai.toolCall.result",
+            "output.value",
+            "langfuse.observation.output",
+            "traceloop.entity.output",
+        ]
+    };
+    let found = (span.attributes.iter_mut()).find(|(k, _)| from.contains(&k.as_str()));
+    if let Some((k, v)) = found {
+        *k = raw.into();
+        if matches!(v, Value::Array(_) | Value::Map(_)) {
+            *v = json_str(to_json(v));
+        }
+    }
+}
+
+/// A message's content: its text, or a list of parts when it holds more than text.
+fn content(m: &Msg) -> Json {
+    if m.other.is_empty() {
+        return m.text.as_str().into();
+    }
+    let text = (!m.text.is_empty()).then(|| json!({"type": "text", "text": m.text}));
+    text.into_iter().chain(m.other.iter().cloned()).collect()
+}
+
+/// A message as OpenAI's chat API has it, where Langfuse finds the tool calls.
+fn chat(m: &Msg) -> Json {
+    let mut j = json!({"role": m.role, "content": content(m)});
+    if !m.calls.is_empty() {
+        j["tool_calls"] = (m.calls.iter())
+            .map(|c| json!({"id": c.id, "type": "function", "function": {"name": c.name, "arguments": c.args}}))
+            .collect();
+    }
+    if let Some(id) = &m.answers {
+        j["tool_call_id"] = id.as_str().into();
+    }
+    j
+}
+
+/// A message as GenAI semconv ≥ 1.37 has it.
+fn semconv(m: &Msg) -> Json {
+    let text = match &m.answers {
+        Some(id) => Some(json!({"type": "tool_call_response", "id": id, "response": m.text})),
+        None => (!m.text.is_empty()).then(|| json!({"type": "text", "content": m.text})),
+    };
+    let calls = (m.calls.iter())
+        .map(|c| json!({"type": "tool_call", "id": c.id, "name": c.name, "arguments": c.args}));
+    let parts = text.into_iter().chain(calls).chain(m.other.iter().cloned());
+    json!({"role": m.role, "parts": parts.collect::<Json>()})
+}
+
+/// A message as OpenLLMetry flattens it to attributes.
+fn traceloop(m: &Msg) -> Json {
+    let call = |c: &ToolCall| json!({"id": c.id, "name": c.name, "arguments": c.args});
+    json!({
+        "role": m.role,
+        "content": json_text(&content(m)),
+        "tool_calls": m.calls.iter().map(call).collect::<Json>(),
+        "tool_call_id": m.answers,
+    })
+}
+
+/// A message as OpenInference flattens it to attributes; a part it has no name for goes under
+/// `contents` as its type and its JSON, which is what its own instrumentations do.
+fn arize(m: &Msg) -> Json {
+    let call = |c: &ToolCall| json!({"tool_call": {"id": c.id, "function": {"name": c.name, "arguments": c.args}}});
+    let other = |p: &Json| {
+        let kind = p.get("type").and_then(Json::as_str).unwrap_or("unknown");
+        json!({"message_content": {"type": kind, "text": p.to_string()}})
+    };
+    json!({"message": {
+        "role": m.role,
+        "content": m.text,
+        "contents": m.other.iter().map(other).collect::<Json>(),
+        "tool_calls": m.calls.iter().map(call).collect::<Json>(),
+        "tool_call_id": m.answers,
+    }})
+}
+
+/// Writes the texts in `j` as attributes named by their path under `at`.
+fn flatten(span: &mut Span, at: &str, j: &Json) {
+    match j {
+        Json::Array(a) => {
+            for (i, v) in a.iter().enumerate() {
+                flatten(span, &format!("{at}.{i}"), v);
+            }
+        }
+        Json::Object(o) => {
+            for (k, v) in o {
+                flatten(span, &format!("{at}.{k}"), v);
+            }
+        }
+        Json::String(s) => span.attributes.push((at.into(), Value::Str(s.clone()))),
+        _ => {}
+    }
 }
 
 fn message_event(name: &str, time_ns: u64, attrs: Vec<(String, Value)>) -> Event {
@@ -157,21 +262,15 @@ fn message_event(name: &str, time_ns: u64, attrs: Vec<(String, Value)>) -> Event
 }
 
 fn genai_1_37(span: &mut Span, v: &GenAi, inp: &[Msg], out: &[Msg]) {
-    let parts = |m: &Msg| serde_json::json!({"role": m.role, "parts": [{"type": "text", "content": m.text}]});
-    side(span, true, inp, &["gen_ai.input.messages"], |s, m| {
-        put(
-            s,
-            "gen_ai.input.messages",
-            json_str(m.iter().map(parts).collect()),
-        )
-    });
-    side(span, false, out, &["gen_ai.output.messages"], |s, m| {
-        put(
-            s,
-            "gen_ai.output.messages",
-            json_str(m.iter().map(parts).collect()),
-        )
-    });
+    let list = |s: &mut Span, name: &str, m: &[Msg]| {
+        put(s, name, json_str(m.iter().map(semconv).collect()))
+    };
+    let tool = v.operation.as_deref() == Some("execute_tool");
+    let (input, output) = ("gen_ai.input.messages", "gen_ai.output.messages");
+    let args = tool.then_some("gen_ai.tool.call.arguments");
+    let result = tool.then_some("gen_ai.tool.call.result");
+    side(span, true, inp, input, args, list);
+    side(span, false, out, output, result, list);
     str_attr(span, "gen_ai.operation.name", &v.operation);
     str_attr(span, "gen_ai.provider.name", &v.provider);
     // (the name before 1.37, which Raindrop still reads to tell an LLM call)
@@ -190,27 +289,29 @@ fn genai_1_37(span: &mut Span, v: &GenAi, inp: &[Msg], out: &[Msg]) {
 
 fn genai_legacy(span: &mut Span, v: &GenAi, inp: &[Msg], out: &[Msg]) {
     let (start, end) = (span.start_ns, span.end_ns);
-    side(span, true, inp, &["gen_ai.prompt"], |s, m| {
-        indexed(s, "gen_ai.prompt", "role", "content", m);
+    side(span, true, inp, "gen_ai.prompt", None, |s, name, m| {
+        flatten(s, name, &m.iter().map(traceloop).collect());
         for x in m {
+            let mut attrs = vec![("content".into(), Value::Str(json_text(&content(x))))];
+            if !x.calls.is_empty() {
+                attrs.push(("tool_calls".into(), json_str(chat(x)["tool_calls"].take())));
+            }
+            if let Some(id) = &x.answers {
+                attrs.push(("id".into(), Value::Str(id.clone())));
+            }
             let name = format!("gen_ai.{}.message", x.role);
-            s.events.push(message_event(
-                &name,
-                start,
-                vec![("content".into(), Value::Str(x.text.clone()))],
-            ));
+            s.events.push(message_event(&name, start, attrs));
         }
     });
-    side(span, false, out, &["gen_ai.completion"], |s, m| {
-        indexed(s, "gen_ai.completion", "role", "content", m);
+    side(span, false, out, "gen_ai.completion", None, |s, name, m| {
+        flatten(s, name, &m.iter().map(traceloop).collect());
         for (i, x) in m.iter().enumerate() {
-            let msg = Value::Str(role_json(x).to_string());
             s.events.push(message_event(
                 "gen_ai.choice",
                 end,
                 vec![
                     ("index".into(), Value::Int(i as i64)),
-                    ("message".into(), msg),
+                    ("message".into(), json_str(chat(x))),
                 ],
             ));
         }
@@ -232,33 +333,41 @@ fn genai_legacy(span: &mut Span, v: &GenAi, inp: &[Msg], out: &[Msg]) {
 }
 
 fn openinference(span: &mut Span, v: &GenAi, inp: &[Msg], out: &[Msg]) {
-    side(span, true, inp, &["llm.input_messages"], |s, m| {
-        indexed(
-            s,
-            "llm.input_messages",
-            "message.role",
-            "message.content",
-            m,
-        );
-        let last = m
-            .iter()
-            .rev()
-            .find(|x| x.role == "user")
-            .unwrap_or(&m[m.len() - 1]);
-        put(s, "input.value", Value::Str(last.text.clone()));
-        put_new(s, "input.mime_type", Value::Str("text/plain".into()));
-    });
-    side(span, false, out, &["llm.output_messages"], |s, m| {
-        indexed(
-            s,
-            "llm.output_messages",
-            "message.role",
-            "message.content",
-            m,
-        );
-        put(s, "output.value", Value::Str(m[m.len() - 1].text.clone()));
-        put_new(s, "output.mime_type", Value::Str("text/plain".into()));
-    });
+    let value = |m: &Msg| match m.calls.is_empty() {
+        true => Value::Str(m.text.clone()),
+        false => json_str(chat(m)),
+    };
+    side(
+        span,
+        true,
+        inp,
+        "llm.input_messages",
+        Some("input.value"),
+        |s, name, m| {
+            flatten(s, name, &m.iter().map(arize).collect());
+            let last = m.iter().rfind(|x| x.role == "user");
+            put_new(s, "input.value", value(last.unwrap_or(&m[m.len() - 1])));
+        },
+    );
+    side(
+        span,
+        false,
+        out,
+        "llm.output_messages",
+        Some("output.value"),
+        |s, name, m| {
+            flatten(s, name, &m.iter().map(arize).collect());
+            put_new(s, "output.value", value(&m[m.len() - 1]));
+        },
+    );
+    for side in ["input", "output"] {
+        let value = attr(&span.attributes, &format!("{side}.value"));
+        if let Some(Value::Str(v)) = value {
+            let json = v.starts_with(['{', '[']) && serde_json::from_str::<IgnoredAny>(v).is_ok();
+            let mime = ["text/plain", "application/json"][usize::from(json)];
+            put_new(span, &format!("{side}.mime_type"), Value::Str(mime.into()));
+        }
+    }
     let kind = match v.operation.as_deref() {
         Some("chat" | "text_completion") => "LLM",
         Some("embeddings") => "EMBEDDING",
@@ -301,17 +410,11 @@ fn openinference(span: &mut Span, v: &GenAi, inp: &[Msg], out: &[Msg]) {
 }
 
 fn langfuse(span: &mut Span, v: &GenAi, inp: &[Msg], out: &[Msg]) {
-    let list = |m: &[Msg]| json_str(m.iter().map(role_json).collect());
-    side(span, true, inp, &["langfuse.observation.input"], |s, m| {
-        put(s, "langfuse.observation.input", list(m))
-    });
-    side(
-        span,
-        false,
-        out,
-        &["langfuse.observation.output"],
-        |s, m| put(s, "langfuse.observation.output", list(m)),
-    );
+    let list =
+        |s: &mut Span, name: &str, m: &[Msg]| put(s, name, json_str(m.iter().map(chat).collect()));
+    let (input, output) = ("langfuse.observation.input", "langfuse.observation.output");
+    side(span, true, inp, input, Some(input), list);
+    side(span, false, out, output, Some(output), list);
     let kind = match v.operation.as_deref() {
         Some("chat" | "text_completion") => "generation",
         Some("embeddings") => "embedding",
@@ -398,7 +501,11 @@ impl Mapping {
         if !v.is_genai() {
             return Some(span);
         }
-        let (inp, out) = (input_messages(&span), output_messages(&span));
+        // (a tool's arguments and result are data, even where they look like messages)
+        let (inp, out) = match v.operation.as_deref() {
+            Some("execute_tool") => (vec![], vec![]),
+            _ => (input_messages(&span), output_messages(&span)),
+        };
         rewrite(&mut span, &v, &inp, &out);
         Some(span)
     }
@@ -413,15 +520,36 @@ mod tests {
         Value::Str(v.into())
     }
 
-    fn msg() -> impl Strategy<Value = Msg> {
-        (
-            prop_oneof![Just("system"), Just("user"), Just("assistant")],
-            "[a-z]{1,8}( [a-z]{1,8}){0,2}",
+    const TEXT: &str = "[a-z]{1,8}( [a-z]{1,8}){0,2}";
+    const DATA: &str = r#"\{"[a-z]{1,4}": ?[0-9]{1,20}\}|[a-z ]{0,9}"#;
+
+    /// What a model says: text, tool calls, or both.
+    fn answer() -> impl Strategy<Value = Msg> {
+        let call = ("[a-z0-9]{1,6}", "[a-z_]{1,6}", DATA).prop_map(|(id, name, args)| ToolCall {
+            id: Some(id),
+            name,
+            args: Some(args),
+        });
+        (TEXT, any::<bool>(), proptest::collection::vec(call, 0..3)).prop_map(
+            |(t, quiet, calls)| {
+                let text = if quiet && !calls.is_empty() { "" } else { &t };
+                Msg {
+                    calls,
+                    ..Msg::new("assistant", text)
+                }
+            },
         )
-            .prop_map(|(r, t)| Msg {
-                role: r.into(),
-                text: t,
-            })
+    }
+
+    fn msg() -> impl Strategy<Value = Msg> {
+        prop_oneof![
+            (prop_oneof![Just("system"), Just("user")], TEXT).prop_map(|(r, t)| Msg::new(r, &t)),
+            answer(),
+            ("[a-z0-9]{1,6}", DATA).prop_map(|(id, t)| Msg {
+                answers: Some(id),
+                ..Msg::new("tool", &t)
+            }),
+        ]
     }
 
     /// One call written in one convention's shape.
@@ -436,8 +564,9 @@ mod tests {
     ) -> Span {
         let mut a: Vec<(String, Value)> = vec![];
         let mut kv = |k: &str, v: Value| a.push((k.to_string(), v));
-        let mut events = vec![];
-        let list = |m: &[Msg]| Json::Array(m.iter().map(role_json).collect()).to_string();
+        let (mut events, mut flat) = (vec![], vec![]);
+        let list = |m: &[Msg]| m.iter().map(chat).collect::<Json>().to_string();
+        let outs = std::slice::from_ref(out);
         match shape {
             0 => {
                 kv("gen_ai.operation.name", s("chat"));
@@ -446,10 +575,7 @@ mod tests {
                 kv("gen_ai.usage.output_tokens", Value::Int(tout));
                 kv("gen_ai.conversation.id", s(conv));
                 kv("gen_ai.input.messages", s(&list(inp)));
-                kv(
-                    "gen_ai.output.messages",
-                    s(&list(std::slice::from_ref(out))),
-                );
+                kv("gen_ai.output.messages", s(&list(outs)));
             }
             1 => {
                 kv("gen_ai.operation.name", s("chat"));
@@ -458,12 +584,8 @@ mod tests {
                 kv("gen_ai.usage.prompt_tokens", Value::Int(tin));
                 kv("gen_ai.usage.completion_tokens", Value::Int(tout));
                 kv("session.id", s(conv));
-                for (i, m) in inp.iter().enumerate() {
-                    kv(&format!("gen_ai.prompt.{i}.role"), s(&m.role));
-                    kv(&format!("gen_ai.prompt.{i}.content"), s(&m.text));
-                }
-                kv("gen_ai.completion.0.role", s("assistant"));
-                kv("gen_ai.completion.0.content", s(&out.text));
+                flat.push(("gen_ai.prompt", inp.iter().map(traceloop).collect()));
+                flat.push(("gen_ai.completion", outs.iter().map(traceloop).collect()));
             }
             2 => {
                 kv("openinference.span.kind", s("LLM"));
@@ -472,15 +594,8 @@ mod tests {
                 kv("llm.token_count.prompt", Value::Int(tin));
                 kv("llm.token_count.completion", Value::Int(tout));
                 kv("session.id", s(conv));
-                for (i, m) in inp.iter().enumerate() {
-                    kv(&format!("llm.input_messages.{i}.message.role"), s(&m.role));
-                    kv(
-                        &format!("llm.input_messages.{i}.message.content"),
-                        s(&m.text),
-                    );
-                }
-                kv("llm.output_messages.0.message.role", s("assistant"));
-                kv("llm.output_messages.0.message.content", s(&out.text));
+                flat.push(("llm.input_messages", inp.iter().map(arize).collect()));
+                flat.push(("llm.output_messages", outs.iter().map(arize).collect()));
             }
             3 => {
                 kv("ai.operationId", s("ai.generateText.doGenerate"));
@@ -491,6 +606,9 @@ mod tests {
                 kv("ai.telemetry.metadata.sessionId", s(conv));
                 kv("ai.prompt.messages", s(&list(inp)));
                 kv("ai.response.text", s(&out.text));
+                let calls = (out.calls.iter())
+                    .map(|c| json!({"toolCallId": c.id, "toolName": c.name, "input": c.args}));
+                kv("ai.response.toolCalls", json_str(calls.collect()));
             }
             4 => {
                 kv("langfuse.observation.type", s("generation"));
@@ -501,7 +619,7 @@ mod tests {
                 );
                 kv("langfuse.session.id", s(conv));
                 kv("langfuse.observation.input", s(&list(inp)));
-                kv("langfuse.observation.output", s(&out.text));
+                kv("langfuse.observation.output", s(&list(outs)));
             }
             _ => {
                 kv("gen_ai.operation.name", s("chat"));
@@ -510,31 +628,31 @@ mod tests {
                 kv("gen_ai.usage.output_tokens", Value::Int(tout));
                 kv("gen_ai.conversation.id", s(conv));
                 for m in inp {
-                    events.push(Event {
-                        name: format!("gen_ai.{}.message", m.role),
-                        attributes: vec![("content".into(), s(&m.text))],
-                        ..Event::default()
-                    });
+                    let name = format!("gen_ai.{}.message", m.role);
+                    let id = m.answers.as_deref().map(|id| ("id".into(), s(id)));
+                    let mut attrs = vec![("content".into(), s(&m.text))];
+                    attrs.extend(id);
+                    if !m.calls.is_empty() {
+                        attrs.push(("tool_calls".into(), json_str(chat(m)["tool_calls"].take())));
+                    }
+                    events.push(message_event(&name, 1, attrs));
                 }
-                let body = role_json(out).to_string();
-                events.push(Event {
-                    name: "gen_ai.choice".into(),
-                    attributes: vec![
-                        ("index".into(), Value::Int(0)),
-                        ("message".into(), s(&body)),
-                    ],
-                    ..Event::default()
-                });
+                let body = ("message".into(), json_str(chat(out)));
+                events.push(message_event("gen_ai.choice", 2, vec![body]));
             }
         }
-        Span {
+        let mut span = Span {
             name: "chat".into(),
             start_ns: 1,
             end_ns: 2,
             attributes: a,
             events,
             ..Span::default()
+        };
+        for (at, list) in flat {
+            flatten(&mut span, at, &list);
         }
+        span
     }
 
     const MAPS: [Mapping; 4] = [
@@ -547,22 +665,22 @@ mod tests {
     proptest! {
         /// Why: a mapping changes a span's dialect, not what it says: whatever shape a call
         /// arrived in and whichever dialect a destination reads, the model, token counts,
-        /// operation, conversation and the text and role of every message come out the same
-        /// when read back, and mapping again changes nothing.
+        /// operation, conversation and every message (role, text, tool calls with their ids and
+        /// arguments, tool results) come out the same when read back, and mapping again changes
+        /// nothing.
         #[test]
         fn what_a_mapping_claims_survives_from_any_shape_to_any_dialect(
             shape in 0..6usize, to in 0..4usize, model in "[a-z]{3,6}-[0-9]", tin in 0i64..5000, tout in 0i64..5000,
-            inp in proptest::collection::vec(msg(), 1..4), out in msg(), conv in "[a-z0-9]{3,8}",
+            inp in proptest::collection::vec(msg(), 1..4), out in answer(), conv in "[a-z0-9]{3,8}",
         ) {
-            let out = Msg { role: "assistant".into(), ..out };
             let src = source(shape, &model, tin, tout, &inp, &out, &conv);
             let mapped = MAPS[to].apply(src.clone()).unwrap();
             let (a, b) = (GenAi::of(&src, None), GenAi::of(&mapped, None));
             prop_assert_eq!((&a.request_model, a.input_tokens, a.output_tokens), (&b.request_model, b.input_tokens, b.output_tokens));
             prop_assert_eq!(&a.conversation_id, &b.conversation_id);
             prop_assert_eq!(&b.operation.as_deref(), &Some("chat"));
-            prop_assert_eq!(input_messages(&src), input_messages(&mapped));
-            prop_assert_eq!(output_messages(&src), output_messages(&mapped));
+            prop_assert_eq!((&input_messages(&src), &output_messages(&src)), (&inp, &vec![out.clone()]));
+            prop_assert_eq!((input_messages(&mapped), output_messages(&mapped)), (inp, vec![out]));
             prop_assert_eq!(MAPS[to].apply(mapped.clone()).unwrap(), mapped);
         }
     }
@@ -571,14 +689,8 @@ mod tests {
     /// beside it; the others write theirs.
     #[test]
     fn each_dialect_writes_its_own_shape() {
-        let inp = [Msg {
-            role: "user".into(),
-            text: "hi".into(),
-        }];
-        let out = Msg {
-            role: "assistant".into(),
-            text: "yo".into(),
-        };
+        let inp = [Msg::new("user", "hi")];
+        let out = Msg::new("assistant", "yo");
         let src = source(1, "gpt-4o", 3, 4, &inp, &out, "c1");
         let get = |sp: &Span, k: &str| {
             sp.attributes
@@ -631,14 +743,8 @@ mod tests {
     /// convention is one there.
     #[test]
     fn genai_1_37_names_the_provider_by_both_names() {
-        let inp = [Msg {
-            role: "user".into(),
-            text: "hi".into(),
-        }];
-        let out = Msg {
-            role: "assistant".into(),
-            text: "yo".into(),
-        };
+        let inp = [Msg::new("user", "hi")];
+        let out = Msg::new("assistant", "yo");
         for shape in [2, 3] {
             let m = Mapping::Genai137
                 .apply(source(shape, "gpt-4o", 3, 4, &inp, &out, "c1"))
@@ -668,14 +774,8 @@ mod tests {
             "m-1",
             1,
             1,
-            &[Msg {
-                role: "user".into(),
-                text: "x".into(),
-            }],
-            &Msg {
-                role: "assistant".into(),
-                text: "y".into(),
-            },
+            &[Msg::new("user", "x")],
+            &Msg::new("assistant", "y"),
             "c",
         );
         assert_eq!(Mapping::GenaiOnly.apply(call.clone()), Some(call));
@@ -686,8 +786,8 @@ mod tests {
         assert!(Mapping::GenaiOnly.apply(tool).is_some());
     }
 
-    /// Why: a call already in the destination's dialect is not rewritten (tool calls and parts
-    /// the mapping does not model stay), and a Langfuse mapping tells errors and users.
+    /// Why: a call already in the destination's dialect is not rewritten (it stays word for
+    /// word), and a Langfuse mapping tells errors and users.
     #[test]
     fn a_span_already_in_the_dialect_keeps_its_own_content_and_langfuse_marks_errors() {
         let mut sp = Span {
@@ -724,6 +824,119 @@ mod tests {
             None,
             "only a root span names the trace"
         );
+    }
+
+    fn get<'a>(sp: &'a Span, k: &str) -> &'a str {
+        match attr(&sp.attributes, k) {
+            Some(Value::Str(v)) => v,
+            other => panic!("{k}: {other:?}"),
+        }
+    }
+
+    /// Why: an image or the model's reasoning has no field in `Msg`; it goes along in every
+    /// dialect as its source had it, beside the text, rather than be deleted with the original.
+    #[test]
+    fn a_part_the_mapping_does_not_know_goes_along() {
+        let image = r#"{"mime_type":"image/png","type":"uri","uri":"https://x.test/a.png"}"#;
+        let src = |text: &str| Span {
+            attributes: vec![
+                ("gen_ai.operation.name".into(), s("chat")),
+                (
+                    "langfuse.observation.input".into(),
+                    s(&format!(r#"[{{"role":"user","content":[{text}{image}]}}]"#)),
+                ),
+            ],
+            ..Span::default()
+        };
+        let sp = src(r#"{"type":"text","text":"What is it?"},"#);
+        let map = |m: Mapping| m.apply(sp.clone()).unwrap();
+        let text = r#"{"text":"What is it?","type":"text"}"#;
+        assert_eq!(
+            get(&map(Mapping::Genai137), "gen_ai.input.messages"),
+            format!(
+                r#"[{{"parts":[{{"content":"What is it?","type":"text"}},{image}],"role":"user"}}]"#
+            )
+        );
+        assert_eq!(
+            get(&map(Mapping::GenaiLegacy), "gen_ai.prompt.0.content"),
+            format!("[{text},{image}]")
+        );
+        let oi = map(Mapping::OpenInference);
+        let at = "llm.input_messages.0.message";
+        assert_eq!(get(&oi, &format!("{at}.content")), "What is it?");
+        let part = format!("{at}.contents.0.message_content");
+        assert_eq!(get(&oi, &format!("{part}.type")), "uri");
+        assert_eq!(get(&oi, &format!("{part}.text")), image);
+        let alone = Mapping::GenaiLegacy.apply(src("")).unwrap();
+        assert_eq!(get(&alone, "gen_ai.prompt.0.content"), format!("[{image}]"));
+    }
+
+    /// Why: once Langfuse finds one side under its own name it reads no other, so what an agent
+    /// or a tool was given moves there even when it is not messages; and what is moved, or has
+    /// no place in the dialect, stays word for word.
+    #[test]
+    fn input_and_output_that_are_not_messages_move_as_they_are() {
+        let data = r#"{"order": 12345678901234567890123, "messages": ["a"]}"#;
+        let tool = |k: &str, v: Value| Span {
+            attributes: vec![("openinference.span.kind".into(), s("TOOL")), (k.into(), v)],
+            ..Span::default()
+        };
+        let lf = Mapping::Langfuse
+            .apply(tool("input.value", s(data)))
+            .unwrap();
+        assert_eq!(get(&lf, "langfuse.observation.input"), data);
+        assert!(attr(&lf.attributes, "input.value").is_none());
+        let list = Value::Array(vec![s("a"), Value::Int(1)]);
+        let lf = Mapping::Langfuse.apply(tool("output.value", list)).unwrap();
+        assert_eq!(get(&lf, "langfuse.observation.output"), r#"["a",1]"#);
+        let agent = Span {
+            attributes: vec![
+                ("openinference.span.kind".into(), s("AGENT")),
+                ("output.value".into(), s(r#"{"type":"order","total":3}"#)),
+            ],
+            ..Span::default()
+        };
+        for (map, k) in [
+            (Mapping::Langfuse, "langfuse.observation.output"),
+            (Mapping::OpenInference, "output.value"),
+            (Mapping::Genai137, "output.value"),
+            (Mapping::GenaiLegacy, "output.value"),
+        ] {
+            let out = map.apply(agent.clone()).unwrap();
+            assert_eq!(get(&out, k), r#"{"type":"order","total":3}"#, "{map:?}");
+        }
+    }
+
+    /// Why: a mapping removes the messages it rewrote, not what only shares their prefix (the
+    /// tools the Vercel AI SDK offered the model), nor the raw request an OpenInference span has.
+    #[test]
+    fn only_the_messages_are_replaced() {
+        let mut sp = source(
+            3,
+            "gpt-4o",
+            3,
+            4,
+            &[Msg::new("user", "hi")],
+            &Msg::new("assistant", "yo"),
+            "c1",
+        );
+        sp.attributes.push(("ai.prompt.tools".into(), s("[1]")));
+        for map in MAPS {
+            let out = map.apply(sp.clone()).unwrap();
+            assert_eq!(get(&out, "ai.prompt.tools"), "[1]", "{map:?}");
+            assert!(
+                attr(&out.attributes, "ai.prompt.messages").is_none(),
+                "{map:?}"
+            );
+        }
+        let request = r#"{"messages":[{"role":"user","content":"hi"}],"temperature":0}"#;
+        sp.attributes = vec![
+            ("openinference.span.kind".into(), s("LLM")),
+            ("input.value".into(), s(request)),
+        ];
+        let out = Mapping::OpenInference.apply(sp).unwrap();
+        assert_eq!(get(&out, "input.value"), request);
+        assert_eq!(get(&out, "llm.input_messages.0.message.content"), "hi");
     }
 
     /// Why: `map` is a destination's setting an operator writes as text.

@@ -14,6 +14,13 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Compose demo: runs the published image instead of building from source, with its configs
   inline, so `docker-compose.yml` runs on its own without cloning the repository.
 
+### Fixed
+
+- `map:` keeps tool calls. A mapping used to delete the tool calls and tool results of any trace
+  that was not already in the destination's dialect; now their ids, names, arguments and results
+  arrive in Phoenix, Langfuse and the GenAI semconv dialects, a tool span's arguments and result
+  become its input and output, and images and reasoning go along as JSON.
+
 ## [1.0.0] - 2026-12-17
 
 ### Security

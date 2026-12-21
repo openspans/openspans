@@ -262,14 +262,24 @@ dialect keeps its own message content.
 | `map` | For | Writes |
 |---|---|---|
 | `none` (default, unless a preset sets one) | any OTLP backend | the span as received |
-| `genai_1_37` | newer GenAI readers, Raindrop (the `raindrop` preset's default) | `gen_ai.input.messages`, `gen_ai.output.messages` (JSON, `parts`), `gen_ai.operation.name`, `gen_ai.provider.name` and its name before 1.37, `gen_ai.system` (Raindrop reads it), models, tokens, `gen_ai.usage.cost`, `gen_ai.conversation.id`, agent and tool names |
+| `genai_1_37` | newer GenAI readers, Raindrop (the `raindrop` preset's default) | `gen_ai.input.messages`, `gen_ai.output.messages` (JSON, `parts`), `gen_ai.operation.name`, `gen_ai.provider.name` and its name before 1.37, `gen_ai.system` (Raindrop reads it), models, tokens, `gen_ai.usage.cost`, `gen_ai.conversation.id`, agent and tool names, a tool span's `gen_ai.tool.call.arguments` and `.result` |
 | `genai_legacy` | older readers | `gen_ai.prompt.N.*`, `gen_ai.completion.N.*`, the `gen_ai.*.message` and `gen_ai.choice` events, `gen_ai.system`, token counts under both names |
 | `openinference` | Phoenix, Arize | `openinference.span.kind`, `llm.model_name`, `llm.provider`, `llm.token_count.*`, `llm.input_messages.N.*`, `llm.output_messages.N.*`, `input.value`, `output.value`, `session.id`, `tag.tags` |
 | `langfuse` | Langfuse | `langfuse.observation.type` (generation, span, tool, agent, embedding), `.model.name`, `.usage_details`, `.cost_details`, `.input`, `.output`, `.level` and `.status_message` on errors, `langfuse.session.id`, `langfuse.user.id`, `langfuse.trace.name` (root spans), `langfuse.trace.tags` |
 | `genai_only` | Datadog LLM Observability, Braintrust | keeps spans that are part of an LLM call or an agent's work (an operation, model, provider, agent or tool name) and drops the rest, counted as `filtered`. Spans that are children of a kept span are not kept until `trace_scope: trace` exists |
 
-For the message fields, each mapping claims the role and text of every message, the models, token
-counts and operation (Langfuse has no provider field), and the conversation id: they survive a
-mapping from any source shape (property-tested). It does not model tool-call structure, images or
-other message parts: those are in the source shapes and are dropped when a mapping rewrites a
-side that was not already in the destination's dialect.
+Each mapping keeps the models, token counts, operation, provider (Langfuse has no field for it) and
+conversation id, and of every message its role, text, tool calls (id, name, arguments) and tool
+results, from any source shape (property-tested). In `openinference` and `langfuse`, a tool span's
+arguments and result become its input and output.
+
+What a dialect has no field for:
+
+- A message's other parts (an image, reasoning) go along as the source's JSON: among the parts of
+  `genai_1_37`, in the content for `genai_legacy` and `langfuse`, under `message.contents` for
+  `openinference`.
+- A tool span's arguments and result stay under their source's names in `genai_legacy`, which has
+  none for them.
+- Other fields of a message, a call or a result, such as `name`, `finish_reason` and Anthropic's
+  `is_error`, are dropped when a mapping rewrites a side that was not already in the
+  destination's dialect.

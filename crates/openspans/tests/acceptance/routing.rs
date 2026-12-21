@@ -229,6 +229,59 @@ async fn a_destination_s_map_reshapes_spans_for_it_alone() {
     assert_eq!(attr(&b, "gen_ai.usage.cost"), Some(Value::Double(2.5)));
 }
 
+/// An agent's trace keeps its tool calls through a `map`: the calls the model made, the results
+/// it was given and what each tool ran with, under the names Phoenix and Langfuse read.
+#[tokio::test]
+async fn a_mapped_trace_keeps_its_tool_calls() {
+    let (oi, lf) = (
+        Destination::start(Answer::Ok).await,
+        Destination::start(Answer::Ok).await,
+    );
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "destinations:\n{}{}routing:\n  routes:\n    - {{name: all, to: [oi, lf]}}\n",
+            dest("oi", &oi, "    map: openinference\n"),
+            dest("lf", &lf, "    map: langfuse\n")
+        ))
+    })
+    .await;
+    let export = include_bytes!("../../../router/tests/fixtures/conventions/vercel_ai_tools.json");
+    let trace = otlp::decode_json::<Span>(export).unwrap().records;
+    router.send(&trace).await;
+    wait_until("both", || oi.received() == 5 && lf.received() == 5).await;
+    // (each text with the tool span's or the model call's attribute that must hold it)
+    let held = |d: &Destination, k: &str, text: &str| {
+        let spans = d.spans.lock().unwrap();
+        let found = spans
+            .iter()
+            .any(|sp| matches!(attr(sp, k), Some(Value::Str(v)) if v.contains(text)));
+        assert!(found, "no {k} with {text}");
+    };
+    let (args, result) = (
+        r#"{"order_id":"A-17"}"#,
+        r#"{"status":"packed","carrier":"DHL"}"#,
+    );
+    let call = "llm.output_messages.0.message.tool_calls.0.tool_call";
+    held(&oi, &format!("{call}.id"), "call_1");
+    held(&oi, &format!("{call}.function.name"), "order_status");
+    held(&oi, &format!("{call}.function.arguments"), args);
+    held(&oi, "llm.input_messages.3.message.tool_call_id", "call_1");
+    held(&oi, "llm.input_messages.3.message.content", "packed");
+    held(&oi, "input.value", args);
+    held(&oi, "output.value", result);
+    let called =
+        r#""function":{"arguments":"{\"order_id\":\"A-17\"}","name":"order_status"},"id":"call_1""#;
+    held(&lf, "langfuse.observation.output", called);
+    held(&lf, "langfuse.observation.input", called);
+    held(
+        &lf,
+        "langfuse.observation.input",
+        r#""role":"tool","tool_call_id":"call_1""#,
+    );
+    held(&lf, "langfuse.observation.input", args);
+    held(&lf, "langfuse.observation.output", result);
+}
+
 /// `genai_only` and a spent budget drop spans, and every drop is counted (`filtered`).
 #[tokio::test]
 async fn filtered_and_over_budget_spans_are_counted() {
