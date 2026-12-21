@@ -238,7 +238,8 @@ fn every_mapping_keeps_what_it_claims_of_every_convention() {
 }
 
 /// Why (the privacy mode promise): whichever SDK wrote a trace, `content: drop` leaves nothing
-/// that was said in any span of its real export, the agent's run as well as the model call.
+/// that was said in any span of its real export: not the conversation, a tool's definition,
+/// arguments or result, nor the error a failed tool call raised.
 #[test]
 fn content_drop_leaves_nothing_said_in_any_convention_s_export() {
     let drop = TransformConfig {
@@ -249,11 +250,25 @@ fn content_drop_leaves_nothing_said_in_any_convention_s_export() {
         ..TransformConfig::default()
     };
     let plan = Plan::of(&drop).unwrap();
-    for w in wants() {
-        for sp in export(w.file) {
+    let dir = format!("{}/tests/fixtures/conventions", env!("CARGO_MANIFEST_DIR"));
+    for f in std::fs::read_dir(dir).unwrap() {
+        let file = f.unwrap().file_name().into_string().unwrap();
+        let Some(name) = file.strip_suffix(".json") else {
+            continue;
+        };
+        for sp in export(name) {
             let out = format!("{:?}", apply(&plan, sp));
-            for said in ["Where is my order?", "It ships today.", "Be brief."] {
-                assert!(!out.contains(said), "{}: {said:?} left in {out}", w.file);
+            let said = [
+                "Where is my order",
+                "ships today",
+                "Be brief.",
+                "shipping status",
+                "ORD-",
+                "not found",
+                "could not find",
+            ];
+            for said in said {
+                assert!(!out.contains(said), "{name}: {said:?} left in {out}");
             }
         }
     }
