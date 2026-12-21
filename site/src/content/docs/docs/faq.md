@@ -42,7 +42,8 @@ the project's benchmark; see [Performance](/docs/operations/performance/) to mea
 
 No. Spans live only in memory until they are delivered. Nothing is written to disk unless you add
 a `file` destination. To keep prompts away from a third party, drop them for that destination with
-`redact: {content: drop}`.
+`redact: {content: drop}`; it knows each convention's content fields, and `include_only` keeps a
+field it does not know out too.
 
 ## Can I send a vendor's key from the exporter instead of the router?
 

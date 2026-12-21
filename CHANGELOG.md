@@ -20,6 +20,32 @@ versions follow [Semantic Versioning](https://semver.org/).
   `deepseek-chat`, `deepseek-reasoner`, `mistral-medium`, `codestral`, `open-mistral-nemo`) have no
   built-in price: add them to `routing.prices` if you still need one.
 - `routing.prices` entries take optional `cache_read` and `cache_write`.
+
+### Security
+
+- `redact.content: drop` let content through in several conventions; it now removes:
+  - log records' content attributes, as an event's: a Claude Code conversation with
+    `OTEL_LOG_RAW_API_BODIES` (its `body` attribute) passed through whole, and so did Claude Code's
+    and Gemini CLI's `prompt`, `response`, `tool_parameters`, `function_args`, `request_text`,
+    `response_text` and `error`;
+  - tool arguments, results and definitions: `ai.toolCall.args` / `result` and `ai.value(s)`
+    (Vercel AI SDK), `tool_arguments`, `tool_response`, `final_result` and
+    `pydantic_ai.all_messages` (Pydantic AI), `tool.parameters`, `tool.description`, `llm.tools`,
+    `llm.function_call` and prompt templates (OpenInference), `llm.request.functions`, MCP, Chroma,
+    CrewAI and prompt template variables (OpenLLMetry), `request_data` / `response_data`
+    (Logfire), `tool.result` (Strands), Claude Code's span attributes, and GenAI retrieval and
+    evaluation text;
+  - **behaviour change:** error text, because it quotes what failed: `exception.message`,
+    `exception.stacktrace`, `error.message`, `langfuse.observation.status_message`, and the span's
+    status message (blanked). The status code, `exception.type` and `error.type` stay, and Slack,
+    Discord and PagerDuty alerts name the error type when the message is gone. Transforms merge
+    per destination, so an error tracker that needs the message must be a destination of its own.
+
+  `docs/routing.md` names every key it removes. It is still a denylist: where content must never
+  leave, use `include_only` (`SECURITY.md` no longer says otherwise).
+
+### Changed
+
 - Install commands, the one-click deploys, the Compose demo, the Kubernetes manifest and the Helm
   chart pull `get.openspans.com/openspans/openspans`, a Scarf address that redirects to `ghcr.io/openspans/openspans` (still where
   releases are published), so we can see which companies use OpenSpans. Pulling from GHCR

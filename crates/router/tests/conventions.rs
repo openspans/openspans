@@ -5,8 +5,10 @@ use otlp::Span;
 use router::cost::Prices;
 use router::map::Mapping;
 use router::normalize::{Convention, GenAi, Msg, input_messages, output_messages};
+use router::transform::{Content, Plan, Redact, TransformConfig, apply};
 
-fn fixture(name: &str) -> Span {
+/// Every span of a captured export.
+fn export(name: &str) -> Vec<Span> {
     let path = format!(
         "{}/tests/fixtures/conventions/{name}.json",
         env!("CARGO_MANIFEST_DIR")
@@ -14,9 +16,13 @@ fn fixture(name: &str) -> Span {
     let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
     let spans = otlp::decode_json::<Span>(&bytes).unwrap().records;
     assert!(!spans.is_empty(), "{name}");
+    spans
+}
+
+fn fixture(name: &str) -> Span {
     // A captured trace can hold parent/lifecycle spans too: take the model call (the span with
     // the most attributes, e.g. Vercel's doGenerate, Pydantic AI's chat, not its parent run).
-    spans
+    export(name)
         .into_iter()
         .max_by_key(|s| s.attributes.len())
         .unwrap()
@@ -231,14 +237,45 @@ fn every_mapping_keeps_what_it_claims_of_every_convention() {
     }
 }
 
+/// Why (the privacy mode promise): whichever SDK wrote a trace, `content: drop` leaves nothing
+/// that was said in any span of its real export: not the conversation, a tool's definition,
+/// arguments or result, nor the error a failed tool call raised.
+#[test]
+fn content_drop_leaves_nothing_said_in_any_convention_s_export() {
+    let drop = TransformConfig {
+        redact: Redact {
+            content: Content::Drop,
+            ..Redact::default()
+        },
+        ..TransformConfig::default()
+    };
+    let plan = Plan::of(&drop).unwrap();
+    let dir = format!("{}/tests/fixtures/conventions", env!("CARGO_MANIFEST_DIR"));
+    for f in std::fs::read_dir(dir).unwrap() {
+        let file = f.unwrap().file_name().into_string().unwrap();
+        let Some(name) = file.strip_suffix(".json") else {
+            continue;
+        };
+        for sp in export(name) {
+            let out = format!("{:?}", apply(&plan, sp));
+            let said = [
+                "Where is my order",
+                "ships today",
+                "Be brief.",
+                "shipping status",
+                "ORD-",
+                "not found",
+                "could not find",
+            ];
+            for said in said {
+                assert!(!out.contains(said), "{name}: {said:?} left in {out}");
+            }
+        }
+    }
+}
+
 fn pi_trace() -> Vec<Span> {
-    let path = format!(
-        "{}/tests/fixtures/conventions/pi.json",
-        env!("CARGO_MANIFEST_DIR")
-    );
-    let mut spans = otlp::decode_json::<Span>(&std::fs::read(path).unwrap())
-        .unwrap()
-        .records;
+    let mut spans = export("pi");
     // (the extension also exports pi.otel.lifecycle spans; the convention fixtures are its runs)
     spans.retain(|s| s.name.starts_with("pi.coding."));
     spans
