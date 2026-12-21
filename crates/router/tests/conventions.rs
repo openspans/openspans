@@ -5,6 +5,7 @@ use otlp::Span;
 use router::cost::Prices;
 use router::map::Mapping;
 use router::normalize::{Convention, GenAi, Msg, ToolCall, input_messages, output_messages};
+use router::transform::{Content, Plan, Redact, TransformConfig, apply};
 
 const MAPS: [Mapping; 4] = [
     Mapping::Genai137,
@@ -13,7 +14,8 @@ const MAPS: [Mapping; 4] = [
     Mapping::Langfuse,
 ];
 
-fn trace(name: &str) -> Vec<Span> {
+/// Every span of a captured export.
+fn export(name: &str) -> Vec<Span> {
     let path = format!(
         "{}/tests/fixtures/conventions/{name}.json",
         env!("CARGO_MANIFEST_DIR")
@@ -27,7 +29,7 @@ fn trace(name: &str) -> Vec<Span> {
 fn fixture(name: &str) -> Span {
     // A captured trace can hold parent/lifecycle spans too: take the model call (the span with
     // the most attributes, e.g. Vercel's doGenerate, Pydantic AI's chat, not its parent run).
-    trace(name)
+    export(name)
         .into_iter()
         .max_by_key(|s| s.attributes.len())
         .unwrap()
@@ -232,11 +234,11 @@ fn every_mapping_keeps_what_it_claims_of_every_convention() {
 
 /// The same conversation with two tool calls, captured from each SDK.
 const TOOL_TRACES: [&str; 5] = [
-    "genai_1_37_tools",
-    "openinference_tools",
-    "openllmetry_tools",
-    "pydantic_ai_tools",
-    "vercel_ai_tools",
+    "genai_1_37_tool_calls",
+    "openinference_tool_calls",
+    "openllmetry_tool_calls",
+    "pydantic_ai_tool_calls",
+    "vercel_ai_tool_calls",
 ];
 
 /// Why: an agent's trace is its tool calls. Whichever SDK wrote it and whichever dialect it
@@ -254,13 +256,50 @@ fn no_mapping_loses_a_tool_call() {
         "Friday",
     ];
     for file in TOOL_TRACES {
-        for sp in trace(file) {
+        for sp in export(file) {
             let before = format!("{sp:?}");
             for map in MAPS {
                 let after = format!("{:?}", map.apply(sp.clone()).unwrap());
                 for f in facts.iter().filter(|f| before.contains(**f)) {
                     assert!(after.contains(f), "{file} {} -> {map:?}: {f}", sp.name);
                 }
+            }
+        }
+    }
+}
+
+/// Why (the privacy mode promise): whichever SDK wrote a trace, `content: drop` leaves nothing
+/// that was said in any span of its real export: not the conversation, a tool's definition,
+/// arguments or result, nor the error a failed tool call raised.
+#[test]
+fn content_drop_leaves_nothing_said_in_any_convention_s_export() {
+    let drop = TransformConfig {
+        redact: Redact {
+            content: Content::Drop,
+            ..Redact::default()
+        },
+        ..TransformConfig::default()
+    };
+    let plan = Plan::of(&drop).unwrap();
+    let dir = format!("{}/tests/fixtures/conventions", env!("CARGO_MANIFEST_DIR"));
+    for f in std::fs::read_dir(dir).unwrap() {
+        let file = f.unwrap().file_name().into_string().unwrap();
+        let Some(name) = file.strip_suffix(".json") else {
+            continue;
+        };
+        for sp in export(name) {
+            let out = format!("{:?}", apply(&plan, sp));
+            let said = [
+                "Where is my order",
+                "ships today",
+                "Be brief.",
+                "shipping status",
+                "ORD-",
+                "not found",
+                "could not find",
+            ];
+            for said in said {
+                assert!(!out.contains(said), "{name}: {said:?} left in {out}");
             }
         }
     }
@@ -305,7 +344,7 @@ fn a_tool_call_reads_the_same_from_every_sdk() {
         msgs.into_iter().map(tidied).collect()
     };
     for file in TOOL_TRACES {
-        let spans = trace(file);
+        let spans = export(file);
         let asks = |s: &Span| output_messages(s).iter().any(|m| !m.calls.is_empty());
         let ask = spans.iter().find(|s| asks(s)).expect(file);
         assert_eq!(read(output_messages(ask)), vec![asked.clone()], "{file}");
@@ -313,7 +352,7 @@ fn a_tool_call_reads_the_same_from_every_sdk() {
         let answer = spans.iter().find(|s| answers(s)).expect(file);
         // (Vercel's SDK wraps a result in its type, and it is kept as it is)
         let (packed, friday) = match file {
-            "vercel_ai_tools" => (
+            "vercel_ai_tool_calls" => (
                 r#"{"type":"json","value":{"carrier":"DHL","status":"packed"}}"#,
                 r#"{"type":"text","value":"Friday"}"#,
             ),
@@ -336,7 +375,7 @@ fn a_tool_call_reads_the_same_from_every_sdk() {
 /// a model made, their results, and a tool span's arguments and result in its own place.
 #[test]
 fn each_dialect_has_its_own_place_for_a_tool_call() {
-    let spans = trace("vercel_ai_tools");
+    let spans = export("vercel_ai_tool_calls");
     let [_, ask, tool, answer, _] = &spans[..] else {
         panic!("{} spans", spans.len());
     };
@@ -491,7 +530,7 @@ fn each_dialect_has_its_own_place_for_a_tool_call() {
 }
 
 fn pi_trace() -> Vec<Span> {
-    let mut spans = trace("pi");
+    let mut spans = export("pi");
     // (the extension also exports pi.otel.lifecycle spans; the convention fixtures are its runs)
     spans.retain(|s| s.name.starts_with("pi.coding."));
     spans

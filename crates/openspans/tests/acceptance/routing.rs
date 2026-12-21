@@ -183,6 +183,155 @@ async fn pii_and_content_are_gone_for_one_destination_and_whole_for_another() {
     });
 }
 
+/// `content: drop` keeps a tool's arguments, results and definition, and the error text that
+/// quotes them, from the destination, in every convention's spelling; which tool ran and that
+/// it failed, with which error, still arrive.
+#[tokio::test]
+async fn content_drop_removes_tool_arguments_results_and_error_text() {
+    let safe = Destination::start(Answer::Ok).await;
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "destinations:\n{}transforms:\n  nocontent: {{redact: {{content: drop}}}}\nrouting:\n  routes:\n    - {{name: safe, to: [safe], transforms: [nocontent]}}\n",
+            dest("safe", &safe, "")
+        ))
+    })
+    .await;
+    let tool = |n: u8, kvs: &[(&str, &str)]| Span {
+        trace_id: [n; 16],
+        span_id: [n; 8],
+        name: "tool".into(),
+        attributes: kvs.iter().map(|(k, v)| (k.to_string(), s(v))).collect(),
+        ..Span::default()
+    };
+    let mut failed = tool(
+        9,
+        &[
+            ("gen_ai.tool.name", "refund"),
+            ("langfuse.observation.status_message", "SECRET-9"),
+        ],
+    );
+    failed.status_code = 2;
+    failed.status_message = "Invalid arguments for tool refund: SECRET-10".into();
+    failed.events.push(otlp::Event {
+        time_ns: 1,
+        name: "exception".into(),
+        attributes: [
+            ("exception.type", "AI_InvalidToolArgumentsError"),
+            ("exception.message", "SECRET-11"),
+            ("exception.stacktrace", "Error: SECRET-12\n    at refund"),
+        ]
+        .iter()
+        .map(|(k, v)| (k.to_string(), s(v)))
+        .collect(),
+    });
+    let event = |name: &str, kvs: &[(&str, &str)]| otlp::Event {
+        time_ns: 1,
+        name: name.into(),
+        attributes: kvs.iter().map(|(k, v)| (k.to_string(), s(v))).collect(),
+    };
+    // Claude Code's tool span, and Strands' tool result fed back to the model
+    let mut claude_code = tool(
+        7,
+        &[
+            ("tool_name", "Bash"),
+            ("tool_input", "SECRET-13"),
+            ("full_command", "SECRET-13"),
+            ("error.message", "SECRET-14"),
+        ],
+    );
+    claude_code.events.push(event(
+        "tool.output",
+        &[
+            ("output", "SECRET-15"),
+            ("diff", "SECRET-15"),
+            ("bash_command", "SECRET-15"),
+        ],
+    ));
+    let mut strands = tool(8, &[("gen_ai.tool.name", "lookup_order")]);
+    strands.events.push(event(
+        "gen_ai.choice",
+        &[
+            ("message", "SECRET-16"),
+            ("tool.result", "SECRET-16"),
+            ("finish_reason", "tool_use"),
+        ],
+    ));
+    router
+        .send(&[
+            // the Vercel AI SDK's tool call
+            tool(
+                1,
+                &[
+                    ("ai.operationId", "ai.toolCall"),
+                    ("ai.toolCall.name", "lookup_order"),
+                    ("ai.toolCall.args", r#"{"order":"SECRET-1"}"#),
+                    ("ai.toolCall.result", "SECRET-2"),
+                ],
+            ),
+            // Pydantic AI's tool call and agent run
+            tool(
+                2,
+                &[
+                    ("gen_ai.tool.name", "lookup_order"),
+                    ("tool_arguments", r#"{"order":"SECRET-3"}"#),
+                    ("tool_response", "SECRET-4"),
+                ],
+            ),
+            tool(
+                3,
+                &[
+                    ("final_result", "SECRET-5"),
+                    ("pydantic_ai.all_messages", "[\"SECRET-5\"]"),
+                ],
+            ),
+            // OpenInference's tool span, OpenLLMetry's and Logfire's chat
+            tool(
+                4,
+                &[
+                    ("openinference.span.kind", "TOOL"),
+                    ("tool.name", "lookup_order"),
+                    ("tool.description", "SECRET-6"),
+                    ("tool.parameters", r#"{"order":"SECRET-6"}"#),
+                ],
+            ),
+            tool(
+                5,
+                &[
+                    ("llm.request.functions.0.name", "SECRET-7"),
+                    ("llm.request.functions.0.parameters", "SECRET-7"),
+                ],
+            ),
+            tool(
+                6,
+                &[("request_data", "SECRET-8"), ("response_data", "SECRET-8")],
+            ),
+            failed,
+            claude_code,
+            strands,
+        ])
+        .await;
+    wait_until("delivery", || safe.received() == 9).await;
+    let got = safe.spans.lock().unwrap().clone();
+    let all = format!("{got:?}");
+    assert!(
+        !all.contains("SECRET"),
+        "content reached the destination: {all}"
+    );
+    for kept in [
+        "lookup_order",
+        "refund",
+        "AI_InvalidToolArgumentsError",
+        "Bash",
+        "tool_use",
+    ] {
+        assert!(all.contains(kept), "{kept} is not content: {all}");
+    }
+    assert!(
+        got.iter().any(|sp| sp.status_code == 2),
+        "the failure stays"
+    );
+}
+
 /// A destination's `map` rewrites the span into the dialect it reads, after the route's
 /// transforms, for it alone; costs are enriched where the span states none.
 #[tokio::test]
@@ -245,7 +394,8 @@ async fn a_mapped_trace_keeps_its_tool_calls() {
         ))
     })
     .await;
-    let export = include_bytes!("../../../router/tests/fixtures/conventions/vercel_ai_tools.json");
+    let export =
+        include_bytes!("../../../router/tests/fixtures/conventions/vercel_ai_tool_calls.json");
     let trace = otlp::decode_json::<Span>(export).unwrap().records;
     router.send(&trace).await;
     wait_until("both", || oi.received() == 5 && lf.received() == 5).await;

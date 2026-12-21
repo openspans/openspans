@@ -24,7 +24,7 @@
           {
             "key": "service.instance.id",
             "value": {
-              "stringValue": "c93f2bbb-5efc-4edc-8dd5-da1b26275420"
+              "stringValue": "637fa1f2-77e1-4745-a75d-d45c25b3a86e"
             }
           },
           {
@@ -49,13 +49,13 @@
           },
           "spans": [
             {
-              "traceId": "508f2461e990eeda2f00be7ef81ab392",
-              "spanId": "bdc722804dd96438",
-              "parentSpanId": "43afe19c4b731ffe",
+              "traceId": "52c613f47be24c6d69f7993ddd2c225f",
+              "spanId": "8c114e41b61428cf",
+              "parentSpanId": "e027b7d0040d4d8c",
               "name": "chat gpt-4o",
               "kind": 3,
-              "startTimeUnixNano": "1797890267104157698",
-              "endTimeUnixNano": "1797890267154474090",
+              "startTimeUnixNano": "1797893693874164803",
+              "endTimeUnixNano": "1797893693909128591",
               "attributes": [
                 {
                   "key": "gen_ai.operation.name",
@@ -72,13 +72,13 @@
                 {
                   "key": "gen_ai.agent.call.id",
                   "value": {
-                    "stringValue": "01a29a9c-57d0-7634-9136-5a821f5e4d1a"
+                    "stringValue": "01a29ad0-a18c-7116-bc2e-5b8174118c21"
                   }
                 },
                 {
                   "key": "gen_ai.conversation.id",
                   "value": {
-                    "stringValue": "01a29a9c-57d0-7634-9136-5a83f2ffbacd"
+                    "stringValue": "01a29ad0-a18c-7116-bc2e-5b8225e768ed"
                   }
                 },
                 {
@@ -102,7 +102,7 @@
                 {
                   "key": "server.port",
                   "value": {
-                    "intValue": "6410"
+                    "intValue": "4319"
                   }
                 },
                 {
@@ -114,25 +114,25 @@
                 {
                   "key": "model_request_parameters",
                   "value": {
-                    "stringValue": "{\"function_tools\":[{\"name\":\"order_status\",\"parameters_json_schema\":{\"additionalProperties\":false,\"properties\":{\"order_id\":{\"type\":\"string\"}},\"required\":[\"order_id\"],\"type\":\"object\"},\"description\":\"Status of an order\",\"outer_typed_dict_key\":null,\"strict\":true,\"sequential\":false,\"kind\":\"function\",\"metadata\":null,\"annotations\":null,\"timeout\":null,\"durable\":null,\"ui_visibility\":null,\"defer_loading\":false,\"unless_native\":null,\"with_native\":null,\"tool_kind\":null,\"unless_tool_kind\":null,\"return_schema\":null,\"include_return_schema\":null,\"toolset_id\":\"<agent>\",\"capability_id\":null},{\"name\":\"delivery_date\",\"parameters_json_schema\":{\"additionalProperties\":false,\"properties\":{\"order_id\":{\"type\":\"string\"},\"format\":{\"default\":\"date\",\"type\":\"string\"}},\"required\":[\"order_id\"],\"type\":\"object\"},\"description\":\"When an order arrives\",\"outer_typed_dict_key\":null,\"strict\":false,\"sequential\":false,\"kind\":\"function\",\"metadata\":null,\"annotations\":null,\"timeout\":null,\"durable\":null,\"ui_visibility\":null,\"defer_loading\":false,\"unless_native\":null,\"with_native\":null,\"tool_kind\":null,\"unless_tool_kind\":null,\"return_schema\":null,\"include_return_schema\":null,\"toolset_id\":\"<agent>\",\"capability_id\":null}],\"native_tools\":[],\"tool_visibility\":{\"order_status\":\"visible\",\"delivery_date\":\"visible\"},\"revealed_tool_names\":[],\"introduced_tool_names\":[],\"deferred_capability_ids\":[],\"deferred_capabilities\":[],\"output_mode\":\"text\",\"output_object\":null,\"output_tools\":[],\"prompted_output_template\":null,\"allow_text_output\":true,\"allow_image_output\":false,\"instruction_parts\":[{\"content\":\"Be brief.\",\"dynamic\":false,\"on_change\":\"rewrite\",\"name\":null,\"id\":\"agent\",\"part_kind\":\"instruction\"}],\"instruction_visibility\":null,\"thinking\":null,\"cache\":null}"
+                    "stringValue": "{\"function_tools\":[{\"name\":\"lookup_order\",\"parameters_json_schema\":{\"additionalProperties\":false,\"properties\":{\"order\":{\"type\":\"string\"}},\"required\":[\"order\"],\"type\":\"object\"},\"description\":\"Look up an order's shipping status.\",\"outer_typed_dict_key\":null,\"strict\":true,\"sequential\":false,\"kind\":\"function\",\"metadata\":null,\"annotations\":null,\"timeout\":null,\"durable\":null,\"ui_visibility\":null,\"defer_loading\":false,\"unless_native\":null,\"with_native\":null,\"tool_kind\":null,\"unless_tool_kind\":null,\"return_schema\":null,\"include_return_schema\":null,\"toolset_id\":\"<agent>\",\"capability_id\":null}],\"native_tools\":[],\"tool_visibility\":{\"lookup_order\":\"visible\"},\"revealed_tool_names\":[],\"introduced_tool_names\":[],\"deferred_capability_ids\":[],\"deferred_capabilities\":[],\"output_mode\":\"text\",\"output_object\":null,\"output_tools\":[],\"prompted_output_template\":null,\"allow_text_output\":true,\"allow_image_output\":false,\"instruction_parts\":[{\"content\":\"Be brief.\",\"dynamic\":false,\"on_change\":\"rewrite\",\"name\":null,\"id\":\"agent\",\"part_kind\":\"instruction\"}],\"instruction_visibility\":null,\"thinking\":null,\"cache\":null}"
                   }
                 },
                 {
                   "key": "gen_ai.tool.definitions",
                   "value": {
-                    "stringValue": "[{\"type\":\"function\",\"name\":\"order_status\",\"description\":\"Status of an order\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"order_id\":{\"type\":\"string\"}},\"required\":[\"order_id\"],\"type\":\"object\"}},{\"type\":\"function\",\"name\":\"delivery_date\",\"description\":\"When an order arrives\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"order_id\":{\"type\":\"string\"},\"format\":{\"default\":\"date\",\"type\":\"string\"}},\"required\":[\"order_id\"],\"type\":\"object\"}}]"
+                    "stringValue": "[{\"type\":\"function\",\"name\":\"lookup_order\",\"description\":\"Look up an order's shipping status.\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"order\":{\"type\":\"string\"}},\"required\":[\"order\"],\"type\":\"object\"}}]"
                   }
                 },
                 {
                   "key": "gen_ai.input.messages",
                   "value": {
-                    "stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Where is my order?\"}]}]"
+                    "stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Where is my order ORD-7731?\"}]}]"
                   }
                 },
                 {
                   "key": "gen_ai.output.messages",
                   "value": {
-                    "stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"call_1\",\"name\":\"order_status\",\"arguments\":\"{\\\"order_id\\\":\\\"A-17\\\"}\"},{\"type\":\"tool_call\",\"id\":\"call_2\",\"name\":\"delivery_date\",\"arguments\":\"{\\\"order_id\\\":\\\"A-17\\\",\\\"format\\\":\\\"weekday\\\"}\"}],\"finish_reason\":\"tool_call\"}]"
+                    "stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"call_lookup_1\",\"name\":\"lookup_order\",\"arguments\":\"{\\\"order\\\": \\\"ORD-7731\\\"}\"}],\"finish_reason\":\"tool_call\"}]"
                   }
                 },
                 {
@@ -180,7 +180,7 @@
                 {
                   "key": "gen_ai.response.id",
                   "value": {
-                    "stringValue": "chatcmpl-9"
+                    "stringValue": "chatcmpl-capture"
                   }
                 },
                 {
@@ -198,15 +198,67 @@
               ],
               "status": {},
               "flags": 256
-            },
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.46.2"
+            }
+          },
+          {
+            "key": "service.instance.id",
+            "value": {
+              "stringValue": "637fa1f2-77e1-4745-a75d-d45c25b3a86e"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "checkout-assistant"
+            }
+          },
+          {
+            "key": "deployment.environment",
+            "value": {
+              "stringValue": "production"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "pydantic-ai",
+            "version": "2.82.0"
+          },
+          "spans": [
             {
-              "traceId": "508f2461e990eeda2f00be7ef81ab392",
-              "spanId": "ede414fb53f1b5d2",
-              "parentSpanId": "43afe19c4b731ffe",
-              "name": "execute_tool order_status",
+              "traceId": "52c613f47be24c6d69f7993ddd2c225f",
+              "spanId": "b8e50f4b0b608e0c",
+              "parentSpanId": "e027b7d0040d4d8c",
+              "name": "execute_tool lookup_order",
               "kind": 1,
-              "startTimeUnixNano": "1797890267166127140",
-              "endTimeUnixNano": "1797890267168609497",
+              "startTimeUnixNano": "1797893693914321948",
+              "endTimeUnixNano": "1797893693915234293",
               "attributes": [
                 {
                   "key": "gen_ai.operation.name",
@@ -217,19 +269,19 @@
                 {
                   "key": "gen_ai.tool.name",
                   "value": {
-                    "stringValue": "order_status"
+                    "stringValue": "lookup_order"
                   }
                 },
                 {
                   "key": "gen_ai.tool.call.id",
                   "value": {
-                    "stringValue": "call_1"
+                    "stringValue": "call_lookup_1"
                   }
                 },
                 {
                   "key": "gen_ai.tool.call.arguments",
                   "value": {
-                    "stringValue": "{\"order_id\":\"A-17\"}"
+                    "stringValue": "{\"order\":\"ORD-7731\"}"
                   }
                 },
                 {
@@ -241,19 +293,19 @@
                 {
                   "key": "gen_ai.agent.call.id",
                   "value": {
-                    "stringValue": "01a29a9c-57d0-7634-9136-5a821f5e4d1a"
+                    "stringValue": "01a29ad0-a18c-7116-bc2e-5b8174118c21"
                   }
                 },
                 {
                   "key": "gen_ai.conversation.id",
                   "value": {
-                    "stringValue": "01a29a9c-57d0-7634-9136-5a83f2ffbacd"
+                    "stringValue": "01a29ad0-a18c-7116-bc2e-5b8225e768ed"
                   }
                 },
                 {
                   "key": "logfire.msg",
                   "value": {
-                    "stringValue": "running tool: order_status"
+                    "stringValue": "running tool: lookup_order"
                   }
                 },
                 {
@@ -265,94 +317,73 @@
                 {
                   "key": "gen_ai.tool.call.result",
                   "value": {
-                    "stringValue": "{\"status\":\"packed\",\"carrier\":\"DHL\"}"
+                    "stringValue": "ORD-7731 ships today."
                   }
                 }
               ],
               "status": {},
               "flags": 256
-            },
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.46.2"
+            }
+          },
+          {
+            "key": "service.instance.id",
+            "value": {
+              "stringValue": "637fa1f2-77e1-4745-a75d-d45c25b3a86e"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "checkout-assistant"
+            }
+          },
+          {
+            "key": "deployment.environment",
+            "value": {
+              "stringValue": "production"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "pydantic-ai",
+            "version": "2.82.0"
+          },
+          "spans": [
             {
-              "traceId": "508f2461e990eeda2f00be7ef81ab392",
-              "spanId": "cb027e18c6d8adc5",
-              "parentSpanId": "43afe19c4b731ffe",
-              "name": "execute_tool delivery_date",
-              "kind": 1,
-              "startTimeUnixNano": "1797890267166692682",
-              "endTimeUnixNano": "1797890267172660643",
-              "attributes": [
-                {
-                  "key": "gen_ai.operation.name",
-                  "value": {
-                    "stringValue": "execute_tool"
-                  }
-                },
-                {
-                  "key": "gen_ai.tool.name",
-                  "value": {
-                    "stringValue": "delivery_date"
-                  }
-                },
-                {
-                  "key": "gen_ai.tool.call.id",
-                  "value": {
-                    "stringValue": "call_2"
-                  }
-                },
-                {
-                  "key": "gen_ai.tool.call.arguments",
-                  "value": {
-                    "stringValue": "{\"order_id\":\"A-17\",\"format\":\"weekday\"}"
-                  }
-                },
-                {
-                  "key": "gen_ai.agent.name",
-                  "value": {
-                    "stringValue": "support"
-                  }
-                },
-                {
-                  "key": "gen_ai.agent.call.id",
-                  "value": {
-                    "stringValue": "01a29a9c-57d0-7634-9136-5a821f5e4d1a"
-                  }
-                },
-                {
-                  "key": "gen_ai.conversation.id",
-                  "value": {
-                    "stringValue": "01a29a9c-57d0-7634-9136-5a83f2ffbacd"
-                  }
-                },
-                {
-                  "key": "logfire.msg",
-                  "value": {
-                    "stringValue": "running tool: delivery_date"
-                  }
-                },
-                {
-                  "key": "logfire.json_schema",
-                  "value": {
-                    "stringValue": "{\"type\":\"object\",\"properties\":{\"gen_ai.tool.call.arguments\":{\"type\":\"object\"},\"gen_ai.tool.call.result\":{\"type\":\"object\"},\"gen_ai.tool.name\":{},\"gen_ai.tool.call.id\":{}}}"
-                  }
-                },
-                {
-                  "key": "gen_ai.tool.call.result",
-                  "value": {
-                    "stringValue": "Friday"
-                  }
-                }
-              ],
-              "status": {},
-              "flags": 256
-            },
-            {
-              "traceId": "508f2461e990eeda2f00be7ef81ab392",
-              "spanId": "338a4c297bf8aa47",
-              "parentSpanId": "43afe19c4b731ffe",
+              "traceId": "52c613f47be24c6d69f7993ddd2c225f",
+              "spanId": "29a9be2aa762f996",
+              "parentSpanId": "e027b7d0040d4d8c",
               "name": "chat gpt-4o",
               "kind": 3,
-              "startTimeUnixNano": "1797890267178199325",
-              "endTimeUnixNano": "1797890267195404683",
+              "startTimeUnixNano": "1797893693918858307",
+              "endTimeUnixNano": "1797893693926071615",
               "attributes": [
                 {
                   "key": "gen_ai.operation.name",
@@ -369,13 +400,13 @@
                 {
                   "key": "gen_ai.agent.call.id",
                   "value": {
-                    "stringValue": "01a29a9c-57d0-7634-9136-5a821f5e4d1a"
+                    "stringValue": "01a29ad0-a18c-7116-bc2e-5b8174118c21"
                   }
                 },
                 {
                   "key": "gen_ai.conversation.id",
                   "value": {
-                    "stringValue": "01a29a9c-57d0-7634-9136-5a83f2ffbacd"
+                    "stringValue": "01a29ad0-a18c-7116-bc2e-5b8225e768ed"
                   }
                 },
                 {
@@ -399,7 +430,7 @@
                 {
                   "key": "server.port",
                   "value": {
-                    "intValue": "6410"
+                    "intValue": "4319"
                   }
                 },
                 {
@@ -411,19 +442,19 @@
                 {
                   "key": "model_request_parameters",
                   "value": {
-                    "stringValue": "{\"function_tools\":[{\"name\":\"order_status\",\"parameters_json_schema\":{\"additionalProperties\":false,\"properties\":{\"order_id\":{\"type\":\"string\"}},\"required\":[\"order_id\"],\"type\":\"object\"},\"description\":\"Status of an order\",\"outer_typed_dict_key\":null,\"strict\":true,\"sequential\":false,\"kind\":\"function\",\"metadata\":null,\"annotations\":null,\"timeout\":null,\"durable\":null,\"ui_visibility\":null,\"defer_loading\":false,\"unless_native\":null,\"with_native\":null,\"tool_kind\":null,\"unless_tool_kind\":null,\"return_schema\":null,\"include_return_schema\":null,\"toolset_id\":\"<agent>\",\"capability_id\":null},{\"name\":\"delivery_date\",\"parameters_json_schema\":{\"additionalProperties\":false,\"properties\":{\"order_id\":{\"type\":\"string\"},\"format\":{\"default\":\"date\",\"type\":\"string\"}},\"required\":[\"order_id\"],\"type\":\"object\"},\"description\":\"When an order arrives\",\"outer_typed_dict_key\":null,\"strict\":false,\"sequential\":false,\"kind\":\"function\",\"metadata\":null,\"annotations\":null,\"timeout\":null,\"durable\":null,\"ui_visibility\":null,\"defer_loading\":false,\"unless_native\":null,\"with_native\":null,\"tool_kind\":null,\"unless_tool_kind\":null,\"return_schema\":null,\"include_return_schema\":null,\"toolset_id\":\"<agent>\",\"capability_id\":null}],\"native_tools\":[],\"tool_visibility\":{\"order_status\":\"visible\",\"delivery_date\":\"visible\"},\"revealed_tool_names\":[],\"introduced_tool_names\":[],\"deferred_capability_ids\":[],\"deferred_capabilities\":[],\"output_mode\":\"text\",\"output_object\":null,\"output_tools\":[],\"prompted_output_template\":null,\"allow_text_output\":true,\"allow_image_output\":false,\"instruction_parts\":[{\"content\":\"Be brief.\",\"dynamic\":false,\"on_change\":\"rewrite\",\"name\":null,\"id\":\"agent\",\"part_kind\":\"instruction\"}],\"instruction_visibility\":null,\"thinking\":null,\"cache\":null}"
+                    "stringValue": "{\"function_tools\":[{\"name\":\"lookup_order\",\"parameters_json_schema\":{\"additionalProperties\":false,\"properties\":{\"order\":{\"type\":\"string\"}},\"required\":[\"order\"],\"type\":\"object\"},\"description\":\"Look up an order's shipping status.\",\"outer_typed_dict_key\":null,\"strict\":true,\"sequential\":false,\"kind\":\"function\",\"metadata\":null,\"annotations\":null,\"timeout\":null,\"durable\":null,\"ui_visibility\":null,\"defer_loading\":false,\"unless_native\":null,\"with_native\":null,\"tool_kind\":null,\"unless_tool_kind\":null,\"return_schema\":null,\"include_return_schema\":null,\"toolset_id\":\"<agent>\",\"capability_id\":null}],\"native_tools\":[],\"tool_visibility\":{\"lookup_order\":\"visible\"},\"revealed_tool_names\":[],\"introduced_tool_names\":[],\"deferred_capability_ids\":[],\"deferred_capabilities\":[],\"output_mode\":\"text\",\"output_object\":null,\"output_tools\":[],\"prompted_output_template\":null,\"allow_text_output\":true,\"allow_image_output\":false,\"instruction_parts\":[{\"content\":\"Be brief.\",\"dynamic\":false,\"on_change\":\"rewrite\",\"name\":null,\"id\":\"agent\",\"part_kind\":\"instruction\"}],\"instruction_visibility\":null,\"thinking\":null,\"cache\":null}"
                   }
                 },
                 {
                   "key": "gen_ai.tool.definitions",
                   "value": {
-                    "stringValue": "[{\"type\":\"function\",\"name\":\"order_status\",\"description\":\"Status of an order\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"order_id\":{\"type\":\"string\"}},\"required\":[\"order_id\"],\"type\":\"object\"}},{\"type\":\"function\",\"name\":\"delivery_date\",\"description\":\"When an order arrives\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"order_id\":{\"type\":\"string\"},\"format\":{\"default\":\"date\",\"type\":\"string\"}},\"required\":[\"order_id\"],\"type\":\"object\"}}]"
+                    "stringValue": "[{\"type\":\"function\",\"name\":\"lookup_order\",\"description\":\"Look up an order's shipping status.\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"order\":{\"type\":\"string\"}},\"required\":[\"order\"],\"type\":\"object\"}}]"
                   }
                 },
                 {
                   "key": "gen_ai.input.messages",
                   "value": {
-                    "stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Where is my order?\"}]},{\"role\":\"assistant\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"call_1\",\"name\":\"order_status\",\"arguments\":\"{\\\"order_id\\\":\\\"A-17\\\"}\"},{\"type\":\"tool_call\",\"id\":\"call_2\",\"name\":\"delivery_date\",\"arguments\":\"{\\\"order_id\\\":\\\"A-17\\\",\\\"format\\\":\\\"weekday\\\"}\"}],\"finish_reason\":\"tool_call\"},{\"role\":\"user\",\"parts\":[{\"type\":\"tool_call_response\",\"id\":\"call_1\",\"name\":\"order_status\",\"result\":{\"status\":\"packed\",\"carrier\":\"DHL\"}},{\"type\":\"tool_call_response\",\"id\":\"call_2\",\"name\":\"delivery_date\",\"result\":\"Friday\"}]}]"
+                    "stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Where is my order ORD-7731?\"}]},{\"role\":\"assistant\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"call_lookup_1\",\"name\":\"lookup_order\",\"arguments\":\"{\\\"order\\\": \\\"ORD-7731\\\"}\"}],\"finish_reason\":\"tool_call\"},{\"role\":\"user\",\"parts\":[{\"type\":\"tool_call_response\",\"id\":\"call_lookup_1\",\"name\":\"lookup_order\",\"result\":\"ORD-7731 ships today.\"}]}]"
                   }
                 },
                 {
@@ -477,7 +508,7 @@
                 {
                   "key": "gen_ai.response.id",
                   "value": {
-                    "stringValue": "chatcmpl-9"
+                    "stringValue": "chatcmpl-capture"
                   }
                 },
                 {
@@ -495,14 +526,66 @@
               ],
               "status": {},
               "flags": 256
-            },
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.46.2"
+            }
+          },
+          {
+            "key": "service.instance.id",
+            "value": {
+              "stringValue": "637fa1f2-77e1-4745-a75d-d45c25b3a86e"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "checkout-assistant"
+            }
+          },
+          {
+            "key": "deployment.environment",
+            "value": {
+              "stringValue": "production"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "pydantic-ai",
+            "version": "2.82.0"
+          },
+          "spans": [
             {
-              "traceId": "508f2461e990eeda2f00be7ef81ab392",
-              "spanId": "43afe19c4b731ffe",
+              "traceId": "52c613f47be24c6d69f7993ddd2c225f",
+              "spanId": "e027b7d0040d4d8c",
               "name": "invoke_agent support",
               "kind": 1,
-              "startTimeUnixNano": "1797890267101260040",
-              "endTimeUnixNano": "1797890267202482316",
+              "startTimeUnixNano": "1797893693872210021",
+              "endTimeUnixNano": "1797893693929784738",
               "attributes": [
                 {
                   "key": "model_name",
@@ -525,13 +608,13 @@
                 {
                   "key": "gen_ai.agent.call.id",
                   "value": {
-                    "stringValue": "01a29a9c-57d0-7634-9136-5a821f5e4d1a"
+                    "stringValue": "01a29ad0-a18c-7116-bc2e-5b8174118c21"
                   }
                 },
                 {
                   "key": "gen_ai.conversation.id",
                   "value": {
-                    "stringValue": "01a29a9c-57d0-7634-9136-5a83f2ffbacd"
+                    "stringValue": "01a29ad0-a18c-7116-bc2e-5b8225e768ed"
                   }
                 },
                 {
@@ -567,7 +650,7 @@
                 {
                   "key": "pydantic_ai.all_messages",
                   "value": {
-                    "stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Where is my order?\"}]},{\"role\":\"assistant\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"call_1\",\"name\":\"order_status\",\"arguments\":\"{\\\"order_id\\\":\\\"A-17\\\"}\"},{\"type\":\"tool_call\",\"id\":\"call_2\",\"name\":\"delivery_date\",\"arguments\":\"{\\\"order_id\\\":\\\"A-17\\\",\\\"format\\\":\\\"weekday\\\"}\"}],\"finish_reason\":\"tool_call\"},{\"role\":\"user\",\"parts\":[{\"type\":\"tool_call_response\",\"id\":\"call_1\",\"name\":\"order_status\",\"result\":{\"status\":\"packed\",\"carrier\":\"DHL\"}},{\"type\":\"tool_call_response\",\"id\":\"call_2\",\"name\":\"delivery_date\",\"result\":\"Friday\"}]},{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"It ships today.\"}],\"finish_reason\":\"stop\"}]"
+                    "stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Where is my order ORD-7731?\"}]},{\"role\":\"assistant\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"call_lookup_1\",\"name\":\"lookup_order\",\"arguments\":\"{\\\"order\\\": \\\"ORD-7731\\\"}\"}],\"finish_reason\":\"tool_call\"},{\"role\":\"user\",\"parts\":[{\"type\":\"tool_call_response\",\"id\":\"call_lookup_1\",\"name\":\"lookup_order\",\"result\":\"ORD-7731 ships today.\"}]},{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"It ships today.\"}],\"finish_reason\":\"stop\"}]"
                   }
                 },
                 {
@@ -590,6 +673,539 @@
                 }
               ],
               "status": {},
+              "flags": 256
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.46.2"
+            }
+          },
+          {
+            "key": "service.instance.id",
+            "value": {
+              "stringValue": "637fa1f2-77e1-4745-a75d-d45c25b3a86e"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "checkout-assistant"
+            }
+          },
+          {
+            "key": "deployment.environment",
+            "value": {
+              "stringValue": "production"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "pydantic-ai",
+            "version": "2.82.0"
+          },
+          "spans": [
+            {
+              "traceId": "6327e723aab17233334cb95c911a2ac0",
+              "spanId": "e3aa76cf56094ce7",
+              "parentSpanId": "2f23caf011ec7d87",
+              "name": "chat gpt-4o",
+              "kind": 3,
+              "startTimeUnixNano": "1797893693935031136",
+              "endTimeUnixNano": "1797893693939406840",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "support"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.call.id",
+                  "value": {
+                    "stringValue": "01a29ad0-a1ec-7480-a254-51b500a39672"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "01a29ad0-a1ec-7480-a254-51b63905b325"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "openai"
+                  }
+                },
+                {
+                  "key": "gen_ai.system",
+                  "value": {
+                    "stringValue": "openai"
+                  }
+                },
+                {
+                  "key": "server.address",
+                  "value": {
+                    "stringValue": "127.0.0.1"
+                  }
+                },
+                {
+                  "key": "server.port",
+                  "value": {
+                    "intValue": "4319"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "gpt-4o"
+                  }
+                },
+                {
+                  "key": "model_request_parameters",
+                  "value": {
+                    "stringValue": "{\"function_tools\":[{\"name\":\"lookup_order\",\"parameters_json_schema\":{\"additionalProperties\":false,\"properties\":{\"order\":{\"type\":\"string\"}},\"required\":[\"order\"],\"type\":\"object\"},\"description\":\"Look up an order's shipping status.\",\"outer_typed_dict_key\":null,\"strict\":true,\"sequential\":false,\"kind\":\"function\",\"metadata\":null,\"annotations\":null,\"timeout\":null,\"durable\":null,\"ui_visibility\":null,\"defer_loading\":false,\"unless_native\":null,\"with_native\":null,\"tool_kind\":null,\"unless_tool_kind\":null,\"return_schema\":null,\"include_return_schema\":null,\"toolset_id\":\"<agent>\",\"capability_id\":null}],\"native_tools\":[],\"tool_visibility\":{\"lookup_order\":\"visible\"},\"revealed_tool_names\":[],\"introduced_tool_names\":[],\"deferred_capability_ids\":[],\"deferred_capabilities\":[],\"output_mode\":\"text\",\"output_object\":null,\"output_tools\":[],\"prompted_output_template\":null,\"allow_text_output\":true,\"allow_image_output\":false,\"instruction_parts\":[{\"content\":\"Be brief.\",\"dynamic\":false,\"on_change\":\"rewrite\",\"name\":null,\"id\":\"agent\",\"part_kind\":\"instruction\"}],\"instruction_visibility\":null,\"thinking\":null,\"cache\":null}"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.definitions",
+                  "value": {
+                    "stringValue": "[{\"type\":\"function\",\"name\":\"lookup_order\",\"description\":\"Look up an order's shipping status.\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"order\":{\"type\":\"string\"}},\"required\":[\"order\"],\"type\":\"object\"}}]"
+                  }
+                },
+                {
+                  "key": "gen_ai.input.messages",
+                  "value": {
+                    "stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Where is my order ORD-0000?\"}]}]"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.messages",
+                  "value": {
+                    "stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"call_lookup_1\",\"name\":\"lookup_order\",\"arguments\":\"{\\\"order\\\": \\\"ORD-0000\\\"}\"}],\"finish_reason\":\"tool_call\"}]"
+                  }
+                },
+                {
+                  "key": "gen_ai.system_instructions",
+                  "value": {
+                    "stringValue": "[{\"type\":\"text\",\"content\":\"Be brief.\"}]"
+                  }
+                },
+                {
+                  "key": "pydantic_ai.instructions",
+                  "value": {
+                    "stringValue": "[{\"source\":{\"kind\":\"agent\"},\"name\":null,\"dynamic\":false}]"
+                  }
+                },
+                {
+                  "key": "logfire.json_schema",
+                  "value": {
+                    "stringValue": "{\"type\":\"object\",\"properties\":{\"gen_ai.input.messages\":{\"type\":\"array\"},\"gen_ai.output.messages\":{\"type\":\"array\"},\"gen_ai.system_instructions\":{\"type\":\"array\"},\"pydantic_ai.instructions\":{\"type\":\"array\"},\"model_request_parameters\":{\"type\":\"object\"}}}"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "120"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "45"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.model",
+                  "value": {
+                    "stringValue": "gpt-4o-2024-08-06"
+                  }
+                },
+                {
+                  "key": "operation.cost",
+                  "value": {
+                    "doubleValue": 0.00075
+                  }
+                },
+                {
+                  "key": "gen_ai.response.id",
+                  "value": {
+                    "stringValue": "chatcmpl-capture"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.finish_reasons",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "tool_call"
+                        }
+                      ]
+                    }
+                  }
+                }
+              ],
+              "status": {},
+              "flags": 256
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.46.2"
+            }
+          },
+          {
+            "key": "service.instance.id",
+            "value": {
+              "stringValue": "637fa1f2-77e1-4745-a75d-d45c25b3a86e"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "checkout-assistant"
+            }
+          },
+          {
+            "key": "deployment.environment",
+            "value": {
+              "stringValue": "production"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "pydantic-ai",
+            "version": "2.82.0"
+          },
+          "spans": [
+            {
+              "traceId": "6327e723aab17233334cb95c911a2ac0",
+              "spanId": "0d5c86c02315cc2d",
+              "parentSpanId": "2f23caf011ec7d87",
+              "name": "execute_tool lookup_order",
+              "kind": 1,
+              "startTimeUnixNano": "1797893693942425433",
+              "endTimeUnixNano": "1797893693946671510",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
+                  "value": {
+                    "stringValue": "lookup_order"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.call.id",
+                  "value": {
+                    "stringValue": "call_lookup_1"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.call.arguments",
+                  "value": {
+                    "stringValue": "{\"order\":\"ORD-0000\"}"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "support"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.call.id",
+                  "value": {
+                    "stringValue": "01a29ad0-a1ec-7480-a254-51b500a39672"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "01a29ad0-a1ec-7480-a254-51b63905b325"
+                  }
+                },
+                {
+                  "key": "logfire.msg",
+                  "value": {
+                    "stringValue": "running tool: lookup_order"
+                  }
+                },
+                {
+                  "key": "logfire.json_schema",
+                  "value": {
+                    "stringValue": "{\"type\":\"object\",\"properties\":{\"gen_ai.tool.call.arguments\":{\"type\":\"object\"},\"gen_ai.tool.call.result\":{\"type\":\"object\"},\"gen_ai.tool.name\":{},\"gen_ai.tool.call.id\":{}}}"
+                  }
+                }
+              ],
+              "events": [
+                {
+                  "timeUnixNano": "1797893693946642949",
+                  "name": "exception",
+                  "attributes": [
+                    {
+                      "key": "exception.type",
+                      "value": {
+                        "stringValue": "ValueError"
+                      }
+                    },
+                    {
+                      "key": "exception.message",
+                      "value": {
+                        "stringValue": "order ORD-0000 not found"
+                      }
+                    },
+                    {
+                      "key": "exception.stacktrace",
+                      "value": {
+                        "stringValue": "Traceback (most recent call last):\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/instrumentation.py\", line 786, in _run_tool_span\n    result = await action(span)\n             ^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/instrumentation.py\", line 887, in call_with_bound_span\n    return await handler(args)\n           ^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/combined.py\", line 1362, in wrapped\n    return await cap.wrap_tool_execute(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n        _ctx_for_cap(cap, ctx), call=call, tool_def=tool_def, args=args, handler=inner\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/abstract.py\", line 1888, in wrap_tool_execute\n    return await handler(args)\n           ^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/combined.py\", line 1362, in wrapped\n    return await cap.wrap_tool_execute(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n        _ctx_for_cap(cap, ctx), call=call, tool_def=tool_def, args=args, handler=inner\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/abstract.py\", line 1888, in wrap_tool_execute\n    return await handler(args)\n           ^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/tool_manager.py\", line 961, in lifecycle\n    return await self._run_execution_lifecycle(cap, ctx, call, tool_def, args, do_execute)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/tool_manager.py\", line 1006, in _run_execution_lifecycle\n    tool_result = await cap.on_tool_execute_error(ctx, call=call, tool_def=tool_def, args=args, error=e)\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/combined.py\", line 1128, in on_tool_execute_error\n    raise error\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/combined.py\", line 1123, in on_tool_execute_error\n    return await capability.on_tool_execute_error(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n        cap_ctx, call=call, tool_def=tool_def, args=args, error=error\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/abstract.py\", line 1924, in on_tool_execute_error\n    raise error\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/combined.py\", line 1123, in on_tool_execute_error\n    return await capability.on_tool_execute_error(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n        cap_ctx, call=call, tool_def=tool_def, args=args, error=error\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/abstract.py\", line 1924, in on_tool_execute_error\n    raise error\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/combined.py\", line 1123, in on_tool_execute_error\n    return await capability.on_tool_execute_error(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n        cap_ctx, call=call, tool_def=tool_def, args=args, error=error\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/abstract.py\", line 1924, in on_tool_execute_error\n    raise error\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/tool_manager.py\", line 1000, in _run_execution_lifecycle\n    tool_result = await execute(args)\n                  ^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/tool_manager.py\", line 951, in do_execute\n    return await self._raw_execute(\n           ^^^^^^^^^^^^^^^^^^^^^^^^\n        modified_validated, usage=usage, wrap_validation_errors=wrap_validation_errors\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/tool_manager.py\", line 1650, in _raw_execute\n    tool_result = await self.toolset.call_tool(\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    ...<4 lines>...\n    )\n    ^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/toolsets/_tool_search.py\", line 474, in call_tool\n    return await self.wrapped.call_tool(name, tool_args, ctx, tool)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/toolsets/wrapper.py\", line 68, in call_tool\n    return await self.wrapped.call_tool(name, tool_args, ctx, tool)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/toolsets/combined.py\", line 108, in call_tool\n    return await tool.source_toolset.call_tool(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n        name, tool_args, ctx, replace(tool.source_tool, tool_def=source_tool_def)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/toolsets/function.py\", line 963, in call_tool\n    return await tool.call_func(tool_args, ctx)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/_function_schema.py\", line 253, in call\n    return await await_maybe(await run_in_executor(function, *args, **kwargs))\n                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/_utils.py\", line 233, in run_in_executor\n    raise outcome[1]\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/_utils.py\", line 209, in call_with_sync_agent_guard\n    value = func(*args, **kwargs)\n  File \"/app/pydantic_tools.py\", line 19, in lookup_order\n    return lookup(order)\n  File \"/app/common.py\", line 13, in lookup\n    raise ValueError(f\"order {order} not found\")\nValueError: order ORD-0000 not found\n"
+                      }
+                    },
+                    {
+                      "key": "exception.escaped",
+                      "value": {
+                        "stringValue": "True"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "status": {
+                "code": 2
+              },
+              "flags": 256
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.46.2"
+            }
+          },
+          {
+            "key": "service.instance.id",
+            "value": {
+              "stringValue": "637fa1f2-77e1-4745-a75d-d45c25b3a86e"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "checkout-assistant"
+            }
+          },
+          {
+            "key": "deployment.environment",
+            "value": {
+              "stringValue": "production"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "pydantic-ai",
+            "version": "2.82.0"
+          },
+          "spans": [
+            {
+              "traceId": "6327e723aab17233334cb95c911a2ac0",
+              "spanId": "2f23caf011ec7d87",
+              "name": "invoke_agent support",
+              "kind": 1,
+              "startTimeUnixNano": "1797893693933728175",
+              "endTimeUnixNano": "1797893693957343143",
+              "attributes": [
+                {
+                  "key": "model_name",
+                  "value": {
+                    "stringValue": "gpt-4o"
+                  }
+                },
+                {
+                  "key": "agent_name",
+                  "value": {
+                    "stringValue": "support"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "support"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.call.id",
+                  "value": {
+                    "stringValue": "01a29ad0-a1ec-7480-a254-51b500a39672"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "01a29ad0-a1ec-7480-a254-51b63905b325"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                },
+                {
+                  "key": "logfire.msg",
+                  "value": {
+                    "stringValue": "support run"
+                  }
+                },
+                {
+                  "key": "gen_ai.aggregated_usage.input_tokens",
+                  "value": {
+                    "intValue": "120"
+                  }
+                },
+                {
+                  "key": "gen_ai.aggregated_usage.output_tokens",
+                  "value": {
+                    "intValue": "45"
+                  }
+                },
+                {
+                  "key": "pydantic_ai.all_messages",
+                  "value": {
+                    "stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Where is my order ORD-0000?\"}]}]"
+                  }
+                },
+                {
+                  "key": "gen_ai.system_instructions",
+                  "value": {
+                    "stringValue": "[{\"type\":\"text\",\"content\":\"Be brief.\"}]"
+                  }
+                },
+                {
+                  "key": "pydantic_ai.instructions",
+                  "value": {
+                    "stringValue": "[{\"source\":{\"kind\":\"agent\"},\"name\":null,\"dynamic\":false}]"
+                  }
+                },
+                {
+                  "key": "logfire.json_schema",
+                  "value": {
+                    "stringValue": "{\"type\":\"object\",\"properties\":{\"pydantic_ai.all_messages\":{\"type\":\"array\"},\"gen_ai.system_instructions\":{\"type\":\"array\"},\"pydantic_ai.instructions\":{\"type\":\"array\"},\"final_result\":{\"type\":\"object\"}}}"
+                  }
+                }
+              ],
+              "events": [
+                {
+                  "timeUnixNano": "1797893693957310578",
+                  "name": "exception",
+                  "attributes": [
+                    {
+                      "key": "exception.type",
+                      "value": {
+                        "stringValue": "ValueError"
+                      }
+                    },
+                    {
+                      "key": "exception.message",
+                      "value": {
+                        "stringValue": "order ORD-0000 not found"
+                      }
+                    },
+                    {
+                      "key": "exception.stacktrace",
+                      "value": {
+                        "stringValue": "Traceback (most recent call last):\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/_instrumentation.py\", line 1218, in record_uncaught_errors\n    yield\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/instrumentation.py\", line 378, in wrap_run\n    result = await handler()\n             ^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/combined.py\", line 1300, in wrapped\n    return await cap.wrap_run(_ctx_for_cap(cap, ctx), handler=inner)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/abstract.py\", line 1313, in wrap_run\n    return await handler()\n           ^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/combined.py\", line 1300, in wrapped\n    return await cap.wrap_run(_ctx_for_cap(cap, ctx), handler=inner)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/abstract.py\", line 1313, in wrap_run\n    return await handler()\n           ^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/agent/__init__.py\", line 394, in do_run\n    result = await self.run_capability.on_run_error(self.run_ctx, error=error)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/combined.py\", line 758, in on_run_error\n    raise error\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/combined.py\", line 755, in on_run_error\n    return await capability.on_run_error(cap_ctx, error=error)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/abstract.py\", line 1346, in on_run_error\n    raise error\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/combined.py\", line 755, in on_run_error\n    return await capability.on_run_error(cap_ctx, error=error)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/abstract.py\", line 1346, in on_run_error\n    raise error\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/combined.py\", line 755, in on_run_error\n    return await capability.on_run_error(cap_ctx, error=error)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/abstract.py\", line 1346, in on_run_error\n    raise error\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/agent/__init__.py\", line 531, in _run_lifecycle_hooks\n    yield _RunLifecycle(short_circuited=short_circuited)\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/agent/__init__.py\", line 5768, in open\n    yield agent_run\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/agent/__init__.py\", line 2124, in iter\n    yield agent_run\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/agent/abstract.py\", line 820, in run\n    node = await agent_run.next(node)  # pyright: ignore[reportArgumentType]\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/run.py\", line 788, in next\n    return await self._run_node_with_hooks(node, self._stream_and_advance)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/run.py\", line 633, in _run_node_with_hooks\n    return await self._run_node_with_hooks_unbound(node, step_fn, events_handler)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/run.py\", line 693, in _run_node_with_hooks_unbound\n    result = await lifecycle(node)\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/run.py\", line 672, in lifecycle\n    result = await step_fn(lifecycle_node)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/run.py\", line 867, in _stream_and_advance\n    return await self._advance_graph(node)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/run.py\", line 535, in _advance_graph\n    task = await self._graph_run.next(task)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_graph/graph_builder.py\", line 612, in next\n    return await anext(self)\n           ^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_graph/graph_builder.py\", line 585, in __anext__\n    raise self._next.error\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_graph/graph_builder.py\", line 918, in _run_tracked_task\n    result = await self._run_task(t_)\n             ^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_graph/graph_builder.py\", line 976, in _run_task\n    output = await node.call(step_context)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_graph/step.py\", line 253, in _call_node\n    return await node.run(GraphRunContext(state=ctx.state, deps=ctx.deps))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/_agent_graph.py\", line 6653, in run\n    async with self.stream(ctx):\n               ~~~~~~~~~~~^^^^^\n  File \"/usr/local/lib/python3.13/contextlib.py\", line 221, in __aexit__\n    await anext(self.gen)\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/_agent_graph.py\", line 6682, in stream\n    async for _event in _user_bound_events(stream, ctx.state.user_id):\n        pass\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/_agent_graph.py\", line 1475, in _user_bound_events\n    event = await anext(events)\n            ^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/combined.py\", line 850, in wrap_run_event_stream\n    async for event in stream:\n        yield event\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/abstract.py\", line 1484, in wrap_run_event_stream\n    async for event in stream:\n        yield event\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/abstract.py\", line 1484, in wrap_run_event_stream\n    async for event in stream:\n        yield event\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/abstract.py\", line 1484, in wrap_run_event_stream\n    async for event in stream:\n        yield event\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/_run_context.py\", line 190, in dispatch_event_stream\n    async for event in stream:\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^\n    ...<8 lines>...\n        yield ctx._event_stream_replacements.pop(event_id, event)  # pyright: ignore[reportPrivateUsage]\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/_agent_graph.py\", line 355, in _with_event_stream_buffer\n    async for event in stream:\n        yield event\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/_agent_graph.py\", line 6724, in _run_stream\n    async for event in events:\n        self.model_response.workspace_ref = ctx.deps.workspace_ref\n        yield event\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/_agent_graph.py\", line 6790, in _handle_response\n    async for event in events:\n        yield event\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/_agent_graph.py\", line 7034, in _handle_tool_calls\n    async for event in events:\n        yield event\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/_tool_execution.py\", line 742, in process_tool_calls\n    async for event in events:\n        yield event\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/_tool_execution.py\", line 939, in run\n    async for event in events:\n        yield event\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/_tool_execution.py\", line 2087, in _run_strategy\n    async for event in events:\n        yield event\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/_tool_execution.py\", line 1282, in _run_function_calls\n    async for event in events:\n        yield event\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/_tool_execution.py\", line 1476, in _call_tools\n    event := self._settle_call(item, index_by_task[item], tool_calls, results)\n             ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/_tool_execution.py\", line 1571, in _settle_call\n    self._record_function_result(task.result(), index, call=tool_calls[index], results=results)\n                                 ~~~~~~~~~~~^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/_tool_execution.py\", line 1552, in _call_tool_with_capacity\n    return await self._call_tool_stamped(call, tool_call_result=tool_call_result)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/_tool_execution.py\", line 1303, in _call_tool_stamped\n    tool_parts, user_content = await self._call_tool(tool_call, tool_call_result=tool_call_result)\n                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/_tool_execution.py\", line 1333, in _call_tool\n    tool_result = await self._execute_tool_call(validated)\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/_tool_execution.py\", line 1831, in _execute_tool_call\n    return await self.tool_manager.execute_tool_call(validated)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/tool_manager.py\", line 1307, in execute_tool_call\n    return await self._execute_tool_call_impl(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n        validated, usage=self.ctx.usage, wrap_validation_errors=wrap_validation_errors\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/tool_manager.py\", line 1614, in _execute_tool_call_impl\n    tool_result = await self._run_execute_hooks(\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n        validated, usage=usage, wrap_validation_errors=wrap_validation_errors\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/tool_manager.py\", line 964, in _run_execute_hooks\n    tool_result = await cap.wrap_tool_execute(\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n        ctx, call=call, tool_def=tool_def, args=args, handler=lifecycle\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/combined.py\", line 1106, in wrap_tool_execute\n    return await chain(args)\n           ^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/combined.py\", line 1362, in wrapped\n    return await cap.wrap_tool_execute(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n        _ctx_for_cap(cap, ctx), call=call, tool_def=tool_def, args=args, handler=inner\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/instrumentation.py\", line 889, in wrap_tool_execute\n    return await self._run_tool_span(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^\n    ...<8 lines>...\n    )\n    ^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/instrumentation.py\", line 786, in _run_tool_span\n    result = await action(span)\n             ^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/instrumentation.py\", line 887, in call_with_bound_span\n    return await handler(args)\n           ^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/combined.py\", line 1362, in wrapped\n    return await cap.wrap_tool_execute(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n        _ctx_for_cap(cap, ctx), call=call, tool_def=tool_def, args=args, handler=inner\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/abstract.py\", line 1888, in wrap_tool_execute\n    return await handler(args)\n           ^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/combined.py\", line 1362, in wrapped\n    return await cap.wrap_tool_execute(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n        _ctx_for_cap(cap, ctx), call=call, tool_def=tool_def, args=args, handler=inner\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/abstract.py\", line 1888, in wrap_tool_execute\n    return await handler(args)\n           ^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/tool_manager.py\", line 961, in lifecycle\n    return await self._run_execution_lifecycle(cap, ctx, call, tool_def, args, do_execute)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/tool_manager.py\", line 1006, in _run_execution_lifecycle\n    tool_result = await cap.on_tool_execute_error(ctx, call=call, tool_def=tool_def, args=args, error=e)\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/combined.py\", line 1128, in on_tool_execute_error\n    raise error\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/combined.py\", line 1123, in on_tool_execute_error\n    return await capability.on_tool_execute_error(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n        cap_ctx, call=call, tool_def=tool_def, args=args, error=error\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/abstract.py\", line 1924, in on_tool_execute_error\n    raise error\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/combined.py\", line 1123, in on_tool_execute_error\n    return await capability.on_tool_execute_error(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n        cap_ctx, call=call, tool_def=tool_def, args=args, error=error\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/abstract.py\", line 1924, in on_tool_execute_error\n    raise error\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/combined.py\", line 1123, in on_tool_execute_error\n    return await capability.on_tool_execute_error(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n        cap_ctx, call=call, tool_def=tool_def, args=args, error=error\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/capabilities/abstract.py\", line 1924, in on_tool_execute_error\n    raise error\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/tool_manager.py\", line 1000, in _run_execution_lifecycle\n    tool_result = await execute(args)\n                  ^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/tool_manager.py\", line 951, in do_execute\n    return await self._raw_execute(\n           ^^^^^^^^^^^^^^^^^^^^^^^^\n        modified_validated, usage=usage, wrap_validation_errors=wrap_validation_errors\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/tool_manager.py\", line 1650, in _raw_execute\n    tool_result = await self.toolset.call_tool(\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    ...<4 lines>...\n    )\n    ^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/toolsets/_tool_search.py\", line 474, in call_tool\n    return await self.wrapped.call_tool(name, tool_args, ctx, tool)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/toolsets/wrapper.py\", line 68, in call_tool\n    return await self.wrapped.call_tool(name, tool_args, ctx, tool)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/toolsets/combined.py\", line 108, in call_tool\n    return await tool.source_toolset.call_tool(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n        name, tool_args, ctx, replace(tool.source_tool, tool_def=source_tool_def)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/toolsets/function.py\", line 963, in call_tool\n    return await tool.call_func(tool_args, ctx)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/_function_schema.py\", line 253, in call\n    return await await_maybe(await run_in_executor(function, *args, **kwargs))\n                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/_utils.py\", line 233, in run_in_executor\n    raise outcome[1]\n  File \"/app/venv/lib/python3.13/site-packages/pydantic_ai/_utils.py\", line 209, in call_with_sync_agent_guard\n    value = func(*args, **kwargs)\n  File \"/app/pydantic_tools.py\", line 19, in lookup_order\n    return lookup(order)\n  File \"/app/common.py\", line 13, in lookup\n    raise ValueError(f\"order {order} not found\")\nValueError: order ORD-0000 not found\n"
+                      }
+                    },
+                    {
+                      "key": "exception.escaped",
+                      "value": {
+                        "stringValue": "False"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "status": {
+                "message": "ValueError: order ORD-0000 not found",
+                "code": 2
+              },
               "flags": 256
             }
           ]
