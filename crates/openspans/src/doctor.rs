@@ -1,5 +1,5 @@
-//! `openspans doctor`: what a person's spans hold, and what a config would do with them. It prints
-//! names, counts and pattern names, never a value.
+//! `openspans doctor`: what a person's spans hold. It prints names, counts and pattern names,
+//! never a value.
 use crate::server;
 use anyhow::Result;
 use otlp::{Span, Value};
@@ -40,12 +40,7 @@ impl Sink for Keep {
     }
 }
 
-pub fn run(config: Option<&Path>, trace: Option<&Path>) -> Result<()> {
-    // (a bad config fails before anyone is asked to send spans)
-    let loaded = match config {
-        Some(path) => Some((path, server::load(path)?.0)),
-        None => None,
-    };
+pub fn run(trace: Option<&Path>) -> Result<()> {
     let (spans, over) = match trace {
         Some(path) => (crate::read_spans(path)?, 0),
         None => listen()?,
@@ -58,11 +53,8 @@ pub fn run(config: Option<&Path>, trace: Option<&Path>) -> Result<()> {
         return Ok(());
     }
     let patterns = patterns();
-    seen(&patterns, &spans, loaded.as_ref().map(|(_, c)| c));
+    seen(&patterns, &spans);
     content(&patterns, &spans);
-    if let Some((path, cfg)) = &loaded {
-        routing(&patterns, &spans, path, cfg);
-    }
     if over > 0 {
         println!(
             "\nNot counted above, past what doctor keeps: {}",
@@ -155,9 +147,9 @@ fn call(v: &GenAi) -> Call {
     }
 }
 
-fn seen(patterns: &[(&str, Pattern)], spans: &[Span], config: Option<&Config>) {
-    let prices = Prices::with(&config.map(|c| c.routing.prices.clone()).unwrap_or_default());
-    let views: Vec<GenAi> = spans.iter().map(|x| GenAi::of(x, Some(&prices))).collect();
+fn seen(patterns: &[(&str, Pattern)], spans: &[Span]) {
+    let prices = Some(Prices::builtin());
+    let views: Vec<GenAi> = spans.iter().map(|x| GenAi::of(x, prices)).collect();
     // (an SDK's outer span repeats its model call's model and tokens: count the inner one only)
     let wrappers: HashSet<_> = (spans.iter().zip(&views))
         .filter(|(_, v)| matches!(call(v), Call::Model))
@@ -305,7 +297,8 @@ fn content(patterns: &[(&'static str, Pattern)], spans: &[Span]) {
                 Some(&message),
             );
         }
-        add(false, "span name", Some(&Value::Str(span.name.clone())));
+        let name = Value::Str(span.name.clone());
+        add(after.name != span.name, "span name", Some(&name));
         for (field, found) in here {
             let total = fields.entry(field).or_default();
             total.spans += 1;
@@ -313,8 +306,11 @@ fn content(patterns: &[(&'static str, Pattern)], spans: &[Span]) {
         }
     }
     for (removed, title) in [
-        (true, "Carries content (what `content: drop` removes)"),
-        (false, "Personal data that `content: drop` keeps"),
+        (
+            true,
+            "What `content: drop` removes (whatever may be content)",
+        ),
+        (false, "Personal data that it keeps"),
     ] {
         let mut some: Vec<_> = (fields.iter())
             .filter(|((r, _), f)| *r == removed && (removed || !f.found.is_empty()))
@@ -333,54 +329,5 @@ fn content(patterns: &[(&'static str, Pattern)], spans: &[Span]) {
             let line = format!("  {name:<40} {spans:<10} {found}");
             println!("{}", line.trim_end());
         }
-    }
-}
-
-fn routing(patterns: &[(&str, Pattern)], spans: &[Span], path: &Path, cfg: &Config) {
-    let rules = cfg.routing.compile(&cfg.transforms);
-    let maps = router::pipeline::maps(cfg);
-    // (per destination: spans it would get, and spans sampled out or filtered on the way)
-    let mut dests: BTreeMap<&str, (usize, usize)> = (cfg.destinations.keys())
-        .map(|d| (d.as_str(), (0, 0)))
-        .collect();
-    let mut idle: BTreeSet<&str> = cfg.routing.routes.iter().map(|r| r.name.as_str()).collect();
-    let (mut unrouted, mut lost) = (0, BTreeMap::new());
-    for span in spans {
-        let out = router::pipeline::explain(&rules, &maps, std::slice::from_ref(span));
-        let out = &out["spans"][0];
-        for route in out["routes"].as_array().into_iter().flatten() {
-            idle.remove(route.as_str().unwrap_or_default());
-        }
-        for (name, (sent, held)) in &mut dests {
-            *sent += usize::from(out["destinations"].get(*name).is_some());
-            *held += usize::from(
-                ["sampled_out", "filtered"]
-                    .iter()
-                    .any(|why| (out[*why].as_array().into_iter().flatten()).any(|d| d == *name)),
-            );
-        }
-        if out["unrouted"] == true {
-            unrouted += 1;
-            count(&mut lost, safe(patterns, &span.name));
-        }
-    }
-    println!("\nWith {}", path.display());
-    for (name, counts) in dests {
-        let what = match counts {
-            (0, 0) => "none: no route sends it any of these".into(),
-            (sent, 0) => plural(sent, "span"),
-            (sent, held) => format!("{}, {held} sampled out or filtered", plural(sent, "span")),
-        };
-        println!("  {name:<16} {what}");
-    }
-    for route in idle {
-        println!("  route {route} matched nothing");
-    }
-    if unrouted > 0 {
-        let spans = plural(unrouted, "span");
-        println!(
-            "  {spans} matched no route and went nowhere: {}",
-            listed(&lost)
-        );
     }
 }

@@ -50,9 +50,6 @@ enum Command {
     /// Report what your agent sends: calls, cost, and the fields that carry prompts or personal
     /// data. Never prints a value.
     Doctor {
-        /// Also report what this config would do with the spans (nothing is sent).
-        #[arg(long, short)]
-        config: Option<PathBuf>,
         /// A file with an OTLP/JSON trace export (`-`: standard input). Without it, receives OTLP
         /// on 127.0.0.1:4318 and :4317 until Ctrl-C.
         trace: Option<PathBuf>,
@@ -224,7 +221,7 @@ fn run(command: Command) -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&out)?);
             Ok(())
         }
-        Command::Doctor { config, trace } => doctor::run(config.as_deref(), trace.as_deref()),
+        Command::Doctor { trace } => doctor::run(trace.as_deref()),
         Command::Run(source) => {
             tracing_subscriber::fmt()
                 .json()

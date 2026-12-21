@@ -44,7 +44,7 @@ fn says_what_claude_code_sent(report: &str) {
             "3 others",
             "format gen_ai",
             "tokens 1924 in, 14 out",
-            "Carries content",
+            "What `content: drop` removes",
             "user_prompt 1 span",
             "full_command 1 span",
         ],
@@ -53,12 +53,7 @@ fn says_what_claude_code_sent(report: &str) {
 
 #[test]
 fn a_real_capture_is_reported_from_a_file() {
-    let report = doctor(&[CLAUDE]);
-    says_what_claude_code_sent(&report);
-    assert!(
-        !report.contains("With "),
-        "no config, no section:\n{report}"
-    );
+    says_what_claude_code_sent(&doctor(&[CLAUDE]));
 }
 
 /// Why: the Vercel AI SDK puts the model and tokens on the outer span too: counted twice, the
@@ -72,35 +67,6 @@ fn an_outer_span_does_not_count_its_model_call_twice() {
             "1 other",
             "tokens 80 in, 20 out",
             "cost $0.000024",
-        ],
-    );
-}
-
-/// Why: a condition that passes `check` and never matches, and spans no route takes, are what a
-/// person cannot see until the data is missing.
-#[test]
-fn a_config_shows_the_route_that_matches_nothing_and_the_spans_that_go_nowhere() {
-    let dir = tempfile::tempdir().unwrap();
-    let config = write(
-        dir.path(),
-        "openspans.yaml",
-        "destinations:
-  langfuse: {url: 'http://127.0.0.1:9', allow_private: true}
-  datadog: {url: 'http://127.0.0.1:9', allow_private: true}
-routing:
-  routes:
-    - {name: llm, when: {genai.operation: chat}, to: [langfuse]}
-    - {name: big-prompts, when: {genai.input_tokens: '> 900'}, to: [datadog]}
-    - {name: tools, when: {genai.operation: execute_tool}, to: [langfuse], sample: {rate: 0}}
-",
-    );
-    has(
-        &doctor(&["--config", config.to_str().unwrap(), CLAUDE]),
-        &[
-            "langfuse 2 spans, 1 sampled out or filtered",
-            "datadog none: no route sends it any of these",
-            "route big-prompts matched nothing",
-            "3 spans matched no route and went nowhere: claude_code.interaction (1), claude_code.tool.blocked_on_user (1), claude_code.tool.execution (1)",
         ],
     );
 }
@@ -131,23 +97,14 @@ fn no_value_is_ever_printed() {
     }]});
     let dir = tempfile::tempdir().unwrap();
     let trace = write(dir.path(), "t.json", &export.to_string());
-    let config = write(
-        dir.path(),
-        "c.yaml",
-        "destinations: {a: {url: 'http://127.0.0.1:9', allow_private: true}}",
-    );
-    let report = doctor(&[
-        "--config",
-        config.to_str().unwrap(),
-        trace.to_str().unwrap(),
-    ]);
+    let report = doctor(&[trace.to_str().unwrap()]);
     has(
         &report,
         &[
             "llm.input_messages.*.message.content 1 span credit_card in 1, email in 1",
-            "Personal data that `content: drop` keeps",
+            "span name 1 span email in 1",
+            "Personal data that it keeps",
             "user.id 1 span email in 1",
-            "went nowhere: ask [REDACTED]?[2J (1)",
         ],
     );
     for secret in [email, card, key].into_iter().chain(prompt.split(' ')) {

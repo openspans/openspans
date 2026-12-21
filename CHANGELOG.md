@@ -9,8 +9,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 - `openspans doctor`: point your agent at it (or give it an OTLP/JSON file) and it reports the
   model and tool calls, tokens and cost, and which fields carry prompts or personal data, without
-  ever printing a value. With `--config` it also names the routes that match nothing and the spans
-  that would go nowhere.
+  ever printing a value.
 
 ### Changed
 

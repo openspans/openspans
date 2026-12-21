@@ -58,7 +58,7 @@ Read its outcomes in `router_spans_total{destination="…"}`, and its state in
 | `sampled_out`      | The route's `sample` drops it: as configured.                                                                                                                              |
 | `filtered`         | The route's daily `budget` is spent, or the destination's `map: genai_only` dropped spans that are not LLM or agent work.                                                  |
 | `failed_over`      | Its breaker is open (`router_breaker_state` 1) and a failover took the spans.                                                                                              |
-| nothing at all     | No route sends spans there. Run `openspans doctor --config FILE` and send your spans to it: it names the routes that matched nothing and the spans no route takes.         |
+| nothing at all     | No route sends spans there. Run `openspans test --config FILE span.json` with one of your spans to see which routes match.                                                 |
 
 Common causes:
 
