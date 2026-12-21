@@ -22,6 +22,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   new `redact.keep: [team, app.*]`, with `name` for span names as they are. See
   [what `content: drop` keeps](docs/routing.md#what-content-drop-keeps).
 
+## [1.0.1] - 2026-12-21
+
 ### Security
 
 - `redact.content: drop` let content through in several conventions; it now removes:
