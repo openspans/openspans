@@ -387,6 +387,10 @@ fn each_dialect_has_its_own_place_for_a_tool_call() {
             answer,
             &[
                 ("gen_ai.prompt.2.tool_calls.1.name", "delivery_date"),
+                (
+                    "gen_ai.assistant.message tool_calls",
+                    r#""name":"delivery_date"},"id":"call_2","type":"function"}]"#,
+                ),
                 ("gen_ai.prompt.3.role", "tool"),
                 ("gen_ai.prompt.3.tool_call_id", "call_1"),
                 ("gen_ai.prompt.3.content", SENT),
@@ -468,6 +472,8 @@ fn each_dialect_has_its_own_place_for_a_tool_call() {
     ];
     for (map, span, want) in golden {
         let out = map.apply(span.clone()).unwrap();
+        let left = |k: &str| out.attributes.iter().any(|(n, _)| n == k);
+        assert!(!left("ai.response.toolCalls"), "{map:?}");
         let of_event = |e: &otlp::Event, k: &str| {
             let name = k.strip_prefix(e.name.as_str())?.strip_prefix(' ')?;
             e.attributes.iter().find(|(n, _)| n == name).cloned()

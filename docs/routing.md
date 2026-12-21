@@ -270,14 +270,20 @@ dialect keeps its own message content.
 
 Each mapping keeps the models, token counts, operation, provider (Langfuse has no field for it) and
 conversation id, and of every message its role, text, tool calls (id, name, arguments) and tool
-results, from any source shape (property-tested). In `openinference` and `langfuse`, a tool span's
-arguments and result become its input and output.
+results. This is tested on tool-calling traces captured from OpenTelemetry's OpenAI
+instrumentation, OpenInference, OpenLLMetry, Pydantic AI and the Vercel AI SDK. In `openinference`
+and `langfuse`, a tool span's arguments and result become its input and output.
+
+An input or output is read as messages only if it is plain text or has a message's `role`, a known
+part `type`, or a `messages` or `prompt` wrapper. Any other value is data: it moves whole or stays
+where it was.
 
 What a dialect has no field for:
 
 - A message's other parts (an image, reasoning) go along as the source's JSON: among the parts of
   `genai_1_37`, in the content for `genai_legacy` and `langfuse`, under `message.contents` for
-  `openinference`.
+  `openinference`. So do Bedrock's `toolUse` and `toolResult` and Gemini's `functionCall` and
+  `functionResponse`: they arrive as JSON parts, not as tool calls.
 - A tool span's arguments and result stay under their source's names in `genai_legacy`, which has
   none for them.
 - Other fields of a message, a call or a result, such as `name`, `finish_reason` and Anthropic's

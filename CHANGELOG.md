@@ -16,10 +16,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- `map:` keeps tool calls. A mapping used to delete the tool calls and tool results of any trace
-  that was not already in the destination's dialect; now their ids, names, arguments and results
-  arrive in Phoenix, Langfuse and the GenAI semconv dialects, a tool span's arguments and result
-  become its input and output, and images and reasoning go along as JSON.
+- `map:` keeps tool calls. A mapping used to delete the tool calls and tool results of a trace that
+  was not already in the destination's dialect; now it writes their ids, names, arguments and
+  results in that dialect. A tool span's arguments and result become its input and output in
+  `openinference` and `langfuse`, and a message's other parts go along as JSON.
+- `genai.has_content` is false for a span whose SDK sent its messages without their content.
 
 ## [1.0.0] - 2026-12-17
 

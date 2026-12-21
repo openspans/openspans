@@ -5,7 +5,9 @@
 //! AI SDK, Logfire/Pydantic AI and Pi (`pi.coding.*` and `pi.durable.*` spans). Claude Code and
 //! Gemini CLI write log records, not spans.
 use crate::cost::Prices;
-use otlp::{Span, Value};
+use otlp::{Event, Span, Value};
+use serde_json::json;
+use std::collections::{BTreeMap, HashSet};
 
 pub type Json = serde_json::Value;
 
@@ -63,6 +65,14 @@ impl Msg {
 
     fn is_empty(&self) -> bool {
         self.text.is_empty() && self.calls.is_empty() && self.other.is_empty()
+    }
+
+    /// Whether it holds anything that was said. With content capture off, an SDK still names the
+    /// tools that were called.
+    fn has_content(&self) -> bool {
+        !self.text.is_empty()
+            || !self.other.is_empty()
+            || self.calls.iter().any(|c| c.args.is_some())
     }
 }
 
@@ -162,23 +172,77 @@ fn first<'a>(j: &'a Json, keys: &[&str]) -> Option<&'a Json> {
     keys.iter().filter_map(|k| j.get(k)).find(|v| !v.is_null())
 }
 
-/// What a list holds: an array's items, those of a list flattened to `0`, `1`…, or the one thing
-/// that stands in a list's place.
-fn items(j: &Json) -> Vec<&Json> {
+/// A list's items, or the one thing that stands in a list's place.
+fn items(j: &Json) -> &[Json] {
     match j {
-        Json::Null => vec![],
-        Json::Array(a) => a.iter().collect(),
-        Json::Object(o) => {
-            let mut at: Vec<(u32, &Json)> = (o.iter())
-                .filter_map(|(k, v)| Some((k.parse().ok()?, v)))
-                .collect();
-            if at.is_empty() {
-                return vec![j];
-            }
-            at.sort_by_key(|(i, _)| *i);
-            at.into_iter().map(|(_, v)| v).collect()
+        Json::Array(a) => a,
+        Json::Null => &[],
+        _ => std::slice::from_ref(j),
+    }
+}
+
+/// Who said message `j`: its `role`, or LangChain's `type`.
+fn role_of(j: &Json) -> Option<&str> {
+    let named = |k| j.get(k).and_then(Json::as_str);
+    named("role").or_else(|| match named("type")? {
+        "human" => Some("user"),
+        "ai" => Some("assistant"),
+        t => ["system", "tool"].into_iter().find(|r| *r == t),
+    })
+}
+
+/// The object under `j`'s `message`, or `j`.
+fn inner(j: &Json) -> &Json {
+    j.get("message").filter(|m| m.is_object()).unwrap_or(j)
+}
+
+/// The parts of a message that every API has, by the `type` each gives them.
+#[derive(PartialEq)]
+enum Kind {
+    Text,
+    Call,
+    Result,
+}
+
+fn kind(p: &Json) -> Option<Kind> {
+    let p = p.get("message_content").unwrap_or(p);
+    match p.get("type")?.as_str()? {
+        "text" | "input_text" | "output_text" => Some(Kind::Text),
+        "tool_call" | "tool-call" | "tool_use" | "function_call" => Some(Kind::Call),
+        "tool_call_response" | "tool-result" | "tool_result" | "function_call_output" => {
+            Some(Kind::Result)
         }
-        _ => vec![j],
+        _ => None,
+    }
+}
+
+/// The text of a part that is a string, has the type of a text, or is only `{text}` (Bedrock,
+/// Gemini).
+fn text_of(p: &Json) -> Option<&str> {
+    let said = p.get("message_content").unwrap_or(p);
+    let only_text = said.as_object().is_some_and(|o| o.len() == 1);
+    let text = match kind(p) {
+        Some(Kind::Text) => first(said, &["text", "content", "value"])?,
+        None if only_text => said.get("text")?,
+        _ => return said.as_str(),
+    };
+    // (OpenAI's Assistants API: `{text: {value}}`)
+    text.get("value").unwrap_or(text).as_str()
+}
+
+/// The text of a list that holds only text parts.
+fn texts(j: &Json) -> Option<String> {
+    let parts = (j.as_array()?.iter()).map(|p| text_of(p).filter(|_| p.is_object()));
+    let texts = parts.collect::<Option<Vec<_>>>()?;
+    (!texts.is_empty()).then(|| texts.join("\n"))
+}
+
+/// A tool's result: its text, or its data as JSON.
+fn result(id: Option<&Json>, body: Option<&Json>) -> Msg {
+    let text = body.map(|b| texts(b).unwrap_or_else(|| json_text(b)));
+    Msg {
+        answers: id.map(json_text),
+        ..Msg::new("tool", &text.unwrap_or_default())
     }
 }
 
@@ -201,134 +265,120 @@ fn tool_call(j: &Json) -> Option<ToolCall> {
 /// Reads one part of a message's content into `m`; a tool's result ends `m` and is a message of
 /// its own.
 fn part(p: &Json, m: &mut Msg, out: &mut Vec<Msg>) {
-    let said = p.get("message_content").unwrap_or(p);
-    let kind = said.get("type").and_then(Json::as_str).unwrap_or("text");
-    match kind {
-        "tool_call" | "tool-call" | "tool_use" | "function" | "function_call" => {
-            if let Some(c) = tool_call(p) {
-                // (OpenInference may list a call twice: among the parts and in `tool_calls`)
-                if c.id.is_none() || !m.calls.contains(&c) {
-                    m.calls.push(c);
-                }
-                return;
-            }
+    if let Some(t) = text_of(p) {
+        if !m.text.is_empty() {
+            m.text.push('\n');
         }
-        "tool_call_response" | "tool-result" | "tool_result" | "function_call_output" => {
-            let id = first(p, &CALL_ID);
-            let body = first(p, &["response", "output", "result", "content"]);
-            if id.or(body).is_some() {
-                let next = Msg::new(&m.role, "");
-                out.extend(Some(std::mem::replace(m, next)).filter(|m| !m.is_empty()));
-                out.push(Msg {
-                    answers: id.map(json_text),
-                    ..Msg::new("tool", &body.map(json_text).unwrap_or_default())
-                });
-                return;
-            }
-        }
-        "text" | "input_text" | "output_text" => {
-            let text = first(said, &["text", "content"]).unwrap_or(said);
-            if let Some(t) = text.as_str() {
-                if !m.text.is_empty() {
-                    m.text.push('\n');
-                }
-                m.text.push_str(t);
-                return;
-            }
-        }
-        _ => {}
+        return m.text.push_str(t);
+    }
+    if let (Some(Kind::Call), Some(c)) = (kind(p), tool_call(p)) {
+        return m.calls.push(c);
+    }
+    let id = first(p, &CALL_ID);
+    let body = first(p, &["response", "output", "result", "content"]);
+    if kind(p) == Some(Kind::Result) && id.or(body).is_some() {
+        let next = Msg::new(&m.role, "");
+        out.extend(Some(std::mem::replace(m, next)).filter(|m| !m.is_empty()));
+        return out.push(result(id, body));
     }
     m.other.push(p.clone());
 }
 
-/// One message object of any convention, whose tool results are messages of their own; none if
-/// it is not a message.
+/// The message `j` is, in the fields of any convention; a tool's result in it is a message of
+/// its own.
 fn message(j: &Json, default_role: &str) -> Vec<Msg> {
-    let role = j.get("role").and_then(Json::as_str);
-    let mut m = Msg::new(role.unwrap_or(default_role), "");
+    let mut m = Msg::new(role_of(j).unwrap_or(default_role), "");
     let mut out = vec![];
     // (`function_call`: the one call OpenAI's API had before `tool_calls`)
-    for c in first(j, &["tool_calls", "function_call"])
-        .map(items)
-        .unwrap_or_default()
-    {
+    for c in first(j, &["tool_calls", "function_call"]).map_or(&[][..], items) {
         match tool_call(c) {
             Some(c) => m.calls.push(c),
             None => m.other.push(c.clone()),
         }
     }
-    m.answers = first(j, &["tool_call_id"])
-        .or_else(|| first(j, &["id"]).filter(|_| m.role == "tool"))
-        .map(json_text);
-    let mut content = first(j, &["content"]);
-    if let (Some(_), Some(c)) = (&m.answers, content) {
-        out.push(Msg {
-            answers: m.answers.take(),
-            ..Msg::new("tool", &json_text(c))
-        });
-        content = None;
+    let said = first(j, &["content", "text", "prompt"]);
+    let list = said.filter(|c| c.is_array() || c.is_object());
+    let lists = [first(j, &["contents"]), first(j, &["parts"]), list];
+    let parts: Vec<&Json> = lists.into_iter().flatten().flat_map(items).collect();
+    let tool = |p: &&Json| matches!(kind(p), Some(Kind::Call | Kind::Result));
+    let id = first(j, &["tool_call_id"]).or(first(j, &["id"]).filter(|_| m.role == "tool"));
+    if id.is_some() && m.is_empty() && !parts.iter().any(tool) {
+        return vec![result(id, said.or(lists[0]).or(lists[1]))];
     }
-    for p in (["contents", "parts", "text", "message"].iter())
-        .filter_map(|k| j.get(k))
-        .flat_map(items)
-    {
-        part(p, &mut m, &mut out);
+    if let (Some(c), None) = (said, list) {
+        m.text = json_text(c);
     }
-    // (OpenInference may write a message's text twice: as `content` and among `contents`)
-    for p in content.map(items).unwrap_or_default() {
-        if p.as_str().is_none_or(|t| t != m.text) {
+    // (what has a field of its own may be repeated among the parts: the text by OpenInference
+    // and the AI SDK, the calls by OpenInference and LangChain)
+    let own = !m.text.is_empty();
+    let called: HashSet<String> = m.calls.iter().filter_map(|c| c.id.clone()).collect();
+    for p in parts {
+        let call = tool_call(p).filter(|_| kind(p) == Some(Kind::Call));
+        let again = match call.and_then(|c| c.id) {
+            Some(id) => called.contains(&id),
+            None => own && text_of(p).is_some(),
+        };
+        if !again {
             part(p, &mut m, &mut out);
         }
     }
-    if !m.is_empty() || (out.is_empty() && role.is_some()) {
+    if !m.is_empty() || (out.is_empty() && role_of(j).is_some()) {
         out.push(m);
     }
     out
 }
 
-/// Messages from any JSON shape: a list of messages (or of what stands for one: a part, a text),
-/// one message, a `{messages}` or `{system, prompt}` object, or plain text (a user message, or
-/// `default_role`). None if it holds none.
-pub fn msgs_from_json(j: &Json, default_role: &str) -> Vec<Msg> {
+/// The messages in a value that is recognisably messages: text (by `default_role`), a message
+/// with a role, a part of a known type, a `{messages}` or `{system, prompt}` wrapper, or a list
+/// that holds one of these. Anything else is data, and none.
+fn msgs_from_json(j: &Json, default_role: &str) -> Vec<Msg> {
+    let whole = |j: &Json| message(&json!({ "role": role_of(j), "content": [j] }), default_role);
+    let body = ["content", "contents", "parts", "text", "tool_calls"];
     match j {
         Json::String(s) => return vec![Msg::new(default_role, s)],
         Json::Array(a) => {
-            let mut read: Vec<_> = (a.iter())
-                .map(|m| msgs_from_json(m, default_role))
-                .collect();
-            if read.iter().any(|ms| !ms.is_empty()) {
-                // (among messages, what is not one is kept too)
-                for (ms, j) in read.iter_mut().zip(a).filter(|(ms, _)| ms.is_empty()) {
-                    ms.push(Msg {
-                        other: vec![j.clone()],
-                        ..Msg::new(default_role, "")
-                    });
-                }
+            let read = a.iter().map(|j| (j, msgs_from_json(j, default_role)));
+            let read: Vec<(&Json, Vec<Msg>)> = read.collect();
+            // (texts are messages together, and data among data)
+            let sure = read.iter().any(|(j, ms)| !j.is_string() && !ms.is_empty());
+            if !sure && !a.iter().all(Json::is_string) {
+                return vec![];
             }
-            return read.concat();
+            let kept = |(j, ms): (&Json, Vec<Msg>)| if ms.is_empty() { whole(j) } else { ms };
+            return read.into_iter().flat_map(kept).collect();
         }
+        _ if role_of(j).is_some() && body.iter().any(|k| j.get(k).is_some()) => {
+            return message(j, default_role);
+        }
+        _ if kind(j).is_some() => return whole(j),
         _ => {}
     }
-    if let Some(m) = first(j, &["messages", "prompt"]) {
-        let system =
-            first(j, &["system"]).map(|s| message(&serde_json::json!({ "content": s }), "system"));
-        let mut out = system.unwrap_or_default();
-        out.extend(msgs_from_json(m, default_role));
-        return out;
+    let wrapped = first(j, &["messages"])
+        .or(j.get("message").filter(|m| m.is_object()))
+        .or(first(j, &["prompt"]));
+    let mut out = wrapped.map_or(vec![], |w| msgs_from_json(w, default_role));
+    if let (Some(s), false) = (first(j, &["system"]), out.is_empty()) {
+        out.splice(0..0, message(&json!({ "content": s }), "system"));
     }
-    if j.get("type").is_some() && j.get("role").is_none() {
-        let read = message(&serde_json::json!({ "parts": [j] }), default_role);
-        if read.iter().all(|m| m.other.is_empty()) {
-            return read;
+    out
+}
+
+/// Turns the maps keyed `0`, `1`… that a flattened list was read into back into lists.
+fn listed(j: Json) -> Json {
+    match j {
+        Json::Object(o) if o.keys().any(|k| k.parse::<u32>().is_ok()) => {
+            let at = |(k, v): (String, Json)| Some((k.parse::<u32>().ok()?, listed(v)));
+            let by_index: BTreeMap<u32, Json> = o.into_iter().filter_map(at).collect();
+            by_index.into_values().collect()
         }
+        Json::Object(o) => o.into_iter().map(|(k, v)| (k, listed(v))).collect(),
+        _ => j,
     }
-    let m = j.get("message").filter(|m| m.is_object());
-    message(m.unwrap_or(j), default_role)
 }
 
 /// The messages of a list flattened to `prefix.N.…` attributes.
 fn indexed(kv: &[(String, Value)], prefix: &str, default_role: &str) -> Vec<Msg> {
-    let mut list = Json::Null;
+    let mut list = json!({});
     for (k, v) in kv {
         let path = k.strip_prefix(prefix).and_then(|r| r.strip_prefix('.'));
         let Some(path) = path.filter(|p| p.starts_with(|c: char| c.is_ascii_digit())) else {
@@ -337,144 +387,168 @@ fn indexed(kv: &[(String, Value)], prefix: &str, default_role: &str) -> Vec<Msg>
         // (no convention nests deeper, and a hostile key must not recurse)
         let at = path.splitn(8, '.').fold(&mut list, |j, k| {
             if !j.is_object() {
-                *j = Json::Object(Default::default());
+                *j = json!({});
             }
             &mut j[k]
         });
         *at = to_json(v);
     }
-    items(&list)
-        .into_iter()
-        // (OpenInference nests each item under `message`)
-        .flat_map(|m| message(m.get("message").unwrap_or(m), default_role))
-        .collect()
+    // (OpenInference nests each item under `message`)
+    let msgs = |m| message(inner(m), default_role);
+    items(&listed(list)).iter().flat_map(msgs).collect()
 }
 
-fn json_msgs(kv: &[(String, Value)], key: &str, role: &str) -> Vec<Msg> {
-    let Some(v) = attr(kv, key) else {
+/// The messages of a message event, or of a choice, if the span's `input` or output is asked for
+/// and its body is one that can be read.
+pub(crate) fn event_msgs(e: &Event, input: bool) -> Vec<Msg> {
+    let role = match (input, e.name.as_str()) {
+        (true, "gen_ai.system.message") => "system",
+        (true, "gen_ai.user.message") => "user",
+        (true, "gen_ai.assistant.message") => "assistant",
+        (true, "gen_ai.tool.message") => "tool",
+        (false, "gen_ai.choice") => "assistant",
+        _ => return vec![],
+    };
+    let field = |k: &str| attr(&e.attributes, k);
+    let body = field("message").or(field("content"));
+    // (a body that is JSON is a message or its parts, or else what someone typed)
+    let read = body.and_then(json_of).filter(|j| match j {
+        _ if role == "tool" => texts(j).is_some(),
+        Json::Array(a) => !a.is_empty() && a.iter().all(Json::is_object),
+        _ => role_of(j).is_some() || (j.is_object() && field("message").is_some()),
+    });
+    let m = match read {
+        Some(m) if m.is_object() => m,
+        parts => json!({
+            "content": parts.or(body.map(to_json)),
+            "tool_calls": field("tool_calls").map(|v| json_of(v).unwrap_or_else(|| to_json(v))),
+            "id": field("id").map(to_json),
+        }),
+    };
+    let mut msgs = message(&m, role);
+    msgs.retain(|m| !m.is_empty() || m.answers.is_some());
+    msgs
+}
+
+/// One side of Pydantic AI's lists of message events (`events` on a model request,
+/// `all_messages_events` on a run): items named by `event.name` (`gen_ai.choice` is the answer),
+/// or, unnamed, input messages then the answer (the trailing assistant messages).
+fn logfire(j: &Json, input: bool) -> Vec<Msg> {
+    let role = if input { "user" } else { "assistant" };
+    let list = items(j);
+    if !list.iter().all(Json::is_object) {
+        return vec![];
+    }
+    if list.iter().any(|i| i.get("event.name").is_some()) {
+        return (list.iter())
+            .filter(|i| (i["event.name"] != "gen_ai.choice") == input)
+            .flat_map(|i| message(inner(i), role))
+            .collect();
+    }
+    let mut msgs = msgs_from_json(j, "user");
+    let answer = msgs.iter().rposition(|m| m.role != "assistant");
+    let answer = msgs.split_off(answer.map_or(0, |i| i + 1));
+    if input { msgs } else { answer }
+}
+
+/// The span's message events, as one of its `sources`.
+pub(crate) const EVENTS: &str = "(events)";
+
+/// What may hold a side's messages, best first: the names of attributes, and the events.
+pub(crate) fn sources(input: bool) -> &'static [&'static str] {
+    match input {
+        true => &[
+            "gen_ai.input.messages",
+            "gen_ai.prompt",
+            "llm.input_messages",
+            EVENTS,
+            "langfuse.observation.input",
+            "ai.prompt.messages",
+            "ai.prompt",
+            "events",
+            "all_messages_events",
+            "input.value",
+            "traceloop.entity.input",
+        ],
+        false => &[
+            "gen_ai.output.messages",
+            "gen_ai.completion",
+            "llm.output_messages",
+            EVENTS,
+            "langfuse.observation.output",
+            "ai.response.text",
+            "ai.response.object",
+            "ai.response.toolCalls",
+            "events",
+            "all_messages_events",
+            "output.value",
+            "traceloop.entity.output",
+        ],
+    }
+}
+
+/// The messages in one of the `sources`; none if it is absent, cut short or holds data.
+pub(crate) fn msgs_in(span: &Span, source: &str, input: bool) -> Vec<Msg> {
+    let (kv, role) = (&span.attributes, if input { "user" } else { "assistant" });
+    if source == EVENTS {
+        return (span.events.iter().flat_map(|e| event_msgs(e, input))).collect();
+    }
+    if source.starts_with("llm.") || source == "gen_ai.prompt" || source == "gen_ai.completion" {
+        return indexed(kv, source, role);
+    }
+    let Some(v) = attr(kv, source) else {
         return vec![];
     };
-    msgs_from_json(&json_of(v).unwrap_or_else(|| to_json(v)), role)
-}
-
-fn first_non_empty(sources: Vec<Vec<Msg>>) -> Vec<Msg> {
-    sources
-        .into_iter()
-        .find(|m| !m.is_empty())
-        .unwrap_or_default()
-}
-
-/// A message event: the fields of the message are its attributes, a choice's under `message`.
-/// Fields that are not text may come as JSON text.
-fn event_msgs(attrs: &[(String, Value)], role: &str) -> Vec<Msg> {
-    let mut m = serde_json::json!({ "role": role });
-    for (k, v) in attrs {
-        let json = match k.as_str() {
-            "message" => json_of(v).filter(Json::is_object),
-            "tool_calls" | "content" if role != "tool" => json_of(v).filter(Json::is_array),
-            _ => None,
-        };
-        m[k] = json.unwrap_or_else(|| to_json(v));
+    let j = json_of(v).unwrap_or_else(|| to_json(v));
+    match source {
+        "ai.response.text" | "ai.response.object" => vec![Msg::new(role, &json_text(&to_json(v)))],
+        "ai.response.toolCalls" => {
+            let mut calls = message(&json!({ "tool_calls": json_of(v) }), role);
+            calls.retain(|m| m.other.is_empty());
+            calls
+        }
+        "events" | "all_messages_events" => logfire(&j, input),
+        _ => {
+            let mut msgs = msgs_from_json(&j, role);
+            // (the name says what these are, so a role may be missing)
+            if msgs.is_empty() && source.ends_with(".messages") {
+                msgs = items(&j).iter().flat_map(|m| message(m, role)).collect();
+            }
+            msgs
+        }
     }
-    message(
-        m.get("message").filter(|m| m.is_object()).unwrap_or(&m),
-        role,
-    )
 }
 
-/// Pydantic AI's lists of message events (`events` on a model request, `all_messages_events`
-/// on a run): items named by `event.name` (`gen_ai.choice` is the answer), or, unnamed, input
-/// messages then the answer (the trailing assistant messages).
-fn logfire_split(span: &Span) -> (Vec<Msg>, Vec<Msg>) {
-    let kv = &span.attributes;
-    let Some(Json::Array(items)) = ["events", "all_messages_events"]
-        .iter()
-        .find_map(|k| json_of(attr(kv, k)?))
-    else {
-        return (vec![], vec![]);
-    };
-    let named = |i: &Json| {
-        i.get("event.name")
-            .and_then(Json::as_str)
-            .map(str::to_string)
-    };
-    if items.iter().any(|i| named(i).is_some()) {
-        let (out, inp): (Vec<&Json>, Vec<&Json>) = items
-            .iter()
-            .partition(|i| named(i).as_deref() == Some("gen_ai.choice"));
-        let msgs = |v: Vec<&Json>, role: &str| {
-            v.into_iter()
-                .flat_map(|j| msgs_from_json(j, role))
-                .collect()
-        };
-        return (msgs(inp, "user"), msgs(out, "assistant"));
-    }
-    let all = msgs_from_json(&Json::Array(items), "user");
-    let cut = all
-        .iter()
-        .rposition(|m| m.role != "assistant")
-        .map_or(0, |i| i + 1);
-    let (i, o) = all.split_at(cut);
-    (i.to_vec(), o.to_vec())
+/// A side's messages, from the best source that has any.
+fn messages(span: &Span, input: bool) -> Vec<Msg> {
+    let mut read = sources(input).iter().map(|n| msgs_in(span, n, input));
+    read.find(|m| !m.is_empty()).unwrap_or_default()
 }
 
 /// The messages sent to the model, from whichever shape holds them.
 pub fn input_messages(span: &Span) -> Vec<Msg> {
-    let kv = &span.attributes;
-    let events: Vec<Msg> = (span.events.iter())
-        .filter_map(|e| {
-            let role = e.name.strip_prefix("gen_ai.")?.strip_suffix(".message")?;
-            ["system", "user", "assistant", "tool"]
-                .contains(&role)
-                .then(|| event_msgs(&e.attributes, role))
-        })
-        .flatten()
-        .collect();
-    let mut input = first_non_empty(vec![
-        json_msgs(kv, "gen_ai.input.messages", "user"),
-        indexed(kv, "gen_ai.prompt", "user"),
-        indexed(kv, "llm.input_messages", "user"),
-        events,
-        json_msgs(kv, "langfuse.observation.input", "user"),
-        json_msgs(kv, "ai.prompt.messages", "user"),
-        json_msgs(kv, "ai.prompt", "user"),
-        logfire_split(span).0,
-        json_msgs(kv, "input.value", "user"),
-        json_msgs(kv, "traceloop.entity.input", "user"),
-    ]);
+    let mut msgs = messages(span, true);
     // GenAI semconv >= 1.37 carries system instructions beside `gen_ai.input.messages`.
-    if !input.first().is_some_and(|m| m.role == "system") {
-        let mut sys = json_msgs(kv, "gen_ai.system_instructions", "system");
-        if !sys.is_empty() {
-            sys.extend(input);
-            input = sys;
-        }
+    if msgs.first().is_none_or(|m| m.role != "system")
+        && let Some(v) = attr(&span.attributes, "gen_ai.system_instructions")
+    {
+        let j = json_of(v).unwrap_or_else(|| to_json(v));
+        msgs.splice(0..0, msgs_from_json(&j, "system"));
     }
-    input
+    msgs
 }
 
 /// The model's answer, from whichever shape holds it.
 pub fn output_messages(span: &Span) -> Vec<Msg> {
-    let kv = &span.attributes;
-    let choices: Vec<Msg> = (span.events.iter())
-        .filter(|e| e.name == "gen_ai.choice")
-        .flat_map(|e| event_msgs(&e.attributes, "assistant"))
-        .collect();
-    let vercel = serde_json::json!({
-        "content": attr(kv, "ai.response.text").or(attr(kv, "ai.response.object")).map(to_json),
-        "tool_calls": attr(kv, "ai.response.toolCalls").and_then(json_of),
-    });
-    first_non_empty(vec![
-        json_msgs(kv, "gen_ai.output.messages", "assistant"),
-        indexed(kv, "gen_ai.completion", "assistant"),
-        indexed(kv, "llm.output_messages", "assistant"),
-        choices,
-        json_msgs(kv, "langfuse.observation.output", "assistant"),
-        message(&vercel, "assistant"),
-        logfire_split(span).1,
-        json_msgs(kv, "output.value", "assistant"),
-        json_msgs(kv, "traceloop.entity.output", "assistant"),
-    ])
+    let mut msgs = messages(span, false);
+    // The Vercel AI SDK carries tool calls beside the text.
+    if let [m] = &mut msgs[..]
+        && m.calls.is_empty()
+        && let Some(c) = msgs_in(span, "ai.response.toolCalls", false).pop()
+    {
+        m.calls = c.calls;
+    }
+    msgs
 }
 
 fn operation(kv: &[(String, Value)]) -> Option<String> {
@@ -691,7 +765,8 @@ impl GenAi {
                 "execute_tool",
                 &["gen_ai.tool.name", "tool.name", "ai.toolCall.name"],
             ),
-            has_content: !input_messages(span).is_empty() || !output_messages(span).is_empty(),
+            has_content: (input_messages(span).iter().chain(&output_messages(span)))
+                .any(Msg::has_content),
             error: span.status_code == 2
                 || error_type.is_some()
                 || (pi
@@ -721,7 +796,6 @@ impl GenAi {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use otlp::Event;
 
     fn s(v: &str) -> Value {
         Value::Str(v.into())
@@ -1036,11 +1110,6 @@ mod tests {
         assert_eq!((odd.len(), odd[0].other.len()), (1, 1));
         // GenAI semconv's events: a result's id is `id`, and its text is not parsed.
         let mut events = span(vec![]);
-        let event = |name: &str, kv: Vec<(&str, Value)>| Event {
-            name: name.into(),
-            attributes: span(kv).attributes,
-            ..Event::default()
-        };
         let calls =
             r#"[{"id":"c1","type":"function","function":{"name":"find","arguments":"{}"}}]"#;
         events.events = vec![
@@ -1077,10 +1146,225 @@ mod tests {
         assert_eq!(output_messages(&oi), [want]);
     }
 
-    /// Why: a list flattened to attributes is read in the order of its numbers, and a key made
-    /// to nest without end, or data that only looks like a part, breaks nothing.
+    fn event(name: &str, kv: Vec<(&str, Value)>) -> Event {
+        Event {
+            name: name.into(),
+            attributes: span(kv).attributes,
+            ..Event::default()
+        }
+    }
+
+    fn sent(json: &str) -> Vec<Msg> {
+        input_messages(&span(vec![("langfuse.observation.input", s(json))]))
+    }
+
+    /// Why: anyone who can send a span chooses how many calls it holds; the time to read them
+    /// must grow with their number and not with its square (that took a minute here).
     #[test]
-    fn flattened_lists_and_odd_values_are_read_safely() {
+    fn many_tool_calls_are_read_in_linear_time() {
+        let calls = |kind: &str| {
+            let one = |i| format!(r#"{{"type":"{kind}","id":"{i:08}","name":"f"}}"#);
+            (0..100_000).map(one).collect::<Vec<_>>().join(",")
+        };
+        let (parts, listed) = (calls("tool_use"), calls("function"));
+        let started = std::time::Instant::now();
+        let read = sent(&format!(
+            r#"[{{"role":"assistant","content":[{parts}]}},{{"role":"assistant","content":[{parts}],"tool_calls":[{listed}]}}]"#
+        ));
+        let took = started.elapsed();
+        assert_eq!(
+            (read[0].calls.len(), read[1].calls.len()),
+            (100_000, 100_000)
+        );
+        assert!(took.as_secs() < 10, "{took:?}");
+    }
+
+    /// Why: a tool's result is the text its API wrapped in a list of text parts, or else the
+    /// tool's own data, which is not ours to take apart; and its id is the call's, not the
+    /// message's.
+    #[test]
+    fn a_tool_result_is_its_text_or_its_data() {
+        let result = |text: &str| Msg {
+            answers: Some("c1".into()),
+            ..Msg::new("tool", text)
+        };
+        for (content, want) in [
+            (
+                r#"[{"type":"text","text":"It is"},{"type":"text","text":"sunny"}]"#,
+                "It is\nsunny",
+            ),
+            (r#"[{"text":"sunny"}]"#, "sunny"),
+            (
+                r#"[{"text":"sunny","temp":20}]"#,
+                r#"[{"temp":20,"text":"sunny"}]"#,
+            ),
+            (r#"["a","b"]"#, r#"["a","b"]"#),
+            (
+                r#"{"type":"json","value":{"a":1}}"#,
+                r#"{"type":"json","value":{"a":1}}"#,
+            ),
+            (r#"{"0":"a"}"#, r#"{"0":"a"}"#),
+            (r#""sunny""#, "sunny"),
+        ] {
+            let openai = format!(r#"[{{"role":"tool","tool_call_id":"c1","content":{content}}}]"#);
+            assert_eq!(sent(&openai), [result(want)], "{openai}");
+            let anthropic = format!(
+                r#"[{{"role":"user","content":[{{"type":"tool_result","tool_use_id":"c1","content":{content}}}]}}]"#
+            );
+            assert_eq!(sent(&anthropic), [result(want)], "{anthropic}");
+        }
+        let vercel = r#"[{"role":"tool","id":"msg-9","content":[{"type":"tool-result","toolCallId":"c1","result":"sunny"}]}]"#;
+        assert_eq!(sent(vercel), [result("sunny")]);
+    }
+
+    /// Why: SDKs write a message event's body in different ways (Strands a list of parts, others
+    /// the whole message), and Azure AI Inference under a name of its own, which is not read.
+    #[test]
+    fn a_message_event_is_read_from_the_body_it_has() {
+        let read = |name: &str, kv: Vec<(&str, Value)>| {
+            let mut sp = span(vec![]);
+            sp.events = vec![event(name, kv)];
+            let has_content = GenAi::of(&sp, None).has_content;
+            (
+                [input_messages(&sp), output_messages(&sp)].concat(),
+                has_content,
+            )
+        };
+        let (user, choice) = ("gen_ai.user.message", "gen_ai.choice");
+        let hi = Msg::new("user", "hi");
+        for content in [
+            "hi",
+            r#"[{"text": "hi"}]"#,
+            r#"{"role": "user", "content": "hi"}"#,
+        ] {
+            assert_eq!(
+                read(user, vec![("content", s(content))]),
+                (vec![hi.clone()], true)
+            );
+        }
+        // (what a user typed is text, though it may be JSON)
+        for text in ["42", "[1, 2]", r#"{"a": 1}"#] {
+            let want = vec![Msg::new("user", text)];
+            assert_eq!(read(user, vec![("content", s(text))]).0, want);
+        }
+        let strands = r#"[{"text": "Let me look"}, {"toolUse": {"name": "find"}}]"#;
+        let want = Msg {
+            other: vec![json!({"toolUse": {"name": "find"}})],
+            ..Msg::new("assistant", "Let me look")
+        };
+        assert_eq!(read(choice, vec![("message", s(strands))]).0, [want]);
+        let bare = r#"{"content": "yo"}"#;
+        let yo = Msg::new("assistant", "yo");
+        assert_eq!(read(choice, vec![("message", s(bare))]).0, [yo]);
+        let azure = r#"{"message": {"content": "yo"}, "index": 0}"#;
+        for (name, kv) in [
+            (choice, vec![("gen_ai.event.content", s(azure))]),
+            (user, vec![("gen_ai.system", s("openai"))]),
+            (choice, vec![("message", s(r#"{"role":"assistant"}"#))]),
+        ] {
+            assert_eq!(read(name, kv.clone()), (vec![], false), "{kv:?}");
+        }
+        // (with content capture off, an event may still name the call)
+        let named = r#"{"role":"assistant","tool_calls":[{"id":"c1","type":"function","function":{"name":"find"}}]}"#;
+        let (msgs, has_content) = read(choice, vec![("message", s(named))]);
+        assert_eq!((&*msgs[0].calls[0].name, has_content), ("find", false));
+        let (msgs, has_content) = read("gen_ai.tool.message", vec![("id", s("c1"))]);
+        assert_eq!(
+            (msgs[0].answers.as_deref(), has_content),
+            (Some("c1"), false)
+        );
+    }
+
+    /// Why: a span's input and output may be anything. Only a value with a role, a known part
+    /// or a wrapper of messages is one; read as one, any other would lose what is not text.
+    #[test]
+    fn data_is_not_read_as_messages() {
+        for data in [
+            r#"{"message":"Order confirmed","order_id":"A-17"}"#,
+            r#"{"answer":"It ships","tool_calls":3}"#,
+            r#"{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"systemInstruction":{"parts":[{"text":"Be brief"}]}}"#,
+            r#"[{"content":"doc1","score":0.9},{"id":7,"score":0.1}]"#,
+            r#"{"system":"prod","messages":[{"subject":"Hi","text":"Dear Ann"}]}"#,
+            r#"["A-17",3]"#,
+            r#"{"role":"admin","name":"Ann"}"#,
+            r#"{"type":"order","total":3}"#,
+            "[1,null]",
+            "[]",
+            "3",
+            "{}",
+        ] {
+            assert_eq!(sent(data), [], "{data}");
+        }
+    }
+
+    /// Why: a message reads as what was said, once, by whoever said it, in every spelling.
+    #[test]
+    fn a_message_reads_as_what_was_said() {
+        let (user, assistant) = (|t| Msg::new("user", t), |t| Msg::new("assistant", t));
+        for (json, want) in [
+            // (the AI SDK's UI messages hold the text and its parts)
+            (
+                r#"[{"role":"assistant","content":"Let me check.It ships.","parts":[{"type":"text","text":"Let me check."},{"type":"text","text":"It ships."}]}]"#,
+                assistant("Let me check.It ships."),
+            ),
+            (
+                r#"[{"role":"user","content":[{"type":"text","text":{"value":"hi","annotations":[]}}]}]"#,
+                user("hi"),
+            ),
+            (r#"[{"role":"user","content":42}]"#, user("42")),
+            (r#"{"type":"human","content":"hi"}"#, user("hi")),
+            (r#"{"type":"ai","content":"yo"}"#, assistant("yo")),
+            (r#"{"prompt":"hi"}"#, user("hi")),
+            (
+                r#"{"message":{"role":"assistant","content":"yo"}}"#,
+                assistant("yo"),
+            ),
+        ] {
+            assert_eq!(sent(json), [want], "{json}");
+        }
+        // (the name of the attribute says what these are)
+        let parts = r#"[{"parts":[{"type":"text","content":"hi"}]}]"#;
+        let sp = span(vec![("gen_ai.input.messages", s(parts))]);
+        assert_eq!(input_messages(&sp), [user("hi")]);
+        let sp = span(vec![("gen_ai.completion.0.content", Value::Int(42))]);
+        assert_eq!(output_messages(&sp), [assistant("42")]);
+        // What has a role and nothing that can be read goes along whole.
+        let refusal = json!({"role": "assistant", "refusal": "No"});
+        let refused = Msg {
+            other: vec![refusal.clone()],
+            ..assistant("")
+        };
+        let read = sent(&json!([{"role": "user", "content": "hi"}, refusal]).to_string());
+        assert_eq!(read, [user("hi"), refused]);
+        // Langfuse's LangChain handler lists the tools the model may call as messages.
+        let tool = r#"{"function":{"description":"Finds","name":"find"},"type":"function"}"#;
+        let read = sent(&format!(r#"[{{"role":"tool","content":{tool}}}]"#));
+        let offered = Msg {
+            other: vec![serde_json::from_str(tool).unwrap()],
+            ..Msg::new("tool", "")
+        };
+        assert_eq!(read, [offered]);
+    }
+
+    /// Why: the Vercel AI SDK lists its calls beside the answer, which another attribute may hold.
+    #[test]
+    fn calls_beside_an_answer_join_it() {
+        let answer = r#"[{"role":"assistant","content":[{"type":"text","text":"yo"},{"type":"image","image":"x"}]}]"#;
+        let read = output_messages(&span(vec![
+            ("langfuse.observation.output", s(answer)),
+            (
+                "ai.response.toolCalls",
+                s(r#"[{"toolCallId":"c1","toolName":"find"}]"#),
+            ),
+        ]));
+        assert_eq!((&*read[0].text, read[0].other.len()), ("yo", 1));
+        assert_eq!(read[0].calls[0].name, "find");
+    }
+
+    /// Why: a list flattened to attributes is read in the order of its numbers, and a key made
+    /// to nest without end breaks nothing.
+    #[test]
+    fn flattened_lists_are_read_in_order_and_safely() {
         let mut sp = span(vec![]);
         for i in (0..12).rev() {
             let k = format!("gen_ai.prompt.{i}.content");
@@ -1090,10 +1374,6 @@ mod tests {
         sp.attributes.push((deep, s("y")));
         let texts: Vec<String> = input_messages(&sp).into_iter().map(|m| m.text).collect();
         assert_eq!(texts, (0..12).map(|i| i.to_string()).collect::<Vec<_>>());
-        for data in [r#"{"type":"order","total":3}"#, "[1,null]", "[]", "3", "{}"] {
-            let sp = span(vec![("input.value", s(data))]);
-            assert!(input_messages(&sp).is_empty(), "{data}");
-        }
     }
 
     fn pi(name: &str, attrs: Vec<(&str, Value)>) -> Span {

@@ -6,14 +6,17 @@
 //! What a mapping claims, and so keeps: the operation, provider (where the dialect has a
 //! place for it), models, token counts, cost, conversation id, each message's role, text, tool
 //! calls (id, name, arguments) and tool results, and a tool span's arguments and result.
-//! A message's other parts (an image, reasoning) go along as the source's JSON. What it does not
-//! keep: a message's other fields, `name` and `finish_reason` among them (docs/routing.md).
+//! A message's other parts (an image, reasoning, a call in Bedrock's or Gemini's shape) go along
+//! as the source's JSON, and an input or output that is not messages moves whole or stays. What it
+//! does not keep: a message's other fields, `name` and `finish_reason` among them
+//! (docs/routing.md).
 use otlp::{Event, Span, Value};
 use serde::{Deserialize, Serialize, de::IgnoredAny};
 use serde_json::json;
 
 use crate::normalize::{
-    GenAi, Json, Msg, ToolCall, attr, input_messages, json_text, output_messages, to_json,
+    EVENTS, GenAi, Json, Msg, ToolCall, attr, event_msgs, input_messages, json_text, msgs_in,
+    output_messages, sources, to_json,
 };
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -76,49 +79,12 @@ fn has(span: &Span, name: &str) -> bool {
     span.attributes.iter().any(|(k, _)| holds(k, name))
 }
 
-/// Removes what holds a side's messages in any convention but `keep`, once a mapping has read
-/// them.
+/// Removes what a side's messages were read from, but `keep`; what was not read stays.
 fn strip(span: &mut Span, input: bool, keep: Option<&str>) {
-    let names: &[&str] = if input {
-        &[
-            "gen_ai.input.messages",
-            "gen_ai.prompt",
-            "llm.input_messages",
-            "input.value",
-            "ai.prompt",
-            "ai.prompt.messages",
-            "langfuse.observation.input",
-            "traceloop.entity.input",
-        ]
-    } else {
-        &[
-            "gen_ai.output.messages",
-            "gen_ai.completion",
-            "llm.output_messages",
-            "output.value",
-            "ai.response.text",
-            "ai.response.object",
-            "ai.response.toolCalls",
-            "langfuse.observation.output",
-            "traceloop.entity.output",
-        ]
-    };
-    span.attributes
-        .retain(|(k, _)| keep == Some(k) || !names.iter().any(|n| holds(k, n)));
-    span.events.retain(|e| {
-        let is_in = e.name.starts_with("gen_ai.") && e.name.ends_with(".message");
-        !(if input {
-            is_in
-        } else {
-            e.name == "gen_ai.choice"
-        })
-    });
-    // (Pydantic AI's lists hold both sides; once either is rewritten they are no longer true)
-    let pydantic = |k: &str, v: &Value| {
-        matches!(k, "events" | "all_messages_events")
-            && matches!(v, Value::Str(s) if s.contains("gen_ai."))
-    };
-    span.attributes.retain(|(k, v)| !pydantic(k, v));
+    let mut read = sources(input).to_vec();
+    read.retain(|n| keep != Some(n) && !msgs_in(span, n, input).is_empty());
+    (span.attributes).retain(|(k, _)| !read.iter().any(|n| holds(k, n)));
+    (span.events).retain(|e| event_msgs(e, input).is_empty());
 }
 
 fn json_str(j: Json) -> Value {
@@ -163,12 +129,18 @@ fn side(
             "traceloop.entity.output",
         ]
     };
-    let found = (span.attributes.iter_mut()).find(|(k, _)| from.contains(&k.as_str()));
-    if let Some((k, v)) = found {
+    let kv = &mut span.attributes;
+    if let Some(at) = (from.iter()).find_map(|n| kv.iter().position(|(k, _)| k == n)) {
+        let (k, v) = &mut kv[at];
         *k = raw.into();
         if matches!(v, Value::Array(_) | Value::Map(_)) {
             *v = json_str(to_json(v));
         }
+        return;
+    }
+    // (Strands Agents writes them as events, which stay: they also hold the call's id)
+    if let [m] = &msgs_in(span, EVENTS, input)[..] {
+        put(span, raw, Value::Str(json_text(&content(m))));
     }
 }
 
@@ -181,18 +153,28 @@ fn content(m: &Msg) -> Json {
     text.into_iter().chain(m.other.iter().cloned()).collect()
 }
 
-/// A message as OpenAI's chat API has it, where Langfuse finds the tool calls.
-fn chat(m: &Msg) -> Json {
-    let mut j = json!({"role": m.role, "content": content(m)});
-    if !m.calls.is_empty() {
-        j["tool_calls"] = (m.calls.iter())
-            .map(|c| json!({"id": c.id, "type": "function", "function": {"name": c.name, "arguments": c.args}}))
-            .collect();
-    }
-    if let Some(id) = &m.answers {
-        j["tool_call_id"] = id.as_str().into();
+/// A JSON object without the keys that have no value: to Langfuse, a call whose `id` is null is
+/// not a call.
+fn object(mut j: Json) -> Json {
+    if let Json::Object(o) = &mut j {
+        o.retain(|_, v| !v.is_null());
     }
     j
+}
+
+/// A message as OpenAI's chat API has it, where Langfuse finds the tool calls.
+fn chat(m: &Msg) -> Json {
+    let call = |c: &ToolCall| {
+        let function = object(json!({"name": c.name, "arguments": c.args}));
+        object(json!({"id": c.id, "type": "function", "function": function}))
+    };
+    let calls = (!m.calls.is_empty()).then(|| m.calls.iter().map(call).collect::<Json>());
+    object(json!({
+        "role": m.role,
+        "content": content(m),
+        "tool_calls": calls,
+        "tool_call_id": m.answers,
+    }))
 }
 
 /// A message as GenAI semconv ≥ 1.37 has it.
@@ -201,8 +183,9 @@ fn semconv(m: &Msg) -> Json {
         Some(id) => Some(json!({"type": "tool_call_response", "id": id, "response": m.text})),
         None => (!m.text.is_empty()).then(|| json!({"type": "text", "content": m.text})),
     };
-    let calls = (m.calls.iter())
-        .map(|c| json!({"type": "tool_call", "id": c.id, "name": c.name, "arguments": c.args}));
+    let calls = (m.calls.iter()).map(|c| {
+        object(json!({"type": "tool_call", "id": c.id, "name": c.name, "arguments": c.args}))
+    });
     let parts = text.into_iter().chain(calls).chain(m.other.iter().cloned());
     json!({"role": m.role, "parts": parts.collect::<Json>()})
 }
@@ -892,7 +875,10 @@ mod tests {
         let agent = Span {
             attributes: vec![
                 ("openinference.span.kind".into(), s("AGENT")),
-                ("output.value".into(), s(r#"{"type":"order","total":3}"#)),
+                (
+                    "output.value".into(),
+                    s(r#"{"message":"Order confirmed","tool_calls":3}"#),
+                ),
             ],
             ..Span::default()
         };
@@ -903,7 +889,141 @@ mod tests {
             (Mapping::GenaiLegacy, "output.value"),
         ] {
             let out = map.apply(agent.clone()).unwrap();
-            assert_eq!(get(&out, k), r#"{"type":"order","total":3}"#, "{map:?}");
+            assert_eq!(
+                get(&out, k),
+                r#"{"message":"Order confirmed","tool_calls":3}"#,
+                "{map:?}"
+            );
+        }
+    }
+
+    /// Why: a tool span's arguments and result are under the names of whichever SDK ran it.
+    #[test]
+    fn a_tool_span_s_arguments_and_result_move_from_every_name() {
+        for (input, output) in [
+            ("gen_ai.tool.call.arguments", "gen_ai.tool.call.result"),
+            ("ai.toolCall.args", "ai.toolCall.result"),
+            ("input.value", "output.value"),
+            ("langfuse.observation.input", "langfuse.observation.output"),
+            ("traceloop.entity.input", "traceloop.entity.output"),
+        ] {
+            let sp = Span {
+                attributes: vec![
+                    ("gen_ai.operation.name".into(), s("execute_tool")),
+                    (input.into(), s(r#"{"a": 1}"#)),
+                    (output.into(), s("sunny")),
+                ],
+                ..Span::default()
+            };
+            for (map, to_input, to_output) in [
+                (Mapping::OpenInference, "input.value", "output.value"),
+                (
+                    Mapping::Langfuse,
+                    "langfuse.observation.input",
+                    "langfuse.observation.output",
+                ),
+                (
+                    Mapping::Genai137,
+                    "gen_ai.tool.call.arguments",
+                    "gen_ai.tool.call.result",
+                ),
+            ] {
+                let out = map.apply(sp.clone()).unwrap();
+                assert_eq!(get(&out, to_input), r#"{"a": 1}"#, "{input} {map:?}");
+                assert_eq!(get(&out, to_output), "sunny", "{output} {map:?}");
+                assert_eq!(attr(&out.attributes, input).is_some(), input == to_input);
+            }
+        }
+    }
+
+    /// Why: Strands Agents writes what a tool was given and what it returned as events.
+    #[test]
+    fn a_tool_span_s_events_are_its_input_and_output() {
+        let sp = Span {
+            attributes: vec![("gen_ai.operation.name".into(), s("execute_tool"))],
+            events: vec![
+                message_event(
+                    "gen_ai.tool.message",
+                    1,
+                    vec![("content".into(), s(r#"{"a": 1}"#)), ("id".into(), s("c1"))],
+                ),
+                message_event(
+                    "gen_ai.choice",
+                    2,
+                    vec![
+                        ("message".into(), s(r#"[{"text": "sunny"}]"#)),
+                        ("id".into(), s("c1")),
+                    ],
+                ),
+            ],
+            ..Span::default()
+        };
+        let out = Mapping::OpenInference.apply(sp.clone()).unwrap();
+        assert_eq!(get(&out, "input.value"), r#"{"a": 1}"#);
+        assert_eq!(get(&out, "input.mime_type"), "application/json");
+        assert_eq!(get(&out, "output.value"), "sunny");
+        let out = Mapping::Langfuse.apply(sp).unwrap();
+        assert_eq!(get(&out, "langfuse.observation.input"), r#"{"a": 1}"#);
+        assert_eq!(get(&out, "langfuse.observation.output"), "sunny");
+    }
+
+    /// Why: a mapping may remove only what it wrote again. What it could not read (a list the SDK
+    /// cut short, an event whose body has another name, data beside the messages) stays.
+    #[test]
+    fn what_was_not_read_stays() {
+        let cut = r#"[{"toolCallId":"c1","toolName":"find","input":"{\"a\":1"#;
+        let mut sp = source(3, "gpt-4o", 3, 4, &[], &Msg::new("assistant", "yo"), "c1");
+        put(&mut sp, "ai.response.toolCalls", s(cut));
+        put(&mut sp, "output.value", s(r#"{"order_id":"A-17"}"#));
+        let azure = (
+            "gen_ai.event.content".into(),
+            s(r#"{"message":{"content":"yo"}}"#),
+        );
+        sp.events = vec![message_event("gen_ai.choice", 1, vec![azure])];
+        for map in MAPS {
+            let out = map.apply(sp.clone()).unwrap();
+            assert_eq!(
+                output_messages(&out),
+                [Msg::new("assistant", "yo")],
+                "{map:?}"
+            );
+            assert!(
+                attr(&out.attributes, "ai.response.text").is_none(),
+                "{map:?}"
+            );
+            assert_eq!(get(&out, "ai.response.toolCalls"), cut, "{map:?}");
+            assert!(out.events.contains(&sp.events[0]), "{map:?}");
+            if map != Mapping::OpenInference {
+                assert_eq!(
+                    get(&out, "output.value"),
+                    r#"{"order_id":"A-17"}"#,
+                    "{map:?}"
+                );
+            }
+        }
+    }
+
+    /// Why: Langfuse's schema takes a call's id as a string or not at all, so one without an id
+    /// or arguments has no such keys, in every dialect.
+    #[test]
+    fn a_call_without_an_id_is_written_without_one() {
+        let now = ToolCall {
+            name: "now".into(),
+            ..ToolCall::default()
+        };
+        let out = Msg {
+            calls: vec![now],
+            ..Msg::new("assistant", "")
+        };
+        let sp = source(2, "gpt-4o", 3, 4, &[], &out, "c1");
+        for map in MAPS {
+            let mapped = map.apply(sp.clone()).unwrap();
+            assert_eq!(
+                output_messages(&mapped),
+                std::slice::from_ref(&out),
+                "{map:?}"
+            );
+            assert!(!format!("{mapped:?}").contains("null"), "{mapped:?}");
         }
     }
 
