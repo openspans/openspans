@@ -14,6 +14,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   Anthropic Messages, OpenAI Chat Completions and OpenAI Responses, streamed or not. A fuzz
   target, `derive`, covers it.
 
+## [1.0.1] - 2026-12-21
+
 ### Security
 
 - `redact.content: drop` let content through in several conventions; it now removes:
