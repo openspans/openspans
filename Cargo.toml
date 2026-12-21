@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/otlp", "crates/router", "crates/openspans"]
+members = ["crates/otlp", "crates/derive", "crates/router", "crates/openspans"]
 exclude = ["fuzz"]
 
 [workspace.package]

@@ -21,6 +21,7 @@
 //!   spans. With no `traceparent`, a session is one trace, under a root span (`root`).
 //! - **Content** (messages, system instructions, tool definitions, arguments, results) only with
 //!   `Call::content`. Sizes and names always.
+#![forbid(unsafe_code)]
 use hmac::{Hmac, Mac};
 use otlp::{Span, Value};
 use serde_json::{Value as Json, json};
@@ -904,7 +905,6 @@ fn tools(c: &Call, req: &Req, trace: [u8; 16], parent: [u8; 8]) -> Vec<Span> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::normalize::GenAi;
 
     pub(super) fn attr<'a>(s: &'a Span, k: &str) -> Option<&'a Value> {
         s.attributes.iter().find(|(n, _)| n == k).map(|(_, v)| v)
@@ -1059,12 +1059,6 @@ mod tests {
             attr(chat, "gen_ai.response.finish_reasons"),
             Some(&Value::Array(vec![Value::Str("tool_use".into())]))
         );
-        // and the router's own view of it
-        let g = GenAi::of(chat, None);
-        assert_eq!(g.input_tokens, Some(1060.0));
-        assert_eq!(g.output_tokens, Some(42.0));
-        assert_eq!(g.request_model.as_deref(), Some("claude-sonnet-4-5"));
-        assert_eq!(g.conversation_id.as_deref(), Some("acme/claude-1"));
     }
 
     /// Why: tool calls are what an agent's traces are mostly about, and an agent with no
@@ -1100,7 +1094,6 @@ mod tests {
                 .iter()
                 .all(|s| s.parent_span_id == spans[0].parent_span_id)
         );
-        assert_eq!(GenAi::of(bash, None).tool_name.as_deref(), Some("bash"));
     }
 
     /// Why: a session with no `traceparent` is one trace under one root, so sampling by trace

@@ -10,7 +10,7 @@ fuzz_target!(|data: &[u8]| {
     };
     for path in ["/v1/messages", "/v1/chat/completions", "/v1/responses"] {
         for content in [false, true] {
-            let c = router::derive::Call {
+            let c = derive::Call {
                 upstream: "anthropic",
                 path,
                 request,
@@ -23,7 +23,7 @@ fuzz_target!(|data: &[u8]| {
                 content,
                 ..Default::default()
             };
-            let _ = router::derive::call(&c);
+            let _ = derive::call(&c);
         }
     }
 });
