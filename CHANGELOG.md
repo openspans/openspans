@@ -7,6 +7,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Security
 
+- A `failover` or `dead_letter` destination no longer gets what its own routes hide from it. It got
+  the spans as the failing destination would have, so a destination that drops content was sent
+  prompts whenever it stood in for one that does not.
+
+### Security
+
 - `redact.content: drop` let content through in several conventions; it now removes:
   - log records' content attributes, as an event's: a Claude Code conversation with
     `OTEL_LOG_RAW_API_BODIES` (its `body` attribute) passed through whole, and so did Claude Code's

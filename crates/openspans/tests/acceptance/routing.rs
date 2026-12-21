@@ -599,3 +599,31 @@ async fn sampler_warns_once_when_decisions_stop_fitting() {
     }
     assert_eq!(r.log().matches("sampler decision cache full").count(), 1);
 }
+
+/// What a destination's own routes hide from it stays hidden when it takes another's spans: a
+/// failover and a dead letter get the prompt only if their own routes would let it through.
+#[tokio::test]
+async fn a_failover_and_a_dead_letter_keep_their_own_redaction() {
+    let primary = Destination::start(Answer::Status(503)).await;
+    let refusing = Destination::start(Answer::Status(400)).await;
+    let bare = Destination::start(Answer::Ok).await;
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "destinations:\n{}{}{}transforms:\n  bare: {{redact: {{content: drop, attributes: [team]}}, set: {{env: prod}}}}\nrouting:\n  routes:\n    - {{name: whole, to: [primary, refusing]}}\n    - {{name: bare, to: [bare], transforms: [bare], when: {{environment: staging}}}}\n",
+            dest("primary", &primary, "    failover: [bare]\n    breaker: {failures: 1, cooldown: 60s}\n"),
+            dest("refusing", &refusing, "    dead_letter: bare\n"),
+            dest("bare", &bare, "")
+        ))
+    })
+    .await;
+    let mut sp = llm(1, "gpt-4o", "production", "PROMPT");
+    sp.attributes.push(("team".into(), s("search")));
+    router.send(&[sp]).await;
+    wait_until("both copies", || bare.received() == 2).await;
+    for got in bare.spans.lock().unwrap().iter() {
+        assert!(!format!("{got:?}").contains("PROMPT"), "{got:?}");
+        assert_eq!(attr(got, "team"), None);
+        assert_eq!(attr(got, "gen_ai.request.model"), Some(s("gpt-4o")));
+        assert_eq!(attr(got, "env"), None, "only what hides");
+    }
+}

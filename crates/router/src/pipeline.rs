@@ -1079,8 +1079,9 @@ fn build(
         })
         .collect();
     // (failover and dead letter name siblings: linked once all exist, and relinked on reload)
-    for d in deliveries.values() {
-        d.link_arcs(&deliveries);
+    let rules = cfg.routing.compile(&cfg.transforms);
+    for (name, d) in &deliveries {
+        d.link_arcs(&deliveries, rules.hides(name));
     }
     let logs = (sinks.iter())
         .filter_map(|(name, sink)| {
@@ -1112,7 +1113,7 @@ fn build(
         })
         .collect();
     State {
-        rules: cfg.routing.compile(&cfg.transforms),
+        rules,
         maps: maps(cfg),
         deliveries,
         sinks,
