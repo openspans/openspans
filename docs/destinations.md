@@ -69,15 +69,15 @@ A preset may set the destination's `map:` (only `raindrop` does); the destinatio
 
 | Preset | Fields | Endpoint | Notes | Status |
 |---|---|---|---|---|
-| `langfuse` | `public_key`, `secret_key`, *region* eu/us, *url* | `cloud.langfuse.com/api/public/otel/v1/traces` | Basic auth, `x-langfuse-ingestion-version: 4`; pair with `map: langfuse` | verified 2026-12-17: end to end by deltapack; tier 2 smoke when secrets are set |
+| `langfuse` | `public_key`, `secret_key`, *region* eu/us, *url* | `cloud.langfuse.com/api/public/otel/v1/traces` | Basic auth, `x-langfuse-ingestion-version: 4`; pair with `map: langfuse` | verified 2026-12-21: live account, tier 2 smoke; trace read back |
 | `phoenix` | `url`, *api_key* | `{url}/v1/traces` | Bearer if a key | verified 2026-12-17: container in e2e and smoke test |
 | `arize_ax` | `space_id`, `api_key` | `otlp.arize.com/v1/traces` | headers `arize-space-id`, `authorization` (the key, no scheme); pair with `map: openinference` | unverified as of 2026-12-17: docs read 16 Dec 2026; tier 2 smoke when secrets are set |
-| `langsmith` | `api_key`, *region* us/eu, *project* | `api.smith.langchain.com/otel/v1/traces` | `x-api-key`, `Langsmith-Project` | unverified as of 2026-12-17: docs read; tier 2 smoke when secrets are set |
-| `braintrust` | `api_key`, `project_id` | `api.braintrust.dev/otel/v1/traces` | Bearer, `x-bt-parent: project_id:…` | unverified as of 2026-12-17: docs read; tier 2 smoke when secrets are set |
+| `langsmith` | `api_key`, *region* us/eu, *project* | `api.smith.langchain.com/otel/v1/traces` | `x-api-key`, `Langsmith-Project` | verified 2026-12-21: live account, tier 2 smoke; not read back |
+| `braintrust` | `api_key`, `project_id` | `api.braintrust.dev/otel/v1/traces` | Bearer, `x-bt-parent: project_id:…` | verified 2026-12-21: live account, tier 2 smoke; not read back |
 | `opik` | `api_key`, *project*, *workspace*, *url* | `www.comet.com/opik/api/v1/private/otel/v1/traces` | self-hosted: `url: http://host:5173` | unverified as of 2026-12-17: docs read; tier 2 smoke when secrets are set |
 | `weave` | `api_key` | `trace.wandb.ai/otel/v1/traces` | **protobuf only**; header `wandb-api-key` | unverified as of 2026-12-17: docs read; tier 2 smoke when secrets are set |
 | `mlflow` | `url`, `experiment_id` | `{url}/v1/traces` | MLflow 3.6+ | unverified as of 2026-12-17: docs read; tier 2 smoke when secrets are set |
-| `logfire` | `api_key`, *region* us/eu | `logfire-{region}.pydantic.dev/v1/traces` | write token | unverified as of 2026-12-17: docs read; tier 2 smoke when secrets are set |
+| `logfire` | `api_key`, *region* us/eu | `logfire-{region}.pydantic.dev/v1/traces` | write token | verified 2026-12-21: live account, tier 2 smoke; not read back |
 | `traceloop` | `api_key` | `api.traceloop.com/v1/traces` | Bearer | unverified as of 2026-12-17: docs read; tier 2 smoke when secrets are set |
 | `laminar` | `api_key` | `api.lmnr.ai/v1/traces` | Bearer | unverified as of 2026-12-17: docs read; tier 2 smoke when secrets are set |
 | `datadog` | `api_key`, *site* | `otlp.{site}/v1/traces` | `dd-api-key`, `compute_stats: true` (Datadog computes no trace metrics without it; `headers: {compute_stats: "false"}` turns it off); **15 MiB** body cap (split) | unverified as of 2026-12-17: docs read 16 Dec 2026; intake host not listed by Datadog; tier 2 smoke when secrets are set |
