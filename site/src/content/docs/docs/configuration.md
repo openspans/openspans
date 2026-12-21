@@ -148,7 +148,7 @@ transforms:
       content: drop                     # or keep (the default): only known metadata and numbers stay
       keep: [team, app.*]               # with content: drop, your own attributes that stay too
       attributes: [user.email, secret.*] # names or globs, removed everywhere
-      patterns: [email, phone, credit_card, ssn, iban, ip, api_key, jwt, {name: order, pattern: "ORD-\\d+"}]
+      patterns: [email, phone, credit_card, ssn, iban, ip, api_key, jwt, private_key, secret, url_password, home_path, {name: order, pattern: "ORD-\\d+"}]
       allow: ["@example\\.com$"]        # a match one of these matches is kept
       with: mask                        # mask (the default) | hash | remove
       key: ${secret:pii_key}            # for with: hash

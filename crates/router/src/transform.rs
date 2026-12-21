@@ -15,6 +15,7 @@ use base64::engine::general_purpose::STANDARD;
 use otlp::{Log, Span, Value};
 use regex::Regex;
 use serde::Deserialize;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -107,8 +108,8 @@ pub struct Redact {
     #[serde(default)]
     pub attributes: Vec<String>,
     /// What is hidden in every string the span holds: a built-in (`email`, `phone`,
-    /// `credit_card`, `ssn`, `iban`, `ip`, `api_key`, `jwt`), a regular expression, or
-    /// `{name, pattern}`.
+    /// `credit_card`, `ssn`, `iban`, `ip`, `api_key`, `jwt`, `private_key`, `secret`,
+    /// `url_password`, `home_path`), a regular expression, or `{name, pattern}`.
     #[serde(default)]
     pub patterns: Vec<PatternSpec>,
     /// Regular expressions: what one matches is never hidden.
@@ -753,25 +754,46 @@ fn walk(v: &mut Value, f: &mut dyn FnMut(&mut String)) {
     }
 }
 
-/// As `walk`, for redaction: map keys are hidden too, and bytes are read as text (lossy) and
-/// become text if anything in them is hidden.
-fn walk_hide(v: &mut Value, f: &mut dyn FnMut(&mut String)) {
-    match v {
-        Value::Str(s) => f(s),
-        Value::Bytes(b) => {
-            let mut t = String::from_utf8_lossy(b).into_owned();
-            let before = t.clone();
-            f(&mut t);
-            if t != before {
-                *v = Value::Str(t);
+/// Hides what a plan's patterns find, by what a value looks like and by the name it is under.
+struct Hider<'a>(&'a Plan);
+
+impl Hider<'_> {
+    fn text(&self, t: &mut String) {
+        redact(&self.0.patterns, t, self.0.with, self.0.hash_key.as_deref());
+    }
+
+    /// An attribute, or a map's entry: its name is text too, and may say its value is a secret.
+    fn entry(&self, k: &mut String, v: &mut Value, named: Option<&Pattern>) {
+        let named = named.or_else(|| self.0.patterns.iter().find(|p| p.names(k)));
+        self.text(k);
+        self.value(v, named);
+    }
+
+    /// As `walk`, with map keys, and bytes read as text (lossy): they become text if anything in
+    /// them is hidden. `named` is the pattern that names what `v` is under.
+    fn value(&self, v: &mut Value, named: Option<&Pattern>) {
+        let hide = |s: &mut String| {
+            if let Some(p) = named
+                && let Cow::Owned(new) = p.hide_all(s, self.0.with, self.0.hash_key.as_deref())
+            {
+                *s = new;
             }
+            self.text(s);
+        };
+        match v {
+            Value::Str(s) => hide(s),
+            Value::Bytes(b) => {
+                let mut t = String::from_utf8_lossy(b).into_owned();
+                let before = t.clone();
+                hide(&mut t);
+                if t != before {
+                    *v = Value::Str(t);
+                }
+            }
+            Value::Array(a) => a.iter_mut().for_each(|v| self.value(v, named)),
+            Value::Map(m) => m.iter_mut().for_each(|(k, v)| self.entry(k, v, named)),
+            _ => {}
         }
-        Value::Array(a) => a.iter_mut().for_each(|v| walk_hide(v, f)),
-        Value::Map(m) => m.iter_mut().for_each(|(k, v)| {
-            f(k);
-            walk_hide(v, f)
-        }),
-        _ => {}
     }
 }
 
@@ -874,16 +896,13 @@ pub fn apply(plan: &Plan, mut span: Span) -> Span {
         add("router.route", Value::Str(names.join(",")));
     }
     if !plan.patterns.is_empty() {
-        let key = plan.hash_key.as_deref();
-        let mut hide = |t: &mut String| redact(&plan.patterns, t, plan.with, key);
+        let hider = Hider(plan);
+        let hide = |t: &mut String| hider.text(t);
         let kvs = (span.attributes.iter_mut().chain(resource.iter_mut()))
             .chain(span.scope.attributes.iter_mut())
             .chain(span.events.iter_mut().flat_map(|e| e.attributes.iter_mut()))
             .chain(span.links.iter_mut().flat_map(|l| l.attributes.iter_mut()));
-        kvs.for_each(|(k, v)| {
-            hide(k);
-            walk_hide(v, &mut hide)
-        });
+        kvs.for_each(|(k, v)| hider.entry(k, v, None));
         hide(&mut span.name);
         hide(&mut span.status_message);
         hide(&mut span.trace_state);
@@ -966,17 +985,16 @@ pub fn apply_log(plan: &Plan, mut log: Log) -> Log {
             .push(("router.tenant".into(), Value::Str(t.clone())));
     }
     if !plan.patterns.is_empty() {
-        let key = plan.hash_key.as_deref();
-        let mut hide = |t: &mut String| redact(&plan.patterns, t, plan.with, key);
+        let hider = Hider(plan);
+        let hide = |t: &mut String| hider.text(t);
         hide(&mut log.scope.name);
         hide(&mut log.scope.version);
         let kvs = (log.attributes.iter_mut().chain(resource.iter_mut()))
             .chain(log.scope.attributes.iter_mut());
         for (k, v) in kvs {
-            hide(k);
-            walk_hide(v, &mut hide);
+            hider.entry(k, v, None);
         }
-        walk_hide(&mut log.body, &mut hide);
+        hider.value(&mut log.body, None);
         hide(&mut log.event_name);
         hide(&mut log.severity_text);
     }
@@ -1055,6 +1073,11 @@ mod props {
             "ssn 123-45-6789 ip 10\\.0\\.0\\.[0-9]",
             "4{13,24}::[a-f]",
             "key sk-ant-api03-abcdefghijklmnopqrstuvwxyz and eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.sig-nature",
+            "[a-z ]{0,4}password[:=] ?[a-z0-9@.]{1,9}[a-z ]{0,8}",
+            r#"\{"(api_key|note)":"[a-z0-9 ]{1,9}"\}"#,
+            "(pg|https)://[a-z]{0,3}:[a-z:@]{1,6}@db/x",
+            "(/home/|/Users/)[a-z.]{1,6}(/| )[a-z]{0,4}",
+            "-----BEGIN PRIVATE KEY-----\n[A-Za-z0-9+/]{24}(\n-----END PRIVATE KEY-----)?",
         ]
     }
 
@@ -1089,16 +1112,7 @@ mod props {
         out
     }
 
-    const ALL: [&str; 8] = [
-        "email",
-        "phone",
-        "credit_card",
-        "ssn",
-        "iban",
-        "ip",
-        "api_key",
-        "jwt",
-    ];
+    use crate::pii::BUILTINS as ALL;
 
     /// Why: a schema URL names a schema, it is not content: truncation and PII redaction must
     /// leave both schema URLs of a span and of a log as they came.
