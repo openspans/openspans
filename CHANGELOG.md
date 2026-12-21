@@ -11,6 +11,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   the spans as the failing destination would have, so a destination that drops content was sent
   prompts whenever it stood in for one that does not.
 
+## [1.0.1] - 2026-12-21
+
 ### Security
 
 - `redact.content: drop` let content through in several conventions; it now removes:
