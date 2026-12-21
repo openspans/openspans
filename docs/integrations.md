@@ -54,15 +54,18 @@ tag a registry removes, makes that one job fail and name itself: re-pin it.
 
 ## Tier 2: a vendor's cloud (needs an account)
 
-One job each, tier 2 never runs on pull requests. Where the secret is not set the job **passes** and
-the summary says `skipped: <NAME> not set`. Otherwise it runs `openspans check --probe` (an empty
+One job each, tier 2 never runs on pull requests. The keys live in one 1Password Environment, which
+the job reads with `op run`: the repository holds only the secret `OP_SERVICE_ACCOUNT_TOKEN` (a
+service account that can read that Environment and nothing else) and the variable
+`OP_ENVIRONMENT_ID`. To turn an integration on, add its names below to the Environment. Where a key
+is not in it the job **passes** and the summary says `skipped: <NAME> not set`; where the Environment
+cannot be read the job fails. Otherwise it runs `openspans check --probe` (an empty
 export: the key and path are accepted), sends the same 13 spans, and requires them all `delivered`
 (the vendor answered 2xx). Only Langfuse has a read API simple enough to also fetch the trace back
 (`GET /api/public/traces/{id}`); for the others, look in the product by hand
-(`docs/release.md`). Secrets are repository **secrets**; the optional ones are repository
-**variables**.
+(`docs/release.md`).
 
-| Integration | Asserted | Secrets (required) | Variables (optional) |
+| Integration | Asserted | Required | Optional |
 |---|---|---|---|
 | `langfuse` | probe, delivered, trace read back | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | `LANGFUSE_REGION` (`eu` default, or `us`) |
 | `braintrust` | probe, delivered | `BRAINTRUST_API_KEY`, `BRAINTRUST_PROJECT_ID` | |
