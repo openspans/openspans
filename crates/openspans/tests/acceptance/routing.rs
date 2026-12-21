@@ -224,6 +224,38 @@ async fn content_drop_removes_tool_arguments_results_and_error_text() {
         .map(|(k, v)| (k.to_string(), s(v)))
         .collect(),
     });
+    let event = |name: &str, kvs: &[(&str, &str)]| otlp::Event {
+        time_ns: 1,
+        name: name.into(),
+        attributes: kvs.iter().map(|(k, v)| (k.to_string(), s(v))).collect(),
+    };
+    // Claude Code's tool span, and Strands' tool result fed back to the model
+    let mut claude_code = tool(
+        7,
+        &[
+            ("tool_name", "Bash"),
+            ("tool_input", "SECRET-13"),
+            ("full_command", "SECRET-13"),
+            ("error.message", "SECRET-14"),
+        ],
+    );
+    claude_code.events.push(event(
+        "tool.output",
+        &[
+            ("output", "SECRET-15"),
+            ("diff", "SECRET-15"),
+            ("bash_command", "SECRET-15"),
+        ],
+    ));
+    let mut strands = tool(8, &[("gen_ai.tool.name", "lookup_order")]);
+    strands.events.push(event(
+        "gen_ai.choice",
+        &[
+            ("message", "SECRET-16"),
+            ("tool.result", "SECRET-16"),
+            ("finish_reason", "tool_use"),
+        ],
+    ));
     router
         .send(&[
             // the Vercel AI SDK's tool call
@@ -274,16 +306,24 @@ async fn content_drop_removes_tool_arguments_results_and_error_text() {
                 &[("request_data", "SECRET-8"), ("response_data", "SECRET-8")],
             ),
             failed,
+            claude_code,
+            strands,
         ])
         .await;
-    wait_until("delivery", || safe.received() == 7).await;
+    wait_until("delivery", || safe.received() == 9).await;
     let got = safe.spans.lock().unwrap().clone();
     let all = format!("{got:?}");
     assert!(
         !all.contains("SECRET"),
         "content reached the destination: {all}"
     );
-    for kept in ["lookup_order", "refund", "AI_InvalidToolArgumentsError"] {
+    for kept in [
+        "lookup_order",
+        "refund",
+        "AI_InvalidToolArgumentsError",
+        "Bash",
+        "tool_use",
+    ] {
         assert!(all.contains(kept), "{kept} is not content: {all}");
     }
     assert!(

@@ -131,9 +131,9 @@ pub enum Content {
 
 /// The attributes that hold a call's content, across the conventions (GenAI semconv's
 /// opt-in ones and their older shapes, OpenInference, OpenLLMetry, Langfuse, the Vercel AI
-/// SDK, Pydantic AI, Logfire): messages, instructions, tools' definitions, arguments and
-/// results, and the error text that can quote them. Matched by name or as a prefix followed
-/// by `.`.
+/// SDK, Pydantic AI, Logfire, Strands, Claude Code): messages, instructions, tools'
+/// definitions, arguments and results, retrieved documents, and the error text that can quote
+/// them. Matched by name or as a prefix followed by `.`, on spans, events and log records.
 pub const CONTENT: &[&str] = &[
     "gen_ai.input.messages",
     "gen_ai.output.messages",
@@ -144,17 +144,45 @@ pub const CONTENT: &[&str] = &[
     "gen_ai.tool.call.result",
     "gen_ai.prompt",
     "gen_ai.completion",
+    "gen_ai.retrieval.query.text",
+    "gen_ai.retrieval.documents",
+    "gen_ai.evaluation.explanation",
     "input.value",
     "output.value",
     "llm.input_messages",
     "llm.output_messages",
     "llm.prompts",
     "llm.invocation_parameters",
+    "llm.function_call",
     "llm.tools",
+    "llm.prompt_template.template",
+    "llm.prompt_template.variables",
     "tool.description",
     "tool.parameters",
     "retrieval.documents",
+    "reranker.query",
+    "reranker.input_documents",
+    "reranker.output_documents",
+    "embedding.embeddings",
     "llm.request.functions",
+    "traceloop.entity.input",
+    "traceloop.entity.output",
+    "traceloop.prompt.template",
+    "traceloop.prompt.template_variables",
+    "mcp.request.argument",
+    "mcp.response.value",
+    "db.query.result.document",
+    // CrewAI interpolates the run's inputs into its tasks' and agents' text
+    "crewai.crew.result",
+    "crewai.crew.tasks",
+    "crewai.crew.agents",
+    "crewai.crew.tasks_output",
+    "crewai.agent.result",
+    "crewai.agent.goal",
+    "crewai.agent.backstory",
+    "crewai.task.result",
+    "crewai.task.description",
+    "crewai.task.expected_output",
     "ai.prompt",
     "ai.response.text",
     "ai.response.object",
@@ -162,13 +190,13 @@ pub const CONTENT: &[&str] = &[
     "ai.response.reasoning",
     "ai.toolCall.args",
     "ai.toolCall.result",
+    "ai.value",
+    "ai.values",
     "langfuse.observation.input",
     "langfuse.observation.output",
     "langfuse.observation.status_message",
     "langfuse.trace.input",
     "langfuse.trace.output",
-    "traceloop.entity.input",
-    "traceloop.entity.output",
     // Pydantic AI's (`events` is as broad as its name: it goes with the content, to be safe)
     "all_messages_events",
     "events",
@@ -180,18 +208,61 @@ pub const CONTENT: &[&str] = &[
     // Logfire's
     "request_data",
     "response_data",
+    // Strands'
+    "tool.result",
+    // Claude Code's
+    "user_prompt",
+    "new_context",
+    "system_reminders",
+    "system_prompt_preview",
+    "user_system_prompt",
+    "response.model_output",
+    "tool_input",
+    "full_command",
+    "bash_command",
     // an error's text quotes what failed (a stack trace repeats the message)
+    "error.message",
+    "error_message",
     "exception.message",
     "exception.stacktrace",
 ];
 
-/// An event's attributes that hold content (the message, choice and operation-details events).
-pub const EVENT_CONTENT: [&str; 4] = ["content", "message", "body", "gen_ai.event.content"];
+/// More content, as an event's or a log record's attributes only, where these generic names
+/// hold the record's text (the GenAI message events, Claude Code's and Gemini CLI's events).
+pub const EVENT_CONTENT: &[&str] = &[
+    "content",
+    "message",
+    "body",
+    "gen_ai.event.content",
+    "prompt",
+    "prompt_text",
+    "response",
+    "tool_parameters",
+    "error",
+    "output",
+    "diff",
+    "function_args",
+    "request_text",
+    "response_text",
+    "reasoning",
+    "reason",
+];
 
 pub fn is_content(k: &str) -> bool {
     CONTENT
         .iter()
         .any(|c| k == *c || k.strip_prefix(c).is_some_and(|r| r.starts_with('.')))
+}
+
+/// Where an attribute is, for what of it stays.
+#[derive(Clone, Copy, PartialEq)]
+enum At {
+    /// A span's, its scope's or a link's.
+    Span,
+    /// An event's or a log record's: its generic names (`EVENT_CONTENT`) are content too.
+    Record,
+    /// The resource's: `include_only` never takes its `service.*` and `router.*`.
+    Resource,
 }
 
 /// A destination's whole transform of a span: what every transform that applies asks, the
@@ -238,6 +309,16 @@ fn key_bytes(k: &Secret) -> Result<[u8; 32]> {
 }
 
 impl Plan {
+    /// Whether attribute `k`, found `at`, stays.
+    fn keeps(&self, k: &str, at: At) -> bool {
+        let content = is_content(k) || (at == At::Record && EVENT_CONTENT.contains(&k));
+        let gone = globbed(&self.attributes, k)
+            || (self.drop_content && content)
+            || (self.user_identity && (k.starts_with("user.") || k.starts_with("enduser.")));
+        let named = at == At::Resource && (k.starts_with("service.") || k.starts_with("router."));
+        !gone && (named || self.include_only.as_ref().is_none_or(|i| globbed(i, k)))
+    }
+
     /// What one transform asks; an error for what would not hold.
     pub fn of(t: &TransformConfig) -> Result<Plan> {
         let r = &t.redact;
@@ -464,31 +545,21 @@ pub fn decrypt(key: &[u8; 32], enc: &str) -> Option<String> {
 /// `span` transformed by `plan`.
 pub fn apply(plan: &Plan, mut span: Span) -> Span {
     let view = plan.cost.then(|| GenAi::of(&span, plan.prices.as_deref()));
-    let gone = |k: &str| {
-        globbed(&plan.attributes, k)
-            || (plan.drop_content && is_content(k))
-            || (plan.user_identity && (k.starts_with("user.") || k.starts_with("enduser.")))
-    };
-    let keep = |k: &str| !gone(k) && plan.include_only.as_ref().is_none_or(|i| globbed(i, k));
-    span.attributes.retain(|(k, _)| keep(k));
-    span.scope.attributes.retain(|(k, _)| keep(k));
+    span.attributes.retain(|(k, _)| plan.keeps(k, At::Span));
+    span.scope
+        .attributes
+        .retain(|(k, _)| plan.keeps(k, At::Span));
     if plan.drop_content {
         span.status_message.clear();
     }
     for e in &mut span.events {
-        let event_content = |k: &str| plan.drop_content && EVENT_CONTENT.contains(&k);
-        e.attributes.retain(|(k, _)| keep(k) && !event_content(k));
+        e.attributes.retain(|(k, _)| plan.keeps(k, At::Record));
     }
     for l in &mut span.links {
-        l.attributes.retain(|(k, _)| keep(k));
+        l.attributes.retain(|(k, _)| plan.keeps(k, At::Span));
     }
     let mut resource: Vec<(String, Value)> = span.resource.iter().cloned().collect();
-    resource.retain(|(k, _)| {
-        !gone(k)
-            && plan.include_only.as_ref().is_none_or(|i| {
-                k.starts_with("service.") || k.starts_with("router.") || globbed(i, k)
-            })
-    });
+    resource.retain(|(k, _)| plan.keeps(k, At::Resource));
     let kvs = span
         .attributes
         .iter_mut()
@@ -581,29 +652,21 @@ pub fn apply(plan: &Plan, mut span: Span) -> Span {
 }
 
 /// `log` transformed by `plan`: attributes and body get the same deletions, content drop,
-/// rename/set/enrichment, pattern redaction, truncation and encryption a span's do.
+/// rename/set/enrichment, pattern redaction, truncation and encryption a span's do (its
+/// attributes as an event's: a record's generic names are its content too).
 pub fn apply_log(plan: &Plan, mut log: Log) -> Log {
     if plan.is_identity() {
         return log;
     }
-    let gone = |k: &str| {
-        globbed(&plan.attributes, k)
-            || (plan.drop_content && is_content(k))
-            || (plan.user_identity && (k.starts_with("user.") || k.starts_with("enduser.")))
-    };
-    let keep = |k: &str| !gone(k) && plan.include_only.as_ref().is_none_or(|i| globbed(i, k));
     if plan.drop_content {
         log.body = Value::Empty;
     }
-    log.attributes.retain(|(k, _)| keep(k));
-    log.scope.attributes.retain(|(k, _)| keep(k));
+    log.attributes.retain(|(k, _)| plan.keeps(k, At::Record));
+    log.scope
+        .attributes
+        .retain(|(k, _)| plan.keeps(k, At::Span));
     let mut resource: Vec<(String, Value)> = log.resource.iter().cloned().collect();
-    resource.retain(|(k, _)| {
-        !gone(k)
-            && plan.include_only.as_ref().is_none_or(|i| {
-                k.starts_with("service.") || k.starts_with("router.") || globbed(i, k)
-            })
-    });
+    resource.retain(|(k, _)| plan.keeps(k, At::Resource));
     for (k, _) in log
         .attributes
         .iter_mut()
@@ -874,12 +937,20 @@ mod props {
             sp.scope.attributes = vec![kv(&k)];
             let errors = [k.as_str(), "exception.message", "exception.stacktrace"];
             sp.events = vec![otlp::Event { time_ns: 1, name: "exception".into(),
-                attributes: errors.iter().chain(&EVENT_CONTENT).map(|k| kv(k)).collect() }];
+                attributes: errors.iter().chain(EVENT_CONTENT).map(|k| kv(k)).collect() }];
             let p = plan(serde_json::json!({"redact": {"content": "drop"}}));
             let out = apply(&p, sp);
             prop_assert!(strings(&out).iter().all(|x| !x.contains(&t)), "{out:?}");
             prop_assert_eq!(&out.attributes, &vec![("note".to_string(), s("kept"))]);
             prop_assert_eq!(&apply(&p, out.clone()), &out);
+            // a log record's attributes are its content, as an event's are
+            let mut attributes: Vec<_> = errors.iter().chain(EVENT_CONTENT).map(|k| kv(k)).collect();
+            attributes.push(("note".into(), s("kept")));
+            let lg = Log { body: s(&t), attributes, resource: vec![kv(&k)].into(),
+                scope: otlp::Scope { attributes: vec![kv(&k)], ..Default::default() }, ..Log::default() };
+            let out = apply_log(&p, lg);
+            prop_assert!(!format!("{out:?}").contains(&t), "{out:?}");
+            prop_assert_eq!(&out.attributes, &vec![("note".to_string(), s("kept"))]);
         }
 
         /// Why: truncation is a cap that keeps text valid, says what it cut, and cutting again
@@ -1124,109 +1195,169 @@ mod props {
         );
     }
 
-    /// Why: content drop covers every convention's prompts and completions (the privacy mode
-    /// promise) and keeps what is not content (model, tokens, mime types).
+    /// Why: content drop covers every convention's prompts, completions, tool content and error
+    /// text (the privacy mode promise), on spans, their events and log records, and keeps what
+    /// is not content (model, tokens, mime types, tool names, error types). The names are
+    /// copied here by hand, not read from `CONTENT`, so a key taken out of the list fails.
     #[test]
     fn content_drop_covers_every_convention() {
-        let attrs = [
+        let anywhere = [
+            // GenAI semconv, and its older shapes
             "gen_ai.input.messages",
             "gen_ai.output.messages",
             "gen_ai.system_instructions",
             "gen_ai.tool.definitions",
+            "gen_ai.tool.description",
+            "gen_ai.tool.call.arguments",
+            "gen_ai.tool.call.result",
             "gen_ai.prompt.0.content",
             "gen_ai.completion.1.role",
+            "gen_ai.retrieval.query.text",
+            "gen_ai.retrieval.documents",
+            "gen_ai.evaluation.explanation",
+            "error.message",
+            "error_message",
+            "exception.message",
+            "exception.stacktrace",
+            // OpenInference
             "input.value",
             "output.value",
             "llm.input_messages.0.message.content",
             "llm.output_messages.0.message.content",
             "llm.prompts.0.prompt.text",
+            "llm.invocation_parameters",
+            "llm.function_call",
+            "llm.tools.0.tool.json_schema",
+            "llm.prompt_template.template",
+            "llm.prompt_template.variables",
+            "tool.description",
+            "tool.parameters",
+            "retrieval.documents.0.document.content",
+            "reranker.query",
+            "reranker.input_documents.0.document.content",
+            "reranker.output_documents.0.document.content",
+            "embedding.embeddings.0.embedding.text",
+            // OpenLLMetry
+            "llm.request.functions.0.parameters",
+            "traceloop.entity.input",
+            "traceloop.entity.output",
+            "traceloop.prompt.template",
+            "traceloop.prompt.template_variables.city",
+            "mcp.request.argument",
+            "mcp.response.value",
+            "db.query.result.document",
+            "crewai.crew.result",
+            "crewai.crew.tasks",
+            "crewai.crew.agents",
+            "crewai.crew.tasks_output",
+            "crewai.agent.result",
+            "crewai.agent.goal",
+            "crewai.agent.backstory",
+            "crewai.task.result",
+            "crewai.task.description",
+            "crewai.task.expected_output",
+            // Vercel AI SDK
             "ai.prompt",
             "ai.prompt.messages",
             "ai.response.text",
             "ai.response.object",
             "ai.response.toolCalls",
+            "ai.response.reasoning",
+            "ai.toolCall.args",
+            "ai.toolCall.result",
+            "ai.value",
+            "ai.values",
+            // Langfuse
             "langfuse.observation.input",
             "langfuse.observation.output",
-            "traceloop.entity.input",
+            "langfuse.observation.status_message",
+            "langfuse.trace.input",
+            "langfuse.trace.output",
+            // Pydantic AI, Logfire
             "all_messages_events",
+            "events",
+            "model_request_parameters",
+            "pydantic_ai.all_messages",
+            "final_result",
+            "tool_arguments",
+            "tool_response",
+            "request_data",
+            "response_data",
+            // Strands
+            "tool.result",
+            // Claude Code
+            "user_prompt",
+            "new_context",
+            "system_reminders",
+            "system_prompt_preview",
+            "user_system_prompt",
+            "response.model_output",
+            "tool_input",
+            "full_command",
+            "bash_command",
+        ];
+        // content only as an event's or a log record's (Claude Code, Gemini CLI)
+        let records = [
+            "content",
+            "message",
+            "body",
+            "gen_ai.event.content",
+            "prompt",
+            "prompt_text",
+            "response",
+            "tool_parameters",
+            "error",
+            "output",
+            "diff",
+            "function_args",
+            "request_text",
+            "response_text",
+            "reasoning",
+            "reason",
         ];
         let keep = [
             "gen_ai.request.model",
             "gen_ai.usage.input_tokens",
             "input.mime_type",
             "llm.model_name",
+            "llm.prompt_template.version",
             "ai.response.model",
             "ai.usage.promptTokens",
             "gen_ai.promptly",
-        ];
-        let sp = span(
-            attrs
-                .iter()
-                .chain(&keep)
-                .map(|k| (k.to_string(), s("secret text")))
-                .collect(),
-            vec![],
-        );
-        let out = apply(
-            &plan(serde_json::json!({"redact": {"content": "drop"}})),
-            sp,
-        );
-        let left: Vec<&str> = out.attributes.iter().map(|(k, _)| k.as_str()).collect();
-        assert_eq!(left, keep);
-    }
-
-    /// Why: a tool's arguments, results and definition are content in every convention, and an
-    /// error's message, stack trace and status quote it (a tool's bad arguments, a model's
-    /// reply), so content drop takes them from the span and its events. That the span failed,
-    /// with which error, in which tool, stays for the destination that charts errors.
-    #[test]
-    fn content_drop_removes_tool_content_and_error_text() {
-        let gone = [
-            "ai.toolCall.args",
-            "ai.toolCall.result",
-            "tool_arguments",
-            "tool_response",
-            "final_result",
-            "pydantic_ai.all_messages",
-            "tool.parameters",
-            "tool.description",
-            "llm.tools.0.tool.json_schema",
-            "gen_ai.tool.description",
-            "llm.request.functions.0.parameters",
-            "request_data",
-            "response_data",
-            "langfuse.observation.status_message",
-            "exception.message",
-            "exception.stacktrace",
-        ];
-        let keep = [
             "ai.toolCall.name",
             "gen_ai.tool.name",
             "tool.name",
+            "tool_name",
+            "function_name",
+            "event.name",
             "exception.type",
             "error.type",
         ];
-        let kvs = || {
-            gone.iter()
-                .chain(&keep)
+        let kvs = |ks: &[&[&str]]| -> Vec<(String, Value)> {
+            ks.concat()
+                .iter()
                 .map(|k| (k.to_string(), s("secret")))
+                .collect()
         };
-        let mut sp = span(kvs().collect(), vec![]);
+        let p = plan(serde_json::json!({"redact": {"content": "drop"}}));
+        let mut sp = span(kvs(&[&anywhere, &keep]), vec![]);
         sp.status_code = 2;
         sp.status_message = "secret".into();
         sp.events = vec![otlp::Event {
             time_ns: 1,
             name: "exception".into(),
-            attributes: kvs().collect(),
+            attributes: kvs(&[&anywhere, &records, &keep]),
         }];
-        let out = apply(
-            &plan(serde_json::json!({"redact": {"content": "drop"}})),
-            sp,
-        );
+        let out = apply(&p, sp);
         let names = |kv: &[(String, Value)]| kv.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>();
         assert_eq!(names(&out.attributes), keep);
         assert_eq!(names(&out.events[0].attributes), keep);
         assert_eq!((out.status_code, out.status_message.as_str()), (2, ""));
+        let lg = Log {
+            attributes: kvs(&[&anywhere, &records, &keep]),
+            ..Log::default()
+        };
+        assert_eq!(names(&apply_log(&p, lg).attributes), keep);
     }
 
     /// Why: cost, tenant and route are added where the span says none, and a stated cost stays.
