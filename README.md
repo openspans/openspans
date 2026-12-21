@@ -294,7 +294,7 @@ described in [docs/operations.md](docs/operations.md#one-click-deploys).
 | Kubernetes | `kubectl apply -k deploy/k8s`: Deployment, Service, HPA, PDB, NetworkPolicy |
 | Helm | `helm install openspans oci://ghcr.io/openspans/charts/openspans` |
 | Binary | Static Linux builds for x86_64 and arm64 on every [release](https://github.com/openspans/openspans/releases) |
-| Hosted | [OpenSpans Cloud](https://openspans.com/cloud) runs the same router for you, in the EU or in your own cloud account, with a durable trace archive, replay and spend by team (early access) |
+| Hosted | [OpenSpans Cloud](https://openspans.com/cloud) runs the same router for you, in the EU or the US (you choose) or in your own cloud account, with a durable trace archive, replay and spend by team (early access) |
 
 Ports: `4318` OTLP/HTTP, `4317` OTLP/gRPC, `8888` admin and health, `9464` metrics. Secrets come
 from `${env:NAME}`, `${file:/path}` or `${secret:name}` (a mounted Kubernetes Secret, for

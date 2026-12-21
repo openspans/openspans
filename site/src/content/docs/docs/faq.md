@@ -88,4 +88,4 @@ Apache-2.0. OpenSpans is built by [Aperiodic](https://aperiodic.io).
 ## Is there a hosted version?
 
 Yes, in early access. [OpenSpans Cloud](https://openspans.com/cloud) runs OpenSpans for you, in the
-EU or in your own cloud account, and adds a durable trace archive you can replay into a new tool.
+EU or the US (you choose) or in your own cloud account, and adds a durable trace archive you can replay into a new tool.
