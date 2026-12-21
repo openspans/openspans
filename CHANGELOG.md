@@ -21,6 +21,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   built-in price: add them to `routing.prices` if you still need one.
 - `routing.prices` entries take optional `cache_read` and `cache_write`.
 
+## [1.0.1] - 2026-12-21
+
 ### Security
 
 - `redact.content: drop` let content through in several conventions; it now removes:
