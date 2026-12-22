@@ -34,7 +34,7 @@ jobs:
         with: { tool: cargo-deny@0.22.2 }
       - run: cargo deny --all-features check
 
-  # the cargo-fuzz targets must keep compiling; they are run by hand (AGENTS.md)
+  # the cargo-fuzz targets must keep compiling; fuzz.yml runs them nightly
   fuzz-build:
     runs-on: ubuntu-latest
     steps:
