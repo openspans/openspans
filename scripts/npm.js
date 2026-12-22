@@ -12,6 +12,6 @@ child.on('error', (e) => {
 child.on('exit', (code, signal) => {
   process.exitCode = code ?? (signal ? 1 : 0);
 });
-// Ctrl-C reaches the binary too, and a second one skips its drain: wait for it, do not pass it on
-process.on('SIGINT', () => {});
-process.on('SIGTERM', () => child.kill('SIGTERM'));
+// in a terminal Ctrl-C reaches the binary too, and a second one skips its drain: do not pass it on
+process.on('SIGINT', () => process.stdin.isTTY || child.kill('SIGINT'));
+for (const signal of ['SIGTERM', 'SIGHUP', 'SIGQUIT']) process.on(signal, () => child.kill(signal));
