@@ -2,7 +2,7 @@
 
 **Status: phases 0 to 2 are built; phase 3 is partly built. 1.0.0 is released.** Written 2026-12-16.
 Not built yet: `trace_scope: trace` and tail sampling, the recording proxy receiver, `/v1/metrics`,
-usage from harnesses that report it in log records or metrics (Claude Code, Codex CLI, Gemini CLI, Pi),
+usage from harnesses that report it in log records or metrics (Codex CLI, Gemini CLI, Pi),
 the native-API sinks except `posthog`, the other transports (Pub/Sub, Kinesis, SQS, Event Hubs,
 GCS, Azure Blob, BigQuery), the APISIX JSON-log converter, OTLP/gRPC egress, self-traces and fuzz
 targets.
@@ -660,8 +660,7 @@ Built: `posthog`, `clickhouse`, `elasticsearch` / `opensearch`, `s3`. Not built:
   Langfuse, Jaeger, Tempo, SigNoz, ClickStack, MLflow, OTel Collector, Kafka, NATS, MinIO) and
   recorded fixtures where they do not.
 - Usage from every harness: tokens and cost from the agents that report them in log records or
-  metrics, not spans (Claude Code, Codex CLI, Gemini CLI, Pi), in the same `genai.*` view; cache
-  read and write tokens in the price.
+  metrics, not spans (Codex CLI, Gemini CLI, Pi), in the same `genai.*` view.
 
 ### Later, only when asked
 

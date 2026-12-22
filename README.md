@@ -249,7 +249,7 @@ configs in [`examples/`](examples/), and the full reference is in [docs/routing.
 Every SDK reports tokens its own way: `gen_ai.usage.input_tokens`, `llm.token_count.prompt`,
 `ai.usage.promptTokens`, Langfuse's `usage_details`. OpenSpans reads them into one view
 (`genai.input_tokens`, `genai.output_tokens`, `genai.cost_usd`) and prices calls that state no cost
-from a table of about 50 models, with your own prices on top. This config sends your own store one
+from a table of about 90 models, with your own prices on top. This config sends your own store one
 record per model call, with its model, tokens and cost and nothing else, ready to add up:
 
 ```yaml
@@ -284,12 +284,13 @@ prompts, tool arguments and event text stay out, and `content: drop` clears a fa
 message, so what remains is the model, its tokens and the cost.
 Before you rely on the totals:
 
-- The table holds list prices, without cache, batch or regional discounts, so an agent that reads
-  mostly from cache costs far less than it says. A model missing from the table gets no cost and
-  drops out of the sum. Check [the price table](docs/routing.md#the-price-table) and override what
-  differs.
-- Claude Code, Codex CLI, Gemini CLI and Pi report usage in log records or metrics, which aren't
-  read into this view yet ([planned](docs/PLAN.md)).
+- The table holds list prices. Cached tokens get the cache price, but batch, priority and regional
+  rates and long-prompt surcharges are not modelled. A model missing from the table gets no cost
+  and drops out of the sum. Check [the price table](docs/routing.md#the-price-table) and override
+  what differs.
+- Claude Code is priced from its traces, cache reads included ([setup](docs/sources.md)). Codex CLI
+  sends only log records and Pi's exporter no token counts, so neither is priced yet, and Gemini CLI
+  is untested ([planned](docs/PLAN.md)).
 - To split spend by team, give each team its own ingest key (`ingest.auth`). Each record then
   carries the key's tenant as `router.tenant` on its resource.
 
