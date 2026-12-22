@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-22
+
 ### Security
 
 - `redact.patterns` could leave a match behind when hiding one exposed another: with `credit_card`

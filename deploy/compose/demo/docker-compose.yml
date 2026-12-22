@@ -7,7 +7,7 @@
 name: openspans-demo
 services:
   openspans:
-    image: get.openspans.com/openspans/openspans:1.0.2
+    image: get.openspans.com/openspans/openspans:1.1.0
     configs:
       - source: openspans
         target: /etc/openspans/config.yaml
