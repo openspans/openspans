@@ -8,6 +8,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
 
+use crate::map::Mapping;
+use crate::transform::{Plan, apply};
+
 /// One span on its way to a destination: its content and the delivery metadata for this copy.
 #[derive(Debug, Default)]
 pub struct TrackedSpan {
@@ -30,6 +33,22 @@ impl TrackedSpan {
             span: self.span.clone(),
             meta: self.meta.follow(),
         }
+    }
+
+    /// Hides `hides` by the names the span goes out under and by the ones it came with.
+    pub fn hide(&mut self, hides: &Plan) {
+        if let Some(b) = self.meta.before.take() {
+            let before = Before {
+                span: apply(hides, b.span.clone()),
+                plan: b.plan.clone(),
+                map: b.map,
+            };
+            if let Some(made) = b.map.apply(apply(&b.plan, before.span.clone())) {
+                self.span = made;
+            }
+            self.meta.before = Some(Arc::new(before));
+        }
+        self.span = apply(hides, std::mem::take(&mut self.span));
     }
 }
 
@@ -58,6 +77,17 @@ pub struct Meta {
     /// Headers of the request (by `ingest.passthrough_headers`) sent to every destination.
     pub passthrough: Arc<Vec<(String, String)>>,
     pub ack: Option<Ack>,
+    /// What to make this copy again from, where hiding by name from a failover or a dead letter
+    /// needs the names the span came with.
+    pub before: Option<Arc<Before>>,
+}
+
+/// A span as it came, and what `rename` and `map` its destination made of it.
+#[derive(Debug)]
+pub struct Before {
+    pub span: Span,
+    pub plan: Plan,
+    pub map: Mapping,
 }
 
 impl Meta {
@@ -67,15 +97,15 @@ impl Meta {
             received: self.received,
             passthrough: self.passthrough.clone(),
             ack: None,
+            before: self.before.clone(),
         }
     }
 
     /// As `without_ack`, with a fresh token on the same tracker for a failover copy.
     pub fn follow(&self) -> Meta {
         Meta {
-            received: self.received,
-            passthrough: self.passthrough.clone(),
             ack: self.ack.as_ref().map(Ack::follow),
+            ..self.without_ack()
         }
     }
 }
