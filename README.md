@@ -158,14 +158,13 @@ Most tools also need a flag before they include prompts and responses. For Claud
 
 ```bash
 export CLAUDE_CODE_ENABLE_TELEMETRY=1
-export OTEL_LOGS_EXPORTER=otlp
-export OTEL_LOG_RAW_API_BODIES=1                      # include request and response bodies
-export CLAUDE_CODE_OTEL_CONTENT_MAX_LENGTH=67108864   # otherwise they are cut at 60 KB
+export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 OTEL_TRACES_EXPORTER=otlp
+export OTEL_LOG_USER_PROMPTS=1    # your prompts
+export OTEL_LOG_TOOL_DETAILS=1    # what each tool was asked to do
 claude
 ```
 
-Claude Code sends its content as log records, so add `logs: true` to each destination that should
-get them. [docs/sources.md](docs/sources.md) has the settings for every tool below, including
+[docs/sources.md](docs/sources.md) has the settings for every tool below, including
 [Codex CLI](docs/sources.md#codex-cli), the
 [OpenAI Agents SDK](docs/sources.md#openai-agents-sdk-python),
 [LangChain](docs/sources.md#langsmith--langchain), the

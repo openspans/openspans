@@ -43,7 +43,7 @@ It exits with code 2 and says why on stderr, naming the setting:
 | 429 / `RESOURCE_EXHAUSTED`, with `Retry-After` | The memory cap is reached, a `block` queue is full, the key is over its rate limit, or the router is stopping | Normally transient; if it persists, a destination is down or too slow (below)        |
 | 503 / `UNAVAILABLE`                            | `ack: delivered` and a required destination did not take the spans in time                                    | See that destination's outcomes                                                      |
 | Connection refused / reset                     | The wrong port (4318 HTTP, 4317 gRPC), or `limits.max_connections` reached                                    |                                                                                      |
-| `UNIMPLEMENTED`                                | An OTLP metrics export: `/v1/metrics` is not received                                                         | Send metrics elsewhere                                                               |
+| `UNIMPLEMENTED`                                | An OTLP metrics export: `/v1/metrics` is not received                                                         | `OTEL_METRICS_EXPORTER=none`, or `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` elsewhere     |
 
 ## A destination gets nothing
 
@@ -67,8 +67,9 @@ Common causes:
 - **The router's own port.** On one machine, a destination at `localhost:4318` sends to the router
   itself. Use another port for the backend.
 - **Content is missing.** Most SDKs do not capture prompts unless told to
-  (`OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT`), and some tools (Claude Code, Gemini CLI)
-  send content as log records, which reach only destinations with `logs: true`.
+  (`OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT`; Claude Code has a
+  [switch per kind of content](/docs/sources/coding-agents/#claude-code)), and some tools (Gemini CLI, Claude
+  Code's replies) send content as log records, which reach only destinations with `logs: true`.
 - **The tool shows spans but not as LLM calls.** It reads a different convention: set the
   destination's `map` (`langfuse`, `openinference`, `genai_1_37`). See
   [Mappings](/docs/reference/mappings/).
