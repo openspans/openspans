@@ -15,7 +15,7 @@ use tokio::sync::Semaphore;
 use crate::config::{AckMode, Config, public_url};
 use crate::delivery::{self, Admit, Delivery, Item, Step};
 use crate::map::Mapping;
-use crate::meta::{Meta, TrackedSpan, Tracker};
+use crate::meta::{Before, Meta, TrackedSpan, Tracker};
 use crate::metrics::Metrics;
 use crate::rules::Rules;
 use crate::sink::{self, Batch, DestinationConfig, RetryConfig, Sink};
@@ -264,6 +264,8 @@ impl StartOnly {
 struct State {
     rules: Rules,
     maps: BTreeMap<String, Mapping>,
+    /// The destinations whose spans may go on to one that hides something from them.
+    hidden_behind: BTreeSet<String>,
     deliveries: BTreeMap<String, Arc<Delivery>>,
     sinks: BTreeMap<String, Arc<dyn Sink>>,
     info: BTreeMap<String, Info>,
@@ -488,12 +490,20 @@ impl Router {
                 } else {
                     span.clone()
                 };
+                let map = state.maps.get(&dest).copied().unwrap_or_default();
+                let renamed = map != Mapping::None || !plan.rename.is_empty();
+                let before = (renamed && state.hidden_behind.contains(&dest)).then(|| {
+                    Arc::new(Before {
+                        span: own.clone(),
+                        plan: plan.clone(),
+                        map,
+                    })
+                });
                 let out = if plan.is_identity() {
                     own
                 } else {
                     transform::apply(&plan, own)
                 };
-                let map = state.maps.get(&dest).copied().unwrap_or_default();
                 let Some(out) = map.apply(out) else {
                     counts.push((dest, "filtered"));
                     continue;
@@ -502,6 +512,7 @@ impl Router {
                     received: Some(received),
                     passthrough: origin.passthrough.clone(),
                     ack: None,
+                    before,
                 };
                 if let Some((t, _)) = tracker.as_ref().filter(|_| state.required.contains(&dest)) {
                     meta.ack = Some(t.token());
@@ -537,7 +548,7 @@ impl Router {
                         let mut meta = Meta {
                             received: Some(received),
                             passthrough: origin.passthrough.clone(),
-                            ack: None,
+                            ..Meta::default()
                         };
                         if let Some((t, _)) =
                             tracker.as_ref().filter(|_| state.required.contains(dest))
@@ -1079,8 +1090,9 @@ fn build(
         })
         .collect();
     // (failover and dead letter name siblings: linked once all exist, and relinked on reload)
-    for d in deliveries.values() {
-        d.link_arcs(&deliveries);
+    let rules = cfg.routing.compile(&cfg.transforms);
+    for (name, d) in &deliveries {
+        d.link_arcs(&deliveries, rules.hides(name));
     }
     let logs = (sinks.iter())
         .filter_map(|(name, sink)| {
@@ -1111,9 +1123,15 @@ fn build(
             (name.clone(), info)
         })
         .collect();
+    let hides = |name: &String| !rules.hides(name).is_identity();
+    let hidden_behind = (deliveries.keys())
+        .filter(|name| sink::behind(&cfg.destinations, name).iter().any(hides))
+        .cloned()
+        .collect();
     State {
-        rules: cfg.routing.compile(&cfg.transforms),
+        rules,
         maps: maps(cfg),
+        hidden_behind,
         deliveries,
         sinks,
         info,
