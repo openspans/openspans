@@ -25,6 +25,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `map:` keeps a tool call's id as it came. In a message event, one that reads as a number was
+  rewritten (`0e0` became `0.0`), so the result no longer matched its call.
 - The `api_key` pattern also finds GitHub fine-grained, GitLab, Slack app and webhook, Google OAuth,
   Hugging Face, Groq, npm, PyPI, Stripe, SendGrid and temporary AWS keys. A destination that already
   uses it has more hidden after the upgrade.
