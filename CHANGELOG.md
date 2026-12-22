@@ -14,6 +14,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   Anthropic Messages, OpenAI Chat Completions and OpenAI Responses, streamed or not. A fuzz
   target, `derive`, covers it.
 
+## [1.0.2] - 2026-12-22
+
 ### Security
 
 - A `failover` or `dead_letter` destination no longer gets what its own routes hide from it. It got
