@@ -133,13 +133,19 @@ async fn read(
     }
 }
 
+/// The answer to an exporter that sends every signal here.
+pub const NO_METRICS: &str = "OTLP metrics are not routed: set OTEL_METRICS_EXPORTER=none, or OTEL_EXPORTER_OTLP_METRICS_ENDPOINT to your metrics backend\n";
+
 pub async fn handle(ctx: Arc<Ctx>, peer: SocketAddr, req: Request<Incoming>) -> Answer {
     let path = req.uri().path().to_string();
     let json_format = path.strip_prefix("/ingest/").map(str::to_string);
     if !matches!(path.as_str(), "/v1/traces" | "/v1/logs") && json_format.is_none() {
         return plain(
             StatusCode::NOT_FOUND,
-            "POST /v1/traces, /v1/logs or /ingest/{format}\n",
+            match path.as_str() {
+                "/v1/metrics" => NO_METRICS,
+                _ => "POST /v1/traces, /v1/logs or /ingest/{format}\n",
+            },
         );
     }
     if req.method() != Method::POST {

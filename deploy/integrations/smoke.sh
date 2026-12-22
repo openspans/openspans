@@ -19,6 +19,7 @@ TELEMETRYGEN=ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen
 TMP=$(mktemp -d)
 SVC="smoke-${NAME//[^a-z0-9]/-}-$RANDOM"   # every service name of this run starts with it
 TRACE_ID=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+SPAN_ID=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
 # the router's ports (host side)
 HTTP=14318 GRPC=14317 ADMIN=18888 METRICS=19464
 DESTS=()    # destination names in the config: each must have every span delivered
@@ -33,6 +34,8 @@ summary() { # result, detail
 }
 cleanup() {
   local rc=$?
+  # what each destination answered, asked while the router still runs
+  if [ "$rc" -ne 0 ]; then curl -fsS "http://localhost:$METRICS/metrics" 2>/dev/null | grep -E '^router_(spans|requests)_total[{]' >&2 || true; fi
   if [ -n "$ROUTER_PID" ]; then kill "$ROUTER_PID" 2>/dev/null && wait "$ROUTER_PID" 2>/dev/null || true; fi
   if [ "${#BG[@]}" -gt 0 ]; then kill "${BG[@]}" 2>/dev/null || true; fi
   if [ "$rc" -ne 0 ]; then
@@ -84,7 +87,7 @@ send() {
   now=$(date +%s%N)
   curl -fsS -X POST "http://localhost:$HTTP/v1/traces" -H 'content-type: application/json' -d @- <<EOF
 {"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"$SVC-genai"}}]},
-"scopeSpans":[{"scope":{"name":"smoke"},"spans":[{"traceId":"$TRACE_ID","spanId":"00f067aa0ba902b7",
+"scopeSpans":[{"scope":{"name":"smoke"},"spans":[{"traceId":"$TRACE_ID","spanId":"$SPAN_ID",
 "name":"chat smoke-model","kind":3,"startTimeUnixNano":"$((now - 1500000000))","endTimeUnixNano":"$now",
 "attributes":[{"key":"gen_ai.system","value":{"stringValue":"openai"}},
 {"key":"gen_ai.operation.name","value":{"stringValue":"chat"}},
@@ -98,13 +101,17 @@ EOF
 metric_sum() { # a regex over sample lines of the router's /metrics
   curl -fsS "http://localhost:$METRICS/metrics" | awk -v re="$1" '$0 ~ re {s += $NF} END {print s + 0}'
 }
+# (a function, so that wait_for reads the count again on each try)
+delivered() { # destination, spans
+  [ "$(metric_sum "^router_spans_total[{]destination=\"$1\",outcome=\"delivered\"[}]")" -eq "$2" ]
+}
 # The router counts what it received, and every destination delivered all of it: nothing dropped.
 assert_delivered() {
   local want=13 received d bad
-  received=$(metric_sum '^router_received_spans_total\{')
+  received=$(metric_sum '^router_received_spans_total[{]')
   [ "$received" -eq "$want" ] || { echo "router received $received spans, sent $want" >&2; return 1; }
   for d in "${DESTS[@]}"; do
-    wait_for "router delivered $want spans to $d" 30 test "$(metric_sum "^router_spans_total\\{destination=\"$d\",outcome=\"delivered\"\\}")" -eq "$want"
+    wait_for "router delivered $want spans to $d" 30 delivered "$d" "$want"
     # shellcheck disable=SC2016
     bad=$(curl -fsS "http://localhost:$METRICS/metrics" |
       awk -v d="destination=\"$d\"" '/^router_spans_total\{/ && index($0, d) && !/outcome="delivered"/ && $NF > 0')
@@ -530,12 +537,12 @@ EOF
   start_router
   send
   assert_delivered
-  # Read-back, only where the vendor has a simple read API (Langfuse: GET /api/public/traces/{id}).
+  # Read-back, only where the vendor has a simple read API (Langfuse: its v2 observations).
   if [ "$NAME" = saas-langfuse ]; then
     local host=cloud.langfuse.com
     [ "${LANGFUSE_REGION:-eu}" != us ] || host=us.cloud.langfuse.com
     wait_for "Langfuse returns trace $TRACE_ID" 45 bash -c \
-      "curl -fsS -u \"\$LANGFUSE_PUBLIC_KEY:\$LANGFUSE_SECRET_KEY\" https://$host/api/public/traces/$TRACE_ID | grep -q $TRACE_ID"
+      "curl -fsS -u \"\$LANGFUSE_PUBLIC_KEY:\$LANGFUSE_SECRET_KEY\" 'https://$host/api/public/v2/observations?traceId=$TRACE_ID&fromStartTime=$(date -u -d '-1 hour' +%FT%TZ)' | grep -q $TRACE_ID"
     ASSERTED+="; Langfuse API returned the trace"
   else
     ASSERTED+="; read-back is manual (docs/release.md)"

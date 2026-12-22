@@ -1,7 +1,7 @@
 # One smoke test per destination integration (deploy/integrations/smoke.sh <name>), one job each,
 # so a failing integration is visible by name. Tier 1 runs the real backend in Docker, no account.
-# Tier 2 talks to a vendor's cloud and only runs where its repository secrets are set.
-# What each asserts, and every secret name: docs/integrations.md.
+# Tier 2 talks to a vendor's cloud, with the keys of one 1Password Environment.
+# What each asserts, and every key's name: docs/integrations.md.
 name: integrations
 on:
   workflow_dispatch:
@@ -74,10 +74,11 @@ jobs:
           OPENSPANS: ${{ github.workspace }}/bin/openspans
 
   # A vendor's cloud. Not on pull requests (a fork's has no secrets, and a branch could change the
-  # script that handles them). A job whose secret is not set passes and says so in its summary.
+  # script that handles them). A job whose key is not in the Environment passes and says so in its
+  # summary; one that cannot read the Environment fails.
   tier2:
     needs: build
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.repository == 'openspans/openspans'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -91,50 +92,11 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with: { name: openspans, path: bin }
       - run: chmod +x bin/openspans
+      - uses: 1password/install-cli-action@1a3160d5e9de1ae0803eaa08a88746f5ae3daa50 # v4.1.0
+        with: { version: 2.44.0 }
       # smoke.sh reads only the names its integration needs, and prints none of them
-      - run: deploy/integrations/smoke.sh saas-${{ matrix.integration }}
+      - run: op run --environment "$OP_ENVIRONMENT_ID" -- deploy/integrations/smoke.sh saas-${{ matrix.integration }}
         env:
           OPENSPANS: ${{ github.workspace }}/bin/openspans
-          LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
-          LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
-          LANGFUSE_REGION: ${{ vars.LANGFUSE_REGION }}
-          BRAINTRUST_API_KEY: ${{ secrets.BRAINTRUST_API_KEY }}
-          BRAINTRUST_PROJECT_ID: ${{ secrets.BRAINTRUST_PROJECT_ID }}
-          LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
-          DD_API_KEY: ${{ secrets.DD_API_KEY }}
-          DD_SITE: ${{ vars.DD_SITE }}
-          HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
-          HONEYCOMB_REGION: ${{ vars.HONEYCOMB_REGION }}
-          GRAFANA_CLOUD_ZONE: ${{ secrets.GRAFANA_CLOUD_ZONE }}
-          GRAFANA_CLOUD_INSTANCE_ID: ${{ secrets.GRAFANA_CLOUD_INSTANCE_ID }}
-          GRAFANA_CLOUD_API_KEY: ${{ secrets.GRAFANA_CLOUD_API_KEY }}
-          NEW_RELIC_LICENSE_KEY: ${{ secrets.NEW_RELIC_LICENSE_KEY }}
-          NEW_RELIC_REGION: ${{ vars.NEW_RELIC_REGION }}
-          LOGFIRE_WRITE_TOKEN: ${{ secrets.LOGFIRE_WRITE_TOKEN }}
-          LOGFIRE_REGION: ${{ vars.LOGFIRE_REGION }}
-          OPIK_API_KEY: ${{ secrets.OPIK_API_KEY }}
-          ARIZE_SPACE_ID: ${{ secrets.ARIZE_SPACE_ID }}
-          ARIZE_API_KEY: ${{ secrets.ARIZE_API_KEY }}
-          WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
-          MLFLOW_URL: ${{ secrets.MLFLOW_URL }}
-          MLFLOW_EXPERIMENT_ID: ${{ secrets.MLFLOW_EXPERIMENT_ID }}
-          TRACELOOP_API_KEY: ${{ secrets.TRACELOOP_API_KEY }}
-          LAMINAR_API_KEY: ${{ secrets.LAMINAR_API_KEY }}
-          DYNATRACE_ENV_ID: ${{ secrets.DYNATRACE_ENV_ID }}
-          DYNATRACE_API_KEY: ${{ secrets.DYNATRACE_API_KEY }}
-          SIGNOZ_INGESTION_KEY: ${{ secrets.SIGNOZ_INGESTION_KEY }}
-          SIGNOZ_REGION: ${{ vars.SIGNOZ_REGION }}
-          CLICKSTACK_URL: ${{ secrets.CLICKSTACK_URL }}
-          CLICKSTACK_API_KEY: ${{ secrets.CLICKSTACK_API_KEY }}
-          ELASTIC_URL: ${{ secrets.ELASTIC_URL }}
-          ELASTIC_API_KEY: ${{ secrets.ELASTIC_API_KEY }}
-          SPLUNK_REALM: ${{ secrets.SPLUNK_REALM }}
-          SPLUNK_API_KEY: ${{ secrets.SPLUNK_API_KEY }}
-          AXIOM_API_KEY: ${{ secrets.AXIOM_API_KEY }}
-          AXIOM_DATASET: ${{ secrets.AXIOM_DATASET }}
-          AXIOM_REGION: ${{ vars.AXIOM_REGION }}
-          LANGWATCH_API_KEY: ${{ secrets.LANGWATCH_API_KEY }}
-          RAINDROP_WRITE_KEY: ${{ secrets.RAINDROP_WRITE_KEY }}
-          SENTRY_ORG_ID: ${{ secrets.SENTRY_ORG_ID }}
-          SENTRY_PROJECT_ID: ${{ secrets.SENTRY_PROJECT_ID }}
-          SENTRY_PUBLIC_KEY: ${{ secrets.SENTRY_PUBLIC_KEY }}
+          OP_ENVIRONMENT_ID: ${{ vars.OP_ENVIRONMENT_ID }}
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}

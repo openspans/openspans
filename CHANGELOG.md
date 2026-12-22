@@ -14,6 +14,13 @@ versions follow [Semantic Versioning](https://semver.org/).
   Anthropic Messages, OpenAI Chat Completions and OpenAI Responses, streamed or not. A fuzz
   target, `derive`, covers it.
 
+### Changed
+
+- Claude Code and the Claude Agent SDK: the documented setup sends traces (a span per model request
+  and tool call), so their calls route, transform and cost like any other agent's. It used to send
+  metrics, which the router refuses.
+- An OTLP metrics export is still refused, and the answer now says which setting stops it.
+
 ## [1.0.2] - 2026-12-22
 
 ### Security
