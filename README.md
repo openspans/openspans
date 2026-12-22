@@ -266,6 +266,7 @@ transforms:
                    ai.model.id, ai.usage.*, llm.model_name, llm.token_count.*,
                    langfuse.observation.model.name, langfuse.observation.usage_details,
                    langfuse.observation.cost_details]
+    redact: {content: drop}           # and a failed call's error message
     enrich: {cost: true}              # the price, where the span states none
 
 routing:
@@ -279,7 +280,8 @@ routing:
 ```
 
 The `when` keeps parent spans out, so a call is counted once. `include_only` is an allowlist, so
-prompts, tool arguments and event text stay out; a failed span's status message still gets through.
+prompts, tool arguments and event text stay out, and `content: drop` clears a failed call's error
+message, so what remains is the model, its tokens and the cost.
 Before you rely on the totals:
 
 - The table holds list prices, without cache, batch or regional discounts, so an agent that reads
