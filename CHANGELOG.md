@@ -12,6 +12,10 @@ versions follow [Semantic Versioning](https://semver.org/).
   the hidden address. The built-in patterns now run again until none finds more; text still not
   settled after 8 passes is masked whole.
 
+### Added
+
+- macOS binaries (Intel and Apple silicon) in every release, with every destination but NATS.
+
 ### Changed
 
 - Claude Code and the Claude Agent SDK: the documented setup sends traces (a span per model request
