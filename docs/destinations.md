@@ -54,8 +54,10 @@ destinations:
   makes sense) and are counted `dead_lettered`. `failover` and `dead_letter` may not loop.
 - **What they get.** A failover and a dead letter take the spans as this destination would have sent
   them, less what their own routes hide from them (`redact`, `delete`, `include_only`,
-  `user_identity`, `truncate`, `encrypt`; the strictest of all their routes). A destination that no
-  route names hides nothing.
+  `user_identity`, `truncate`, `encrypt`; the strictest of all their routes), by the names the spans
+  came with as well as the ones `rename` and `map` gave them here. To do that, a destination that
+  renames or maps in front of one that hides also queues the span as it came, so its
+  `queue.max_bytes` holds about half as many. A destination that no route names hides nothing.
 - **Splitting.** A request over `max_body` is split in halves until each fits; a single span over it
   is sent alone, and counted if the destination refuses it. `router_split_requests_total` counts
   the extra requests.
