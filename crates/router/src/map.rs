@@ -280,6 +280,16 @@ fn genai_1_37(span: &mut Span, v: &GenAi, inp: &[Msg], out: &[Msg]) {
     str_attr(span, "gen_ai.response.model", &v.response_model);
     int_attr(span, "gen_ai.usage.input_tokens", v.input_tokens);
     int_attr(span, "gen_ai.usage.output_tokens", v.output_tokens);
+    int_attr(
+        span,
+        "gen_ai.usage.cache_read.input_tokens",
+        v.cache_read_tokens,
+    );
+    int_attr(
+        span,
+        "gen_ai.usage.cache_creation.input_tokens",
+        v.cache_write_tokens,
+    );
     if let Some(c) = v.cost_usd {
         put_new(span, "gen_ai.usage.cost", Value::Double(c));
     }
@@ -325,6 +335,16 @@ fn genai_legacy(span: &mut Span, v: &GenAi, inp: &[Msg], out: &[Msg]) {
     int_attr(span, "gen_ai.usage.output_tokens", v.output_tokens);
     int_attr(span, "gen_ai.usage.prompt_tokens", v.input_tokens);
     int_attr(span, "gen_ai.usage.completion_tokens", v.output_tokens);
+    int_attr(
+        span,
+        "gen_ai.usage.cache_read_input_tokens",
+        v.cache_read_tokens,
+    );
+    int_attr(
+        span,
+        "gen_ai.usage.cache_creation_input_tokens",
+        v.cache_write_tokens,
+    );
     if let Some(c) = v.cost_usd {
         put_new(span, "gen_ai.usage.cost", Value::Double(c));
     }
@@ -386,6 +406,16 @@ fn openinference(span: &mut Span, v: &GenAi, inp: &[Msg], out: &[Msg]) {
     str_attr(span, "llm.provider", &v.provider);
     int_attr(span, "llm.token_count.prompt", v.input_tokens);
     int_attr(span, "llm.token_count.completion", v.output_tokens);
+    int_attr(
+        span,
+        "llm.token_count.prompt_details.cache_read",
+        v.cache_read_tokens,
+    );
+    int_attr(
+        span,
+        "llm.token_count.prompt_details.cache_write",
+        v.cache_write_tokens,
+    );
     if v.input_tokens.is_some() || v.output_tokens.is_some() {
         int_attr(
             span,
@@ -431,11 +461,17 @@ fn langfuse(span: &mut Span, v: &GenAi, inp: &[Msg], out: &[Msg]) {
         "langfuse.observation.model.name",
         &v.request_model.clone().or(v.response_model.clone()),
     );
-    let usage: serde_json::Map<String, Json> =
-        [("input", v.input_tokens), ("output", v.output_tokens)]
-            .into_iter()
-            .filter_map(|(k, n)| Some((k.to_string(), (n? as i64).into())))
-            .collect();
+    // Langfuse's buckets do not overlap: its `input` leaves the cached tokens out.
+    let cached = v.cache_read_tokens.unwrap_or(0.0) + v.cache_write_tokens.unwrap_or(0.0);
+    let usage: serde_json::Map<String, Json> = [
+        ("input", v.input_tokens.map(|n| n - cached)),
+        ("input_cache_read", v.cache_read_tokens),
+        ("input_cache_creation", v.cache_write_tokens),
+        ("output", v.output_tokens),
+    ]
+    .into_iter()
+    .filter_map(|(k, n)| Some((k.to_string(), (n? as i64).into())))
+    .collect();
     if !usage.is_empty() {
         let total: i64 = usage.values().filter_map(Json::as_i64).sum();
         let mut u = usage;
@@ -515,6 +551,7 @@ impl Mapping {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cost::Prices;
     use proptest::prelude::*;
 
     fn s(v: &str) -> Value {
@@ -683,6 +720,39 @@ mod tests {
             prop_assert_eq!((&input_messages(&src), &output_messages(&src)), (&inp, &vec![out.clone()]));
             prop_assert_eq!((input_messages(&mapped), output_messages(&mapped)), (inp, vec![out]));
             prop_assert_eq!(MAPS[to].apply(mapped.clone()).unwrap(), mapped);
+        }
+
+        /// Why: each dialect names the cached tokens its own way, and Langfuse counts them outside
+        /// its input. A reader that knows only the mapped dialect, and one after a second mapping,
+        /// must count, and so price, the tokens the source reported.
+        #[test]
+        fn a_mapped_dialect_alone_holds_the_same_tokens_and_cost(
+            from in 0..4usize, to in 0..4usize, input in 0i64..5000, read in 0i64..5000, write in 0i64..5000,
+        ) {
+            let only = |m: usize, span: &Span| {
+                let mut out = MAPS[m].apply(span.clone()).unwrap();
+                let own = ["gen_ai.", "gen_ai.", "llm.", "langfuse."][m];
+                out.attributes.retain(|(k, _)| k.starts_with(own));
+                out
+            };
+            let counts = |span: &Span| {
+                let g = GenAi::of(span, Some(Prices::builtin()));
+                (g.input_tokens, g.cache_read_tokens, g.cache_write_tokens, g.output_tokens, g.cost_usd)
+            };
+            let src = Span {
+                attributes: vec![
+                    ("gen_ai.request.model".into(), s("claude-sonnet-4-5")),
+                    ("gen_ai.usage.input_tokens".into(), Value::Int(input)),
+                    ("gen_ai.usage.cache_read.input_tokens".into(), Value::Int(read)),
+                    ("gen_ai.usage.cache_creation.input_tokens".into(), Value::Int(write)),
+                    ("gen_ai.usage.output_tokens".into(), Value::Int(10)),
+                ],
+                ..Span::default()
+            };
+            let near = only(from, &src);
+            prop_assert!(counts(&src).4.is_some());
+            prop_assert_eq!(counts(&near), counts(&src));
+            prop_assert_eq!(counts(&only(to, &near)), counts(&src));
         }
     }
 

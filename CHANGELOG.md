@@ -5,6 +5,28 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- `redact.patterns` could leave a match behind when hiding one exposed another: with `credit_card`
+  and `ip`, `444444444444444444444::b` came out as a 17-digit number that passes for a card, next to
+  the hidden address. The built-in patterns now run again until none finds more; text still not
+  settled after 8 passes is masked whole.
+
+### Added
+
+- macOS binaries (Intel and Apple silicon) in every release, with every destination but NATS.
+
+### Changed
+
+- Claude Code and the Claude Agent SDK: the documented setup sends traces (a span per model request
+  and tool call), so their calls route, transform and cost like any other agent's. It used to send
+  metrics, which the router refuses.
+- An OTLP metrics export is still refused, and the answer now says which setting stops it.
+- Price table refreshed (2026-12). Models the vendors no longer price (Claude 3.x, Gemini 1.5,
+  `deepseek-chat`, `deepseek-reasoner`, `mistral-medium`, `codestral`, `open-mistral-nemo`) have no
+  built-in price: add them to `routing.prices` if you still need one.
+- `routing.prices` entries take optional `cache_read` and `cache_write`.
+
 ### Fixed
 
 - `map:` keeps tool calls. A mapping used to delete the tool calls and tool results of a trace that
@@ -15,13 +37,17 @@ versions follow [Semantic Versioning](https://semver.org/).
   state, a whole request) stays, and so does a second list that says something the first does not.
 - `genai.has_content` is true for an input or output that is data (a structured answer), and false
   for a span whose SDK sent its messages without their content.
-
-### Changed
-
-- Claude Code and the Claude Agent SDK: the documented setup sends traces (a span per model request
-  and tool call), so their calls route, transform and cost like any other agent's. It used to send
-  metrics, which the router refuses.
-- An OTLP metrics export is still refused, and the answer now says which setting stops it.
+- Cost: cached input tokens are priced at cache rates instead of as fresh input, and a model the
+  price table does not list has no cost instead of an older model's (`gpt-5.9` was billed as
+  `gpt-5`) or, unless `routing.prices` has it, the requested model's. Built-in names now match
+  exactly or with a version or date suffix, Llama names with any suffix; `routing.prices` keys are
+  still prefixes.
+- More cached tokens than input tokens (older Strands versions, for Anthropic) means the input count
+  leaves them out: they are added to it.
+- Claude Code's `cost_usd` is read as the call's stated cost.
+- Langfuse `usage_details` cache buckets are now counted in the input tokens.
+- `map` writes the cached tokens under each dialect's own names. For Langfuse they are left out of
+  `input`, as it defines it.
 
 ## [1.0.2] - 2026-12-22
 

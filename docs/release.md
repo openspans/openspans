@@ -1,7 +1,7 @@
 # Releasing
 
 A release is a tag `vX.Y.Z`. `.github/workflows/release.yml` (on `ubuntu-latest`) then builds the
-binaries (x86_64 and aarch64 musl, with the default `kafka` and `nats` features), pushes the image to
+binaries (Linux x86_64 and aarch64, static; macOS x86_64 and arm64, without NATS), pushes the image to
 `ghcr.io/openspans/openspans`, pushes the Helm chart to `oci://ghcr.io/openspans/charts`,
 and publishes a GitHub release with `SHA256SUMS`. Each tarball holds the binary, `README.md`,
 `LICENSE`, `CHANGELOG.md` and `examples/`.
@@ -56,6 +56,26 @@ pin deployments to the index digest (`image.digest` in the chart) rather than to
 The Dockerfile's two base images (`rust` and `gcr.io/distroless/static-debian12`) are pinned by
 multi-arch index digest, with the tag kept for readers. Dependabot (`.github/dependabot.yml`)
 opens a weekly pull request for a new digest; the release dry run builds it before it merges.
+
+### npm and PyPI
+
+Once the release is checked, run **Actions → packages → Run workflow** with its tag
+(`.github/workflows/packages.yml`). It checks the release's tarballs against `SHA256SUMS`, packages
+them (`scripts/packages.py`: one npm package with every binary, a wheel per platform) and publishes
+both, so `npx openspans` and `uvx openspans` run that version. A published version cannot be replaced.
+
+There is no token: each registry trusts the workflow. Set that up once, on the day of the first
+publish (npm drops a trusted publisher that has not published within two days):
+
+- PyPI: at [pypi.org/manage/account/publishing](https://pypi.org/manage/account/publishing/) add a
+  pending publisher: project `openspans`, owner `openspans`, repository `openspans`, workflow
+  `packages.yml`. It does not hold the name; the first publish does.
+- npm: the package has to exist first, so publish an empty `openspans` 0.0.0 by hand. Then, in its
+  **Settings → Trusted publisher → GitHub Actions**: the same owner, repository and workflow, with
+  `npm publish` allowed.
+
+The macOS binaries are cross-compiled on Linux and CI cannot run them: try `npx openspans version`
+on a Mac after the first release that has them.
 
 ### By hand
 

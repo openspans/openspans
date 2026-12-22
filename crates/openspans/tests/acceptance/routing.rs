@@ -378,6 +378,60 @@ async fn a_destination_s_map_reshapes_spans_for_it_alone() {
     assert_eq!(attr(&b, "gen_ai.usage.cost"), Some(Value::Double(2.5)));
 }
 
+/// `enrich.cost` bills cached input at the cache price, not as fresh input, whether the input count
+/// holds it or not, and leaves a cost the span states alone. Langfuse gets the counts its own way:
+/// the cached tokens beside the input, not in it.
+#[tokio::test]
+async fn enriched_cost_bills_cached_input_as_cached() {
+    let d = Destination::start(Answer::Ok).await;
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "destinations:\n{}transforms:\n  priced: {{enrich: {{cost: true}}}}\nrouting:\n  routes:\n    - {{name: all, to: [d], transforms: [priced]}}\n",
+            dest("d", &d, "    map: langfuse\n")
+        ))
+    })
+    .await;
+    let read = |n: u8, tokens: i64| {
+        let mut sp = llm(n, "claude-sonnet-4-5-20250929", "production", "hi");
+        sp.attributes.push((
+            "gen_ai.usage.cache_read.input_tokens".into(),
+            Value::Int(tokens),
+        ));
+        sp
+    };
+    let mut stated = llm(2, "claude-sonnet-4-5", "production", "hi");
+    stated
+        .attributes
+        .push(("gen_ai.usage.cost".into(), Value::Double(9.0)));
+    // (the input count is 1M: 950k cached tokens are part of it, 2M cannot be)
+    router
+        .send(&[read(1, 950_000), stated, read(3, 2_000_000)])
+        .await;
+    wait_until("all three", || d.received() == 3).await;
+    let usage: Vec<_> = (d.spans.lock().unwrap().iter())
+        .filter_map(|sp| attr(sp, "langfuse.observation.usage_details"))
+        .collect();
+    for (input, read, total) in [
+        (50_000, 950_000, 1_000_000),
+        (1_000_000, 2_000_000, 3_000_000),
+    ] {
+        let want = s(&format!(
+            r#"{{"input":{input},"input_cache_read":{read},"output":0,"total":{total}}}"#
+        ));
+        assert!(usage.contains(&want), "{want:?} in {usage:?}");
+    }
+    let mut costs: Vec<f64> = (d.spans.lock().unwrap().iter())
+        .map(|sp| match attr(sp, "gen_ai.usage.cost") {
+            Some(Value::Double(c)) => c,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    costs.sort_by(f64::total_cmp);
+    assert!((costs[0] - 0.435).abs() < 1e-9, "{costs:?}");
+    assert!((costs[1] - 3.6).abs() < 1e-9, "{costs:?}");
+    assert_eq!(costs[2], 9.0);
+}
+
 /// An agent's trace keeps its tool calls through a `map`: the calls the model made, the results
 /// it was given and what each tool ran with, under the names Phoenix and Langfuse read. An agent's
 /// state beside its messages, which those have no name for, stays under its own.
