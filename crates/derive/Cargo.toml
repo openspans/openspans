@@ -1,0 +1,23 @@
+[package]
+name = "openspans-derive"
+description = "GenAI spans derived from a recorded model call: a chat span and its tool calls, from the request and the answer a recording proxy saw"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+name = "derive"
+
+[dependencies]
+hmac = "0.12"
+otlp = { package = "openspans-otlp", path = "../otlp" }
+serde_json = "1"
+sha2 = "0.10"
+
+[dev-dependencies]
+proptest = "1"
+
+[lints]
+workspace = true

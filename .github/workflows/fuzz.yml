@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [otlp_protobuf, otlp_json, encodings, json_logs, redact]
+        target: [otlp_protobuf, otlp_json, encodings, json_logs, redact, derive]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with: { persist-credentials: false }

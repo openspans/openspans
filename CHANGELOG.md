@@ -7,6 +7,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `openspans-derive`, a crate of its own (library only; nothing in the router calls it yet): GenAI spans from a recorded model call.
+  A `chat` span per call carries the provider's own token counts, cached share included, along
+  with finish reasons, time to first token, the request id and rate limits. Each tool result in
+  the call's request becomes an `execute_tool` span, MCP tools named by server. It reads
+  Anthropic Messages, OpenAI Chat Completions and OpenAI Responses, streamed or not. A fuzz
+  target, `derive`, covers it.
 - Redaction patterns for what coding agents leak: `private_key` (PEM blocks, cut short or whole),
   `secret` (a value after a name such as `DB_PASSWORD=`, a flag, a header or `-u user:`, and the
   whole value of an attribute named like one, such as `db.password`), `url_password` and

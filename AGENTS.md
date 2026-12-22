@@ -119,7 +119,7 @@ reasons.
 | End-to-end against real backends (Docker) | `deploy/compose/e2e/run.sh` |
 | Smoke test of one integration (Docker) | `deploy/integrations/smoke.sh jaeger` (names: `docs/integrations.md`) |
 | Kubernetes manifest on kind (Docker) | `deploy/k8s/kind-test.sh` |
-| Fuzz (nightly, cargo-fuzz; targets `otlp_protobuf`, `otlp_json`, `encodings`, `json_logs`, `redact`) | `cd fuzz && cargo +nightly fuzz run otlp_protobuf -- -max_total_time=60` |
+| Fuzz (nightly, cargo-fuzz; targets `otlp_protobuf`, `otlp_json`, `encodings`, `json_logs`, `redact`, `derive`) | `cd fuzz && cargo +nightly fuzz run otlp_protobuf -- -max_total_time=60` |
 | Dependency audit | `cargo deny check` |
 | Docs site (Node 22) | `cd site && npm ci && npm run verify` |
 | Run it | `cargo run -p openspans -- run --config examples/config.yaml` |
@@ -164,6 +164,7 @@ Nothing in the workspace needs external system libraries: TLS is rustls, and Kaf
 | Path | What |
 |---|---|
 | `crates/otlp` | The OTLP model (`Span`, `Log`, `Value`), protobuf and JSON decode and encode, content encodings, request bounds, gRPC framing |
+| `crates/derive` | GenAI spans derived from a recorded model call (a `chat` span, an `execute_tool` span per tool result): pure, light, shared with darkfiber's recording proxy |
 | `crates/router` | Config, normalize, rules, sampling, transforms, mappings, sinks, delivery (queue, batch, retry, breaker), metrics |
 | `crates/openspans` | The binary: listeners, admin and metrics, reload, signals, CLI (`run`, `check`, `test`, `doctor`, `presets`); its acceptance scenarios |
 | `deploy/` | Dockerfile, Compose (demo and e2e), Kubernetes manifests, Helm chart |

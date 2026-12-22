@@ -14,6 +14,7 @@ http = "1"
 serde_json = "1"
 otlp = { package = "openspans-otlp", path = "../crates/otlp" }
 router = { package = "openspans-core", path = "../crates/router" }
+derive = { package = "openspans-derive", path = "../crates/derive" }
 
 # its own workspace: the main one (and its lockfile) never builds the fuzz targets
 [workspace]
@@ -53,6 +54,13 @@ bench = false
 [[bin]]
 name = "redact"
 path = "fuzz_targets/redact.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "derive"
+path = "fuzz_targets/derive.rs"
 test = false
 doc = false
 bench = false

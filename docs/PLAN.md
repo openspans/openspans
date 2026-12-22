@@ -160,6 +160,7 @@ have darkfiber's OTLP door as one of its destinations, for teams that want durab
 | Crate | What | From |
 |---|---|---|
 | `otlp` | `Span`/`Log`/`Value`, decode (protobuf, JSON), encode (protobuf, JSON), encodings, bounds | darkfiber `crates/otlp` (pure part) + #979's encoder + deltapack's decompress |
+| `derive` (lib) | a recorded model call to GenAI spans: pure, with no network client, so darkfiber's proxy can depend on it alone | new |
 | `router` (lib) | config, normalize, match, sample, transform, map, sinks, queues, metrics | darkfiber #979 `crates/router` (stateless part) |
 | `openspans` (bin) | listeners (HTTP, gRPC, admin, metrics), reload, signals, CLI (`run`, `check`, `test`, `doctor`, `presets`) | deltapack `cli` patterns |
 
@@ -652,7 +653,10 @@ Built: `posthog`, `clickhouse`, `elasticsearch` / `opensearch`, `s3`. Not built:
 
 - Native-API sinks (§8 B) and the remaining transports (§8 C).
 - `trace_scope: trace` buffer and tail sampling.
-- Recording proxy receiver (OpenAI and Anthropic compatible, SSE; WebSocket later).
+- Recording proxy receiver (OpenAI and Anthropic compatible, SSE; WebSocket later). Its pure half
+  is built: the `openspans-derive` crate (`crates/derive`) turns a recorded call into a `chat` span and an `execute_tool` span per
+  tool result (Anthropic Messages, OpenAI Chat and Responses), shared with darkfiber's recording
+  proxy (aperiodic-io/darkfiber `docs/BROKER-TRACES.md`). The receiver that calls it is not built.
 - OTLP/gRPC as an egress option.
 - Self-traces.
 - A per-sink contract test suite in CI against official local images where they exist (Phoenix,
