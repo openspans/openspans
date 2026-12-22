@@ -5,25 +5,33 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **`redact.content: drop` keeps only what is known not to be content**, instead of removing the
+  content fields we know of, so what a new SDK version adds cannot get through. Known metadata stays
+  (model, tokens, cost, ids, agent and tool names, error type), with the numbers and booleans that
+  are not under a content field's name, and everything else goes. Of a span's name the first word
+  stays, and the rest where it is metadata too (`chat gpt-4o`): some SDKs write a task or a log
+  message there. **Upgrade note:** your own string attributes, tags and metadata maps are now dropped
+  too; list the ones a destination needs in the new `redact.keep: [team, app.*]`, with `name` for
+  span names as they are. See
+  [what `content: drop` keeps](docs/routing.md#what-content-drop-keeps).
+
+### Changed
+
+- Claude Code and the Claude Agent SDK: the documented setup sends traces (a span per model request
+  and tool call), so their calls route, transform and cost like any other agent's. It used to send
+  metrics, which the router refuses.
+- An OTLP metrics export is still refused, and the answer now says which setting stops it.
+
+## [1.0.2] - 2026-12-22
+
 ### Security
 
 - A `failover` or `dead_letter` destination no longer gets what its own routes hide from it. It got
   the spans as the failing destination would have, so a destination that drops content was sent
   prompts whenever it stood in for one that does not. This holds where the failing destination has a
   `rename` or a `map` too, which then queues both forms of a span.
-
-## [1.0.1] - 2026-12-21
-
-### Changed
-
-- **`redact.content: drop` keeps only what is known not to be content**, instead of removing the
-  content fields we know of, so what a new SDK version adds cannot get through. Known metadata stays
-  (model, tokens, cost, ids, agent and tool names, error type), with the numbers and booleans that are
-  not under a content field's name, and everything else goes. Of a span's name the first word stays, and the rest where it is metadata too
-  (`chat gpt-4o`): some SDKs write a task or a log message there. **Upgrade note:** your own string
-  attributes, tags and metadata maps are now dropped too; list the ones a destination needs in the
-  new `redact.keep: [team, app.*]`, with `name` for span names as they are. See
-  [what `content: drop` keeps](docs/routing.md#what-content-drop-keeps).
 
 ## [1.0.1] - 2026-12-21
 

@@ -94,7 +94,7 @@ docker run --rm -p 4318:4318 -p 4317:4317 -p 8888:8888 -p 9464:9464 \
   --add-host=host.docker.internal:host-gateway \
   -e OPENSPANS_DESTINATIONS=collector=http://host.docker.internal:4319 \
   -e OPENSPANS_KEY \
-  get.openspans.com/openspans/openspans:1.0.1
+  get.openspans.com/openspans/openspans:1.0.2
 ```
 
 It won't start without a key, so you can't end up running an open relay by accident. Point your
@@ -134,7 +134,7 @@ docker run --rm -p 4318:4318 -p 4317:4317 -p 9464:9464 \
   -v "$PWD/openspans.yaml:/etc/openspans/config.yaml:ro" \
   -e OPENSPANS_KEY -e LANGFUSE_PUBLIC_KEY -e LANGFUSE_SECRET_KEY \
   -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY \
-  get.openspans.com/openspans/openspans:1.0.1
+  get.openspans.com/openspans/openspans:1.0.2
 ```
 
 From there, [Configure](#configure) shows routing, sampling and redaction.
@@ -158,14 +158,13 @@ Most tools also need a flag before they include prompts and responses. For Claud
 
 ```bash
 export CLAUDE_CODE_ENABLE_TELEMETRY=1
-export OTEL_LOGS_EXPORTER=otlp
-export OTEL_LOG_RAW_API_BODIES=1                      # include request and response bodies
-export CLAUDE_CODE_OTEL_CONTENT_MAX_LENGTH=67108864   # otherwise they are cut at 60 KB
+export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 OTEL_TRACES_EXPORTER=otlp
+export OTEL_LOG_USER_PROMPTS=1    # your prompts
+export OTEL_LOG_TOOL_DETAILS=1    # what each tool was asked to do
 claude
 ```
 
-Claude Code sends its content as log records, so add `logs: true` to each destination that should
-get them. [docs/sources.md](docs/sources.md) has the settings for every tool below, including
+[docs/sources.md](docs/sources.md) has the settings for every tool below, including
 [Codex CLI](docs/sources.md#codex-cli), the
 [OpenAI Agents SDK](docs/sources.md#openai-agents-sdk-python),
 [LangChain](docs/sources.md#langsmith--langchain), the
