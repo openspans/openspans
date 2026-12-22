@@ -165,7 +165,7 @@ Nothing in the workspace needs external system libraries: TLS is rustls, and Kaf
 |---|---|
 | `crates/otlp` | The OTLP model (`Span`, `Log`, `Value`), protobuf and JSON decode and encode, content encodings, request bounds, gRPC framing |
 | `crates/router` | Config, normalize, rules, sampling, transforms, mappings, sinks, delivery (queue, batch, retry, breaker), metrics |
-| `crates/openspans` | The binary: listeners, admin and metrics, reload, signals, CLI (`run`, `check`, `test`, `presets`); its acceptance scenarios |
+| `crates/openspans` | The binary: listeners, admin and metrics, reload, signals, CLI (`run`, `check`, `test`, `doctor`, `presets`); its acceptance scenarios |
 | `deploy/` | Dockerfile, Compose (demo and e2e), Kubernetes manifests, Helm chart |
 | `docs/` | Plan, configuration reference, destinations, sources (the site's reference pages are generated from them) |
 | `site/` | The docs site, on GitHub Pages at openspans.github.io/openspans (Astro Starlight); see `site/README.md` |

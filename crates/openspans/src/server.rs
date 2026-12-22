@@ -320,7 +320,13 @@ pub fn warn_payload_sinks(cfg: &Config) {
     }
 }
 
-pub async fn run(cfg: Config, text: String, source: Option<PathBuf>) -> Result<()> {
+/// `router` builds the router once every listener is bound.
+pub async fn run(
+    cfg: Config,
+    text: String,
+    source: Option<PathBuf>,
+    router: impl FnOnce(&Config, Arc<Metrics>) -> Result<Router>,
+) -> Result<()> {
     let bind = |addr, what| async move {
         TcpListener::bind(addr)
             .await
@@ -342,7 +348,7 @@ pub async fn run(cfg: Config, text: String, source: Option<PathBuf>) -> Result<(
         (inflight_bytes / 1024).clamp(1, Semaphore::MAX_PERMITS as u64) as usize,
     ));
     let ctx = Arc::new(Ctx {
-        router: Arc::new(Router::new(&cfg, metrics_registry.clone())?),
+        router: Arc::new(router(&cfg, metrics_registry.clone())?),
         metrics: metrics_registry,
         max_request: cfg.limits.max_request_bytes.0 as usize,
         accepting: AtomicBool::new(true),

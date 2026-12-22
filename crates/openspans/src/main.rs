@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 mod admin;
 mod auth;
+mod doctor;
 mod grpc;
 mod receiver;
 mod server;
@@ -45,6 +46,13 @@ enum Command {
         source: Source,
         /// A file with an OTLP/JSON trace export (`-`: standard input).
         span: PathBuf,
+    },
+    /// Report what your agent sends: calls, cost, and the fields that carry prompts or personal
+    /// data. Never prints a value.
+    Doctor {
+        /// A file with an OTLP/JSON trace export (`-`: standard input). Without it, receives OTLP
+        /// on 127.0.0.1:4318 and :4317 until Ctrl-C.
+        trace: Option<PathBuf>,
     },
     /// List the destination presets and the fields each takes.
     Presets,
@@ -126,6 +134,19 @@ fn quick_start(spec: &str) -> Result<String> {
     )
 }
 
+/// The spans of the OTLP/JSON export in `path` (`-`: standard input).
+fn read_spans(path: &std::path::Path) -> Result<Vec<otlp::Span>> {
+    let body = match path.to_str() {
+        Some("-") => std::io::read_to_string(std::io::stdin())?,
+        _ => {
+            std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?
+        }
+    };
+    let spans = otlp::decode_json::<otlp::Span>(body.as_bytes())
+        .map_err(|why| anyhow::anyhow!("{}: {why}", path.display()))?;
+    Ok(spans.records)
+}
+
 fn runtime() -> Result<tokio::runtime::Runtime> {
     Ok(tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -193,19 +214,14 @@ fn run(command: Command) -> Result<()> {
         }
         Command::Test { source, span } => {
             let (cfg, _, _) = load(source)?;
-            let body = match span.to_str() {
-                Some("-") => std::io::read_to_string(std::io::stdin())?,
-                _ => std::fs::read_to_string(&span)
-                    .with_context(|| format!("reading {}", span.display()))?,
-            };
-            let spans = otlp::decode_json::<otlp::Span>(body.as_bytes())
-                .map_err(|why| anyhow::anyhow!("{}: {why}", span.display()))?;
+            let spans = read_spans(&span)?;
             let rules = cfg.routing.compile(&cfg.transforms);
             let maps = router::pipeline::maps(&cfg);
-            let out = router::pipeline::explain(&rules, &maps, &spans.records);
+            let out = router::pipeline::explain(&rules, &maps, &spans);
             println!("{}", serde_json::to_string_pretty(&out)?);
             Ok(())
         }
+        Command::Doctor { trace } => doctor::run(trace.as_deref()),
         Command::Run(source) => {
             tracing_subscriber::fmt()
                 .json()
@@ -215,7 +231,7 @@ fn run(command: Command) -> Result<()> {
                 )
                 .init();
             let (cfg, text, path) = load(source)?;
-            runtime()?.block_on(server::run(cfg, text, path))
+            runtime()?.block_on(server::run(cfg, text, path, router::Router::new))
         }
     }
 }

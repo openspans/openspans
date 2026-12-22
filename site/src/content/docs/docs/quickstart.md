@@ -6,6 +6,13 @@ description: See OpenSpans route traces in one command, put it in front of your 
 This page takes you from nothing to a router you configure, in four steps. You need Docker for
 steps 1 and 2; step 3 works with the binary too.
 
+## See what your agent sends
+
+`openspans doctor` receives OTLP on `127.0.0.1:4318` and `:4317`. Point your agent at it, press
+Ctrl-C, and it reports the calls it saw, their cost, and which fields carry prompts or personal
+data. It never prints a value and sends nothing on. See
+the [CLI reference](/docs/reference/cli/).
+
 ## 1. See it work (Compose demo)
 
 The demo starts OpenSpans with three destinations (Jaeger, Arize Phoenix and an OpenTelemetry

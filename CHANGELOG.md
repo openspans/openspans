@@ -14,6 +14,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `openspans doctor`: point your agent at it (or give it an OTLP/JSON file) and it reports the
+  model and tool calls, tokens and cost, and which fields carry prompts or personal data, without
+  ever printing a value.
 - macOS binaries (Intel and Apple silicon) in every release, with every destination but NATS.
 
 ### Changed

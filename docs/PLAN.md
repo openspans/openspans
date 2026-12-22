@@ -161,7 +161,7 @@ have darkfiber's OTLP door as one of its destinations, for teams that want durab
 |---|---|---|
 | `otlp` | `Span`/`Log`/`Value`, decode (protobuf, JSON), encode (protobuf, JSON), encodings, bounds | darkfiber `crates/otlp` (pure part) + #979's encoder + deltapack's decompress |
 | `router` (lib) | config, normalize, match, sample, transform, map, sinks, queues, metrics | darkfiber #979 `crates/router` (stateless part) |
-| `openspans` (bin) | listeners (HTTP, gRPC, admin, metrics), reload, signals, CLI (`run`, `check`, `test`, `presets`) | deltapack `cli` patterns |
+| `openspans` (bin) | listeners (HTTP, gRPC, admin, metrics), reload, signals, CLI (`run`, `check`, `test`, `doctor`, `presets`) | deltapack `cli` patterns |
 
 Sinks live as modules of `router` (`router::sink::{otlp, webhook, kafka, …}`) behind cargo
 features, so a slim build can drop heavy clients such as Kafka. There is no plugin ABI (YAGNI);
