@@ -9,7 +9,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 - Cost: cached input tokens are priced at cache rates instead of as fresh input, and a model the
   price table does not list has no cost instead of an older model's (`gpt-5.9` was billed as
-  `gpt-5`) or the requested model's. Built-in names now match exactly or with a version or date
+  `gpt-5`) or, unless `routing.prices` has it, the requested model's. Built-in names now match exactly or with a version or date
   suffix, Llama names with any suffix; `routing.prices` keys are still prefixes.
 - More cached tokens than input tokens (older Strands versions, for Anthropic) means the input count
   leaves them out: they are added to it.

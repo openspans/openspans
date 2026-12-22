@@ -266,7 +266,7 @@ A table entry matches its model name exactly, or followed by a version or date s
 `vendor/` prefix. A Llama entry matches with any suffix after a `-` (`llama-3.3-70b-versatile`),
 because each host ends the name its own way. Any other name has no cost: a newer model is never
 billed as an older one. The model is the one that answered (`genai.response_model`), or the one
-asked for where the span does not name it.
+asked for where the span does not name it, or where only that one has a price in `routing.prices`.
 
 It is dated (`cost::TABLE_AS_OF`, 2026-12) and approximate: list prices change. **Check it against
 the vendors' pages before you rely on a figure for billing.** It does not model:

@@ -190,17 +190,23 @@ impl Prices {
         T.get_or_init(Prices::default)
     }
 
+    /// The override `model` starts with, the longest one.
+    fn own(&self, model: &str) -> Option<(&String, &Price)> {
+        let m = model.to_lowercase();
+        let m = m.rsplit('/').next().unwrap_or(&m);
+        (self.0.iter())
+            .filter(|(k, _)| m.starts_with(k.as_str()))
+            .max_by_key(|(k, _)| k.len())
+    }
+
     /// The price of `model`, after a `vendor/` prefix: the longer of the override key it starts
     /// with and the table name it is a version of, the override on a tie.
     pub fn price(&self, model: &str) -> Option<Price> {
         let m = model.to_lowercase();
         let m = m.rsplit('/').next().unwrap_or(&m);
-        let own = (self.0.iter())
-            .filter(|(k, _)| m.starts_with(k.as_str()))
-            .max_by_key(|(k, _)| k.len());
         let listed = std::iter::successors(Some(m), |n| unversioned(n))
             .find_map(|n| TABLE.iter().find(|row| row.0 == n));
-        match (own, listed) {
+        match (self.own(m), listed) {
             (Some((k, p)), Some(row)) if k.len() >= row.0.len() => Some(*p),
             (own, None) => own.map(|(_, p)| *p),
             (_, Some(&(_, input, output, read, write))) => Some(Price {
@@ -212,9 +218,10 @@ impl Prices {
         }
     }
 
-    /// The cost in USD of a call, when its model has a price and it reports tokens that add up:
-    /// none negative, and no more cached than went in.
-    pub fn cost(&self, model: &str, t: Tokens) -> Option<f64> {
+    /// The cost in USD of a call `model` answered, when it reports tokens that add up (none
+    /// negative, and no more cached than went in) and has a price: its own, or the one the operator
+    /// set for the model that was `asked` for.
+    pub fn cost(&self, model: &str, asked: Option<&str>, t: Tokens) -> Option<f64> {
         if t.input.is_none() && t.output.is_none() {
             return None;
         }
@@ -227,7 +234,7 @@ impl Prices {
         {
             return None;
         }
-        let p = self.price(model)?;
+        let p = (self.price(model)).or_else(|| Some(*self.own(asked?)?.1))?;
         Some(
             (fresh * p.input
                 + read * p.cache_read.unwrap_or(p.input)
@@ -319,8 +326,8 @@ mod tests {
     #[test]
     fn an_override_is_a_prefix() {
         let o = over("gpt-4o", 1.0, 2.0);
-        assert_eq!(o.cost("gpt-4o", tokens(1e6, 1e6)), Some(3.0));
-        assert_eq!(o.cost("gpt-4o-audio", tokens(1e6, 1e6)), Some(3.0));
+        assert_eq!(o.cost("gpt-4o", None, tokens(1e6, 1e6)), Some(3.0));
+        assert_eq!(o.cost("gpt-4o-audio", None, tokens(1e6, 1e6)), Some(3.0));
         assert_eq!(o.price("gpt-4o-mini").unwrap().input, 0.15);
         assert_eq!(o.price("claude-opus-5").unwrap().input, 5.0);
     }
@@ -330,19 +337,21 @@ mod tests {
     #[test]
     fn cost_is_tokens_times_price() {
         let p = Prices::builtin();
-        assert_eq!(p.cost("gpt-4o", tokens(1e6, 5e5)), Some(7.5));
+        assert_eq!(p.cost("gpt-4o", None, tokens(1e6, 5e5)), Some(7.5));
         let cached = |read, write| Tokens {
             cache_read: Some(read),
             cache_write: Some(write),
             ..tokens(1000.0, 0.0)
         };
-        let c = p.cost("claude-sonnet-4-5", cached(900.0, 50.0)).unwrap();
+        let c = p
+            .cost("claude-sonnet-4-5", None, cached(900.0, 50.0))
+            .unwrap();
         assert!((c - (50.0 * 3.0 + 900.0 * 0.3 + 50.0 * 3.75) / 1e6).abs() < 1e-12);
-        assert_eq!(p.cost("gpt-4o", Tokens::default()), None);
-        assert_eq!(p.cost("nope", tokens(1.0, 1.0)), None);
-        assert_eq!(p.cost("gpt-4o", cached(900.0, 200.0)), None);
-        assert_eq!(p.cost("gpt-4o", tokens(-1.0, 0.0)), None);
-        assert_eq!(p.cost("gpt-4o", tokens(f64::NAN, 0.0)), None);
+        assert_eq!(p.cost("gpt-4o", None, Tokens::default()), None);
+        assert_eq!(p.cost("nope", None, tokens(1.0, 1.0)), None);
+        assert_eq!(p.cost("gpt-4o", None, cached(900.0, 200.0)), None);
+        assert_eq!(p.cost("gpt-4o", None, tokens(-1.0, 0.0)), None);
+        assert_eq!(p.cost("gpt-4o", None, tokens(f64::NAN, 0.0)), None);
     }
 
     /// Why: an override that states no cache price must not make cached tokens look free or
@@ -354,14 +363,14 @@ mod tests {
             cache_write: Some(1e6),
             ..tokens(2e6, 0.0)
         };
-        assert_eq!(over("m", 1.0, 1.0).cost("m", t), Some(3.0));
+        assert_eq!(over("m", 1.0, 1.0).cost("m", None, t), Some(3.0));
         let stated = Price {
             input: 1.0,
             cache_read: Some(0.1),
             cache_write: Some(1.25),
             ..Default::default()
         };
-        let c = Prices::with(&[("m".into(), stated)].into()).cost("m", t);
+        let c = Prices::with(&[("m".into(), stated)].into()).cost("m", None, t);
         assert!((c.unwrap() - 1.35).abs() < 1e-12);
         let bad = Price {
             cache_read: Some(-1.0),
@@ -386,7 +395,7 @@ mod props {
             read in 0u32..2_000_000, more in 0u32..2_000_000, write in any::<i32>(),
         ) {
             let p = Prices::builtin();
-            let cost = |read: u32| p.cost(TABLE[row].0, Tokens {
+            let cost = |read: u32| p.cost(TABLE[row].0, None, Tokens {
                 input: Some(input.into()),
                 output: Some(output.into()),
                 cache_read: Some(read.into()),

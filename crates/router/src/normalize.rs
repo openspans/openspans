@@ -582,7 +582,7 @@ impl GenAi {
             .or_else(|| {
                 (span.name == "claude_code.llm_request").then(|| num_of(kv, &["cost_usd"]))?
             })
-            .or_else(|| prices?.cost(model?, tokens));
+            .or_else(|| prices?.cost(model?, request_model.as_deref(), tokens));
         let tool_or_agent = |op: &str, keys: &[&str]| {
             str_of(kv, keys).or_else(|| {
                 (operation(kv).as_deref() == Some(op))

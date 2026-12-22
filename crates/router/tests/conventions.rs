@@ -406,6 +406,10 @@ fn a_newer_model_is_not_billed_as_an_older_one() {
         ),
     ];
     assert_eq!(GenAi::of(&sp, Some(p)).cost_usd, None);
+    // (but a price the operator set for the name they ask for is no guess: a budget rests on it)
+    let own = serde_json::from_value(serde_json::json!({"gpt-4": {"input": 7, "output": 0}}));
+    let own = Prices::with(&own.unwrap());
+    assert_eq!(GenAi::of(&sp, Some(&own)).cost_usd, Some(7.0));
 }
 
 /// Why: a real Claude Code request states its input with the cache reads and writes in it, and
