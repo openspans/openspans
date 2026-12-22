@@ -66,6 +66,8 @@ const NONE: PresetInfo = PresetInfo {
 };
 
 const V_DOCS: &str = "unverified as of 2026-12-17: from the vendor's docs and deltapack's table; not checked against a live account; tier 2 smoke when its secrets are set";
+const V_LIVE: &str =
+    "verified 2026-12-21: a live account took every span of the tier 2 smoke test; not read back";
 const V_SMOKE: &str =
     "verified 2026-12-17: a container of it runs in the smoke test (deploy/integrations)";
 const V_CI: &str =
@@ -81,7 +83,7 @@ pub static PRESETS: [PresetInfo; 31] = [
     row! { name: "jaeger", required: &["url"], docs: "https://www.jaegertracing.io/docs/latest/apis/#opentelemetry-protocol-stable", verified: V_CI },
     row! { name: "tempo", required: &["url"], docs: "https://grafana.com/docs/tempo/latest/api_docs/", verified: V_SMOKE },
     row! { name: "langfuse", required: &["public_key", "secret_key"], optional: &["region", "url"],
-    docs: "https://langfuse.com/docs/opentelemetry/get-started", verified: "verified 2026-12-17: end to end by deltapack, tier 2 smoke when secrets are set",
+    docs: "https://langfuse.com/docs/opentelemetry/get-started", verified: "verified 2026-12-21: a live account took every span of the tier 2 smoke test, and gave the trace back",
     origin: "https://{region}", regions: &[("eu", "cloud.langfuse.com"), ("us", "us.cloud.langfuse.com")],
     path: "/api/public/otel/v1/traces",
     headers: &[("authorization", "Basic {basic:public_key:secret_key}"), ("x-langfuse-ingestion-version", "4")] },
@@ -92,11 +94,11 @@ pub static PRESETS: [PresetInfo; 31] = [
     docs: "https://arize.com/docs/ax/concepts/otel-openinference/exporter", verified: "unverified as of 2026-12-17: Arize's exporter docs, read 16 Dec 2026; not checked against a live account; tier 2 smoke when secrets are set",
     origin: "https://otlp.arize.com", headers: &[("arize-space-id", "{space_id}"), ("authorization", "{api_key}")] },
     row! { name: "langsmith", required: &["api_key"], optional: &["region", "project", "url"],
-    docs: "https://docs.smith.langchain.com/observability/how_to_guides/trace_with_opentelemetry", verified: V_DOCS,
+    docs: "https://docs.smith.langchain.com/observability/how_to_guides/trace_with_opentelemetry", verified: V_LIVE,
     origin: "https://{region}", regions: &[("us", "api.smith.langchain.com"), ("eu", "eu.api.smith.langchain.com")],
     path: "/otel/v1/traces", headers: &[("x-api-key", "{api_key}"), ("?Langsmith-Project", "{project}")] },
     row! { name: "braintrust", required: &["api_key", "project_id"], optional: &["url"],
-    docs: "https://www.braintrust.dev/docs/integrations/sdk-integrations/opentelemetry", verified: V_DOCS,
+    docs: "https://www.braintrust.dev/docs/integrations/sdk-integrations/opentelemetry", verified: V_LIVE,
     origin: "https://api.braintrust.dev", path: "/otel/v1/traces",
     headers: &[("authorization", "Bearer {api_key}"), ("x-bt-parent", "project_id:{project_id}")] },
     row! { name: "opik", required: &["api_key"], optional: &["project", "workspace", "url"],
@@ -111,7 +113,7 @@ pub static PRESETS: [PresetInfo; 31] = [
     docs: "https://mlflow.org/docs/latest/genai/tracing/opentelemetry/", verified: V_DOCS,
     headers: &[("x-mlflow-experiment-id", "{experiment_id}")] },
     row! { name: "logfire", required: &["api_key"], optional: &["region", "url"],
-    docs: "https://logfire.pydantic.dev/docs/how-to-guides/alternative-clients/", verified: V_DOCS,
+    docs: "https://logfire.pydantic.dev/docs/how-to-guides/alternative-clients/", verified: V_LIVE,
     origin: "https://logfire-{region}.pydantic.dev", regions: &[("us", "us"), ("eu", "eu")],
     headers: &[("authorization", "{api_key}")] },
     row! { name: "traceloop", required: &["api_key"], optional: &["url"],
@@ -647,7 +649,7 @@ mod tests {
     fn every_preset_records_a_verified_date() {
         for p in presets() {
             assert!(
-                p.verified.contains("2026-12-17"),
+                p.verified.contains("2026-12-"),
                 "{}: {}",
                 p.name,
                 p.verified
