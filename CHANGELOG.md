@@ -5,6 +5,15 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `npx openspans` and `uvx openspans` run it with nothing to install, on Linux and macOS.
+
+### Fixed
+
+- The docs site's install commands named image 1.0.0, which has neither of the redaction fixes
+  since. They now follow each release.
+
 ## [1.1.0] - 2026-12-22
 
 ### Security

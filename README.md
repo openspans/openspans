@@ -77,7 +77,11 @@ carry each vendor's endpoint, auth and the format it reads.
 ## Quick start
 
 To see what your agent actually sends (calls, cost, and which fields carry prompts or personal
-data), run `openspans doctor`, point the agent at `http://127.0.0.1:4318` and press Ctrl-C.
+data), run this, point the agent at `http://127.0.0.1:4318` and press Ctrl-C:
+
+```bash
+npx openspans doctor     # or: uvx openspans doctor
+```
 
 To see it working with Jaeger, Arize Phoenix and an OpenTelemetry Collector as destinations,
 plus a load generator sending traces:
@@ -142,8 +146,8 @@ docker run --rm -p 4318:4318 -p 4317:4317 -p 9464:9464 \
 
 From there, [Configure](#configure) shows routing, sampling and redaction.
 
-No Docker? Static binaries for Linux x86_64 and arm64 are on every
-[release](https://github.com/openspans/openspans/releases), or you can run
+No Docker? `npx openspans` and `uvx openspans` run the same binary on Linux and macOS. It is also on
+every [release](https://github.com/openspans/openspans/releases), or you can build it:
 `cargo install --git https://github.com/openspans/openspans openspans`.
 
 ## Connect your agent
@@ -276,7 +280,7 @@ described in [docs/operations.md](docs/operations.md#one-click-deploys).
 | Docker | `get.openspans.com/openspans/openspans`, config at `/etc/openspans/config.yaml` |
 | Kubernetes | `kubectl apply -k deploy/k8s`: Deployment, Service, HPA, PDB, NetworkPolicy |
 | Helm | `helm install openspans oci://ghcr.io/openspans/charts/openspans` |
-| Binary | Static Linux builds for x86_64 and arm64 on every [release](https://github.com/openspans/openspans/releases) |
+| Binary | `npx openspans` or `uvx openspans`, or a download from the [release](https://github.com/openspans/openspans/releases): Linux (static) and macOS, x86_64 and arm64 |
 | Hosted | [OpenSpans Cloud](https://openspans.com/cloud) runs the same router for you, in the EU or in your own cloud account, with a durable trace archive and replay (early access) |
 
 Ports: `4318` OTLP/HTTP, `4317` OTLP/gRPC, `8888` admin and health, `9464` metrics. Secrets come
@@ -352,12 +356,12 @@ identity (AWS STS or the GKE metadata server).
 **Coming from untrace?** Its rules translate to OpenSpans one for one; see the
 [table](docs/routing.md#coming-from-untrace).
 
-**Is it production ready?** 1.0.0 is the current release, and the [changelog](CHANGELOG.md) lists
-what changed since 0.1. CI runs unit, property, acceptance, end-to-end and per-integration tests,
-fuzz targets and a dependency audit. Releases follow [semantic versioning](https://semver.org/):
-a breaking change to the config format, the CLI, environment variables or metric names only comes
-in a new major version, and the changelog marks it. Read [delivery guarantees](#delivery-guarantees) for what
-running without state means for you.
+**Is it production ready?** 1.0.0 was the first stable release, and the [changelog](CHANGELOG.md)
+lists what each one since has changed. CI runs unit, property, acceptance, end-to-end and
+per-integration tests, fuzz targets and a dependency audit. Releases follow [semantic
+versioning](https://semver.org/): a breaking change to the config format, the CLI, environment
+variables or metric names only comes in a new major version, and the changelog marks it. Read
+[delivery guarantees](#delivery-guarantees) for what running without state means for you.
 
 ## Documentation
 
