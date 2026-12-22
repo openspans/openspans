@@ -25,7 +25,7 @@ on:
     paths:
       - .github/workflows/release.yml
       - .github/workflows/cut-release.yml
-      - scripts/release.sh
+      - scripts/**
       - Dockerfile
       - Cargo.toml
       - Cargo.lock
@@ -85,7 +85,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        target: [x86_64-unknown-linux-musl, aarch64-unknown-linux-musl]
+        target: [x86_64-unknown-linux-musl, aarch64-unknown-linux-musl, x86_64-apple-darwin, aarch64-apple-darwin]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with: { ref: "${{ env.RELEASE_REF }}", persist-credentials: false }
@@ -93,8 +93,12 @@ jobs:
         run: |
           pip install ziglang==0.13.0 cargo-zigbuild==0.19.8
           rustup target add ${{ matrix.target }}
+      # macOS is built without NATS: its client links Apple's Security framework, which only a Mac has
       - name: Build
-        run: cargo zigbuild --release --locked -p openspans --target ${{ matrix.target }}
+        env: { MACOSX_DEPLOYMENT_TARGET: "11.0" }
+        run: |
+          cargo zigbuild --release --locked -p openspans --target ${{ matrix.target }} \
+            ${{ endsWith(matrix.target, 'darwin') && '--no-default-features --features kafka' || '' }}
       - name: Smoke test (x86_64 only)
         if: matrix.target == 'x86_64-unknown-linux-musl'
         run: |
@@ -107,11 +111,20 @@ jobs:
           name="openspans-v${{ needs.verify.outputs.version }}-${{ matrix.target }}"
           mkdir "$name"
           cp "target/${{ matrix.target }}/release/openspans" "$name/"
-          # the default features: every destination, kafka and nats included
           cp README.md LICENSE CHANGELOG.md "$name/"
           cp -R examples "$name/examples"
           tar czf "$name.tar.gz" "$name"
           sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+      # what packages.yml publishes: built for every target, run where the binary can
+      - name: npm package and wheel
+        run: |
+          out="$RUNNER_TEMP/packages"
+          scripts/packages.py "${{ needs.verify.outputs.version }}" "$out" openspans-v*.tar.gz
+          npm pack "$out/npm" --pack-destination "$out"
+          if [ "${{ matrix.target }}" = x86_64-unknown-linux-musl ]; then
+            npx --yes --package "$out"/openspans-*.tgz openspans version
+            pipx run --spec "$out"/wheels/*.whl openspans version
+          fi
       - if: needs.verify.outputs.publish == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

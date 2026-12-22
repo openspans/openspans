@@ -436,6 +436,122 @@ async fn a_destination_s_map_reshapes_spans_for_it_alone() {
     assert_eq!(attr(&b, "gen_ai.usage.cost"), Some(Value::Double(2.5)));
 }
 
+/// `enrich.cost` bills cached input at the cache price, not as fresh input, whether the input count
+/// holds it or not, and leaves a cost the span states alone. Langfuse gets the counts its own way:
+/// the cached tokens beside the input, not in it.
+#[tokio::test]
+async fn enriched_cost_bills_cached_input_as_cached() {
+    let d = Destination::start(Answer::Ok).await;
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "destinations:\n{}transforms:\n  priced: {{enrich: {{cost: true}}}}\nrouting:\n  routes:\n    - {{name: all, to: [d], transforms: [priced]}}\n",
+            dest("d", &d, "    map: langfuse\n")
+        ))
+    })
+    .await;
+    let read = |n: u8, tokens: i64| {
+        let mut sp = llm(n, "claude-sonnet-4-5-20250929", "production", "hi");
+        sp.attributes.push((
+            "gen_ai.usage.cache_read.input_tokens".into(),
+            Value::Int(tokens),
+        ));
+        sp
+    };
+    let mut stated = llm(2, "claude-sonnet-4-5", "production", "hi");
+    stated
+        .attributes
+        .push(("gen_ai.usage.cost".into(), Value::Double(9.0)));
+    // (the input count is 1M: 950k cached tokens are part of it, 2M cannot be)
+    router
+        .send(&[read(1, 950_000), stated, read(3, 2_000_000)])
+        .await;
+    wait_until("all three", || d.received() == 3).await;
+    let usage: Vec<_> = (d.spans.lock().unwrap().iter())
+        .filter_map(|sp| attr(sp, "langfuse.observation.usage_details"))
+        .collect();
+    for (input, read, total) in [
+        (50_000, 950_000, 1_000_000),
+        (1_000_000, 2_000_000, 3_000_000),
+    ] {
+        let want = s(&format!(
+            r#"{{"input":{input},"input_cache_read":{read},"output":0,"total":{total}}}"#
+        ));
+        assert!(usage.contains(&want), "{want:?} in {usage:?}");
+    }
+    let mut costs: Vec<f64> = (d.spans.lock().unwrap().iter())
+        .map(|sp| match attr(sp, "gen_ai.usage.cost") {
+            Some(Value::Double(c)) => c,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    costs.sort_by(f64::total_cmp);
+    assert!((costs[0] - 0.435).abs() < 1e-9, "{costs:?}");
+    assert!((costs[1] - 3.6).abs() < 1e-9, "{costs:?}");
+    assert_eq!(costs[2], 9.0);
+}
+
+/// An agent's trace keeps its tool calls through a `map`: the calls the model made, the results
+/// it was given and what each tool ran with, under the names Phoenix and Langfuse read. An agent's
+/// state beside its messages, which those have no name for, stays under its own.
+#[tokio::test]
+async fn a_mapped_trace_keeps_its_tool_calls() {
+    let (oi, lf) = (
+        Destination::start(Answer::Ok).await,
+        Destination::start(Answer::Ok).await,
+    );
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "destinations:\n{}{}routing:\n  routes:\n    - {{name: all, to: [oi, lf]}}\n",
+            dest("oi", &oi, "    map: openinference\n"),
+            dest("lf", &lf, "    map: langfuse\n")
+        ))
+    })
+    .await;
+    let export =
+        include_bytes!("../../../router/tests/fixtures/conventions/vercel_ai_tool_calls.json");
+    let mut trace = otlp::decode_json::<Span>(export).unwrap().records;
+    let state = r#"{"messages":[{"role":"user","content":"hi"}],"user_info":"EXTRA"}"#;
+    trace.push(llm(1, "gpt-4o", "production", "hi"));
+    trace[5].attributes = vec![
+        ("gen_ai.operation.name".into(), s("invoke_agent")),
+        ("input.value".into(), s(state)),
+    ];
+    router.send(&trace).await;
+    wait_until("both", || oi.received() == 6 && lf.received() == 6).await;
+    // (each text with the tool span's or the model call's attribute that must hold it)
+    let held = |d: &Destination, k: &str, text: &str| {
+        let spans = d.spans.lock().unwrap();
+        let found = spans
+            .iter()
+            .any(|sp| matches!(attr(sp, k), Some(Value::Str(v)) if v.contains(text)));
+        assert!(found, "no {k} with {text}");
+    };
+    let (args, result) = (
+        r#"{"order_id":"A-17"}"#,
+        r#"{"status":"packed","carrier":"DHL"}"#,
+    );
+    let call = "llm.output_messages.0.message.tool_calls.0.tool_call";
+    held(&oi, &format!("{call}.id"), "call_1");
+    held(&oi, &format!("{call}.function.name"), "order_status");
+    held(&oi, &format!("{call}.function.arguments"), args);
+    held(&oi, "llm.input_messages.3.message.tool_call_id", "call_1");
+    held(&oi, "llm.input_messages.3.message.content", "packed");
+    held(&oi, "input.value", args);
+    held(&oi, "output.value", result);
+    let called =
+        r#""function":{"arguments":"{\"order_id\":\"A-17\"}","name":"order_status"},"id":"call_1""#;
+    held(&lf, "langfuse.observation.output", called);
+    held(&lf, "langfuse.observation.input", called);
+    held(
+        &lf,
+        "langfuse.observation.input",
+        r#""role":"tool","tool_call_id":"call_1""#,
+    );
+    held(&lf, "langfuse.observation.input", args);
+    held(&lf, "langfuse.observation.output", result);
+    held(&lf, "input.value", state);
+}
+
 /// `genai_only` and a spent budget drop spans, and every drop is counted (`filtered`).
 #[tokio::test]
 async fn filtered_and_over_budget_spans_are_counted() {

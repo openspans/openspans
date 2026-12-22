@@ -43,7 +43,8 @@ docker buildx imagetools inspect ghcr.io/openspans/openspans:1.0.0
 ## Binary
 
 Every [release](https://github.com/openspans/openspans/releases) has static (musl) binaries for
-Linux x86_64 and aarch64, with `SHA256SUMS`. Each tarball holds the binary, `README.md`, `LICENSE`,
+Linux x86_64 and aarch64, with `SHA256SUMS`, and from the next release macOS ones (Intel and Apple
+silicon, every destination but NATS). Each tarball holds the binary, `README.md`, `LICENSE`,
 `CHANGELOG.md` and `examples/`.
 
 ```bash
