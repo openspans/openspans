@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-22
+
 ### Security
 
 - A `failover` or `dead_letter` destination no longer gets what its own routes hide from it. It got
