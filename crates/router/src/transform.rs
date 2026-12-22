@@ -555,13 +555,14 @@ impl Plan {
                     .with_context(|| format!("redact.allow {a:?}"))
             })
             .collect::<Result<Vec<_>>>()?;
-        let patterns = (r.patterns.iter())
+        let mut patterns = (r.patterns.iter())
             .map(|p| {
                 let mut p = Pattern::from_spec(p).context("redact.patterns")?;
                 p.allow = allow.clone();
                 Ok(p)
             })
             .collect::<Result<Vec<_>>>()?;
+        patterns.sort_by_key(Pattern::order);
         if r.with == With::Hash && !patterns.is_empty() && r.key.is_none() {
             bail!("redact: `with: hash` needs `key`");
         }
@@ -677,6 +678,7 @@ impl Plan {
                 self.patterns.push(p);
             }
         }
+        self.patterns.sort_by_key(Pattern::order);
         if let (Some(a), Some(b)) = (&self.enc_key, &other.enc_key) {
             ensure!(a == b, "two transforms encrypt with different keys");
         }
@@ -762,9 +764,25 @@ impl Hider<'_> {
         redact(&self.0.patterns, t, self.0.with, self.0.hash_key.as_deref());
     }
 
+    /// The pattern that says a value under the name `k` is a secret.
+    fn names(&self, k: &str) -> Option<&Pattern> {
+        self.0.patterns.iter().find(|p| p.names(k))
+    }
+
+    /// Renames `k` as the plan asks. Its old name may be all that says `v` is a secret, so `v` is
+    /// hidden first.
+    fn rename(&self, k: &mut String, v: &mut Value) {
+        if let Some(to) = self.0.rename.get(k.as_str()) {
+            if let Some(p) = self.names(k) {
+                self.value(v, Some(p));
+            }
+            *k = to.clone();
+        }
+    }
+
     /// An attribute, or a map's entry: its name is text too, and may say its value is a secret.
     fn entry(&self, k: &mut String, v: &mut Value, named: Option<&Pattern>) {
-        let named = named.or_else(|| self.0.patterns.iter().find(|p| p.names(k)));
+        let named = named.or_else(|| self.names(k));
         self.text(k);
         self.value(v, named);
     }
@@ -790,8 +808,27 @@ impl Hider<'_> {
                     *v = Value::Str(t);
                 }
             }
-            Value::Array(a) => a.iter_mut().for_each(|v| self.value(v, named)),
+            // (`["--password", "..."]`)
+            Value::Array(a) => {
+                let mut flag = None;
+                for v in a {
+                    let next = match &*v {
+                        Value::Str(s) => self.0.patterns.iter().find(|p| p.flags(s)),
+                        _ => None,
+                    };
+                    self.value(v, named.or(flag));
+                    flag = next;
+                }
+            }
             Value::Map(m) => m.iter_mut().for_each(|(k, v)| self.entry(k, v, named)),
+            // (a password of digits; a flag or a count is not one)
+            Value::Int(n) if named.is_some() && n.unsigned_abs() > 999 => {
+                let mut t = n.to_string();
+                hide(&mut t);
+                if t != n.to_string() {
+                    *v = Value::Str(t);
+                }
+            }
             _ => {}
         }
     }
@@ -871,11 +908,7 @@ pub fn apply(plan: &Plan, mut span: Span) -> Span {
         .chain(span.events.iter_mut().flat_map(|e| e.attributes.iter_mut()))
         .chain(span.links.iter_mut().flat_map(|l| l.attributes.iter_mut()))
         .chain(span.scope.attributes.iter_mut());
-    for (k, _) in kvs {
-        if let Some(to) = plan.rename.get(k.as_str()) {
-            *k = to.clone();
-        }
-    }
+    kvs.for_each(|(k, v)| Hider(plan).rename(k, v));
     for (k, v) in &plan.set {
         span.attributes.retain(|(n, _)| n != k);
         span.attributes.push((k.clone(), v.clone()));
@@ -965,15 +998,9 @@ pub fn apply_log(plan: &Plan, mut log: Log) -> Log {
         }
     }
     let mut resource = plan.resource(&log.resource);
-    for (k, _) in log
-        .attributes
-        .iter_mut()
+    (log.attributes.iter_mut())
         .chain(log.scope.attributes.iter_mut())
-    {
-        if let Some(to) = plan.rename.get(k.as_str()) {
-            *k = to.clone();
-        }
-    }
+        .for_each(|(k, v)| Hider(plan).rename(k, v));
     for (k, v) in &plan.set {
         log.attributes.retain(|(n, _)| n != k);
         log.attributes.push((k.clone(), v.clone()));
