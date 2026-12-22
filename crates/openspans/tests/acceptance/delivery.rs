@@ -121,10 +121,11 @@ async fn a_dead_destination_does_not_slow_the_others() {
 #[tokio::test(flavor = "multi_thread")]
 async fn sigterm_drains_queued_spans_before_exit() {
     let a = Destination::start(Answer::Ok).await;
-    // (a linger of a minute: only the drain can send these)
+    // (a linger of a minute: only the drain can send these. The transform matters: a destination
+    // that gets spans as they came is sent the request at once, with no linger.)
     let mut router = Router::spawn(|p| {
         p.config(&format!(
-            "shutdown: {{drain: 5s}}\ndestinations:\n  a:\n    url: {}\n    allow_private: true\n    batch: {{linger: 60s}}\nrouting:\n  default: {{to: [a]}}\n",
+            "shutdown: {{drain: 5s}}\ndestinations:\n  a:\n    url: {}\n    allow_private: true\n    batch: {{linger: 60s}}\ntransforms:\n  mark: {{set: {{app.env: test}}}}\nrouting:\n  default: {{transforms: [mark], to: [a]}}\n",
             a.url()
         ))
     })
@@ -136,7 +137,8 @@ async fn sigterm_drains_queued_spans_before_exit() {
             .status(),
         200
     );
-    assert_eq!(a.received(), 0);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(a.received(), 0, "sent before the drain");
     router.signal("TERM");
     let status = router.exit().await;
     assert!(status.success(), "{status:?}\n{}", router.log());
@@ -668,7 +670,7 @@ async fn a_held_connection_does_not_starve_the_queue_flush() {
     let a = Destination::start(Answer::Slow(400)).await;
     let mut router = Router::spawn(|p| {
         p.config(&format!(
-            "shutdown: {{drain: 2s, grace: 0s}}\ndestinations:\n  a:\n    url: {}\n    allow_private: true\n    batch: {{linger: 60s}}\nrouting:\n  default: {{to: [a]}}\n",
+            "shutdown: {{drain: 2s, grace: 0s}}\ndestinations:\n  a:\n    url: {}\n    allow_private: true\n    batch: {{linger: 60s}}\ntransforms:\n  mark: {{set: {{app.env: test}}}}\nrouting:\n  default: {{transforms: [mark], to: [a]}}\n",
             a.url()
         ))
     })
