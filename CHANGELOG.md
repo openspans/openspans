@@ -5,6 +5,30 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Redaction patterns for what coding agents leak: `private_key` (PEM blocks, cut short or whole),
+  `secret` (a value after a name such as `DB_PASSWORD=`, a flag, a header or `-u user:`, and the
+  whole value of an attribute named like one, such as `db.password`), `url_password` and
+  `home_path`. The last three hide the value and keep the text around it. **Upgrade note:** these
+  four names used to be read as regexes matching those words; write `{name: x, pattern: secret}`
+  for that.
+
+### Fixed
+
+- The `api_key` pattern also finds GitHub fine-grained, GitLab, Slack app and webhook, Google OAuth,
+  Hugging Face, Groq, npm, PyPI, Stripe, SendGrid and temporary AWS keys. A destination that already
+  uses it has more hidden after the upgrade.
+- Of a transform's patterns, those that know a value by its shape (`private_key`, `api_key`, `jwt`)
+  run first, then those that know it by the text around it, then the rest, whatever order they are
+  written in: `email` can no longer take the middle out of a password and leave its end.
+- Every built-in pattern missed a match right after a line break written as `\n` (tool output kept as
+  JSON in a string) or a terminal's colour: a key, a card number or an SSN at the start of a line
+  passed whole. `email` took the `n` for a letter of the address and left a `\` behind, so the text
+  was no longer JSON.
+- A redaction label whose hash is all digits could pass for a card number and be hashed again by
+  `credit_card`, which broke joins on it.
+
 ## [1.1.0] - 2026-12-22
 
 ### Security

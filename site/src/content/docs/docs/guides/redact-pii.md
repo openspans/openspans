@@ -13,7 +13,7 @@ received. So the internal copy can stay whole while a third-party tool sees hash
 transforms:
   pii:
     redact:
-      patterns: [email, phone, credit_card, ssn, iban, ip, api_key, jwt]
+      patterns: [email, phone, credit_card, ssn, iban, ip, api_key, jwt, private_key, secret, url_password]
       with: hash
       key: ${secret:pii_key}
     user_identity: drop # removes user.* and enduser.*
@@ -37,15 +37,41 @@ string (a message body) is searched like any string.
 | `remove` | nothing                                                                                                             |
 
 The built-in patterns are `email`, `phone`, `credit_card` (Luhn-checked), `ssn`, `iban` (mod 97),
-`ip`, `api_key` (OpenAI, Anthropic, AWS, GitHub, Slack and Google key shapes) and `jwt`. Add your own
-as a regex or `{ name, pattern }`, and exempt matches with `allow: [regex]`. The full table is in
+`ip`, `api_key` (OpenAI, Anthropic, AWS, GitHub, GitLab, Slack, Google, Stripe, Hugging Face and
+other key shapes), `jwt`, `private_key`, `secret`, `url_password` and `home_path`. Add your own as a regex or `{ name, pattern }`, and exempt matches with `allow: [regex]`. The full table is in
 [Transforms and redaction](/docs/reference/transforms/#pii-patterns).
 
 :::caution[Patterns are a safety net]
 They find what looks like an email or a card number, and miss what is written another way: names,
-postal addresses, a card number spelled out in words. To keep content away from a destination,
+postal addresses, company names you have not listed, a password told in a sentence. To keep content away from a destination,
 drop it.
 :::
+
+## Clean up what a coding agent read
+
+Coding agents record what their tools print: `.env` files, connection strings, headers, paths. These
+patterns are for that:
+
+```yaml
+transforms:
+  agent:
+    redact:
+      patterns:
+        - api_key
+        - private_key # PEM blocks, cut short or whole
+        - secret # DB_PASSWORD=…, "apiKey": "…", --password …, Authorization: …
+        - url_password # postgres://app:…@db
+        - home_path # /home/…, /Users/…
+        - { name: customer, pattern: "(?i)\\b(acme|globex)\\b" } # yours to list
+```
+
+`secret`, `url_password` and `home_path` hide the value and keep what is around it, so a trace still
+reads:
+`DB_PASSWORD=[REDACTED]`, `postgres://app:[REDACTED]@db/app`, `/home/[REDACTED]/app`. `secret` also
+hides the whole value of an attribute whose name says what it is, such as `db.password`.
+
+Claude Code sends its content as log records: set `logs: true` on the destination, and the same
+patterns apply to them.
 
 ## Drop prompts and completions
 

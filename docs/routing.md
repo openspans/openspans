@@ -17,7 +17,7 @@ A span goes through four steps, all stateless:
 ```yaml
 transforms:
   safe:
-    redact: { patterns: [email, phone, credit_card, ssn, iban, ip, api_key, jwt], with: hash, key: "${secret:pii_key}" }
+    redact: { patterns: [email, phone, credit_card, ssn, iban, ip, api_key, jwt, private_key, secret, url_password, home_path], with: hash, key: "${secret:pii_key}" }
     user_identity: drop
   priced:
     enrich: { cost: true, tenant: acme, route: true }
@@ -289,13 +289,41 @@ make it a destination of its own.
 | `ssn` | `123-45-6789` | no `000`, `666`, `9xx` area, no `00` group, no `0000` serial |
 | `iban` | country, two digits, up to 30 characters | mod 97 |
 | `ip` | IPv4 and IPv6 | parses as an address |
-| `api_key` | `sk-…`, `sk-ant-…`, `sk-proj-…`, `AKIA…`, `ghp_…` (also `gho_`, `ghu_`, `ghs_`, `ghr_`), `xoxb-…`, `xoxp-…`, `AIza…` | |
+| `api_key` | `sk-…`, `sk-ant-…`, `sk-proj-…`, `AKIA…`, `ASIA…`, `ghp_…` (also `gho_`, `ghu_`, `ghs_`, `ghr_`), `github_pat_…`, GitLab `glpat-…`, Slack `xox?-…`, `xapp-…` and webhook URLs, Google `AIza…` and `GOCSPX-…`, Hugging Face `hf_…`, Groq `gsk_…`, `npm_…`, `pypi-…`, Stripe `sk_live_…`, `rk_…` and `whsec_…`, SendGrid `SG.…` | |
 | `jwt` | `eyJ….….…` | |
+| `private_key` | a PEM private key, whole, or what is there of one a tool cut short | |
+| `secret` | a value known by what is before it: a name (`DB_PASSWORD=…`, `"apiKey": "…"`, `client_secret: …`), a flag (`--password …`, `["--password", "…"]`), a header (`Authorization`, `Cookie`, `Bearer …`), `-u user:…`; and the whole value of an attribute or map entry with such a name (`db.password`, `http.request.header.authorization`) | not a reference, a type or code (below) |
+| `url_password` | the password in `scheme://user:password@host` | not a reference |
+| `home_path` | the account name in `/home/…`, `/Users/…`, `C:\Users\…` | |
+
+`secret`, `url_password` and `home_path` hide the value only: `DB_PASSWORD=[REDACTED]`,
+`postgres://app:[REDACTED]@db/app`, `/home/[REDACTED]/app`. With `remove` they write `[REDACTED]`
+too, since taking the value out would join its name to the text that follows. For `secret`, a value
+written without quotes counts from 6 characters (4 after a flag), a value under a name counts when
+it is text or a whole number of 4 digits or more, and `token` counts only as part of a longer name (`access_token`) or
+before a `=`: alone it is also what a model reads and writes. An unquoted value ends at a space, `&`
+or `;`.
+
+What is not a secret stays: a reference (`${DB_PASSWORD}`, `$TOKEN`, `<your-key>`, `{{ .Values.x }}`,
+but not the default in `${PW:-hunter2}`), a type or a call in code (`password: string`,
+`os.getenv("X")`), and a name about a model's tokens (`eos_token`, `time_to_first_token`,
+`input_cost_per_token`).
+
+Text that is JSON in a string is read as it is, at any depth, and is still JSON afterwards. The
+patterns run in a set order, whatever order they are written in: `private_key`, `api_key` and `jwt`,
+then `secret`, `url_password` and `home_path`, then the others and your own. A value is hidden under
+its attribute's name before `rename` changes that name.
+
+No pattern knows a company, a customer or a project when it sees one. Name yours:
+
+```yaml
+patterns: [api_key, secret, {name: customer, pattern: "(?i)\\b(acme|globex)\\b"}]
+```
 
 Patterns are heuristics: they find what looks like the thing, and miss what is written another
-way (names, addresses, a card number split in words). Redaction is a safety net, not a guarantee
-about content; to keep content out of a destination, drop it (`content: drop`), and where it must
-never leave, list what may with `include_only`.
+way (names, addresses, a card number split in words, a password told in a sentence). Redaction is a
+safety net, not a guarantee about content; to keep content out of a destination, drop it
+(`content: drop`), and where it must never leave, list what may with `include_only`.
 
 ### The price table
 
