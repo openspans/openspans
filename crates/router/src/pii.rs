@@ -549,12 +549,27 @@ impl Pattern {
                 m.start() + escape..m.end()
             })
         });
-        let part = self.part.then(|| {
-            (self.re.captures_iter(text)).filter_map(|c| {
-                let m = c.iter().skip(1).flatten().next()?.range();
-                self.is_value(text, c.get_match().start(), m)
-            })
-        });
+        // (what is no secret may have one in it: the search goes on from where its value starts, as
+        // long as that reads the text a few times over at most, whatever a sender put in it)
+        let (mut at, mut again) = (0, 8 * text.len() + 4096);
+        let next = move || {
+            loop {
+                let c = self.re.captures_at(text, at)?;
+                at = c.get_match().end();
+                let Some(m) = c.iter().skip(1).flatten().next() else {
+                    continue;
+                };
+                match self.is_value(text, c.get_match().start(), m.range()) {
+                    Some(v) => return Some(v),
+                    None if again >= m.len() => {
+                        again -= m.len();
+                        at = m.start();
+                    }
+                    None => {}
+                }
+            }
+        };
+        let part = self.part.then(|| std::iter::from_fn(next));
         (whole.into_iter().flatten())
             .chain(part.into_iter().flatten())
             .filter(|m| self.valid.is_none_or(|v| v(&text[m.clone()])))
@@ -565,6 +580,9 @@ impl Pattern {
     /// `value`, what a part pattern found in `text` with what is before it `from` there, less a
     /// comma that ends it; `None` where the name or the value says it is no secret.
     fn is_value(&self, text: &str, from: usize, mut value: Range<usize>) -> Option<Range<usize>> {
+        if self.valid.is_some_and(|v| !v(&text[value.clone()])) {
+            return None;
+        }
         if self.label != "SECRET" {
             return Some(value);
         }
@@ -581,8 +599,11 @@ impl Pattern {
         if value.is_empty() {
             return None;
         }
-        // (`{"out":"password="}`: the quote ends the JSON string the name is in)
-        let ended = !text[from..value.start - usize::from(quoted)].contains('"')
+        // (`{"out":"password="}`: with no quote after the name, this one may end the JSON string the
+        // name is in)
+        let name = text[from..value.start - usize::from(quoted)]
+            .trim_end_matches(|c: char| c.is_whitespace() || ",:=>[\\".contains(c));
+        let ended = !name.ends_with(['"', '\''])
             && (text[value.clone()].trim_start()).starts_with([',', '}', ']', ':']);
         if quoted && ended {
             return None;

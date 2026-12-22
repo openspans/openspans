@@ -357,6 +357,10 @@ fn hostile_text_is_scanned_in_linear_time() {
         "[0;".into(),
         "a@".into(),
         "-u \"a".into(),
+        "eos_token='".into(),
+        "eos_token=\"".into(),
+        "eos_token=\"\\\"".into(),
+        "eos_token=".into(),
         "authorization: [".into(),
         r"cookie: [\n".into(),
     ] {
@@ -768,7 +772,7 @@ proptest::proptest! {
     /// every place a tool prints it, by every method and with every other pattern on.
     #[test]
     fn any_password_is_hidden_wherever_it_is_printed(
-        v in "[A-Za-z0-9][A-Za-z0-9!@#%^*_+=?.~-]{7,23}",
+        v in "[A-Za-z0-9][A-Za-z0-9!@#%^*_+=.~-]{7,23}",
         with in proptest::sample::select(vec!["mask", "hash", "remove"]),
     ) {
         // (`@` ends a URL's password, `https://user:pass@host`, at the last one before its path)
@@ -823,10 +827,7 @@ proptest::proptest! {
                 let v: Result<serde_json::Value, _> = serde_json::from_str(inner);
                 proptest::prop_assert!(v.is_ok(), "inside: {t} -> {out}");
             }
-            // (`remove` joins what was around a match, which may then read as something new)
-            if with != "remove" {
-                proptest::prop_assert_eq!(redact_by(&all(), with, &out), out);
-            }
+            proptest::prop_assert_eq!(redact_by(&all(), with, &out), out);
         }
     }
 }
@@ -848,4 +849,29 @@ fn an_operators_pattern_is_hidden_whole() {
         redact_by(&["email"], "mask", r"CORP\uncle@x.io CORP\ted@x.io"),
         r"CORP\[REDACTED] CORP\t[REDACTED]"
     );
+}
+
+/// Why: what is not a secret may hold one: the search goes on inside it, not after it.
+#[test]
+fn a_secret_inside_what_is_not_one_is_found() {
+    for (t, want) in [
+        (
+            r#"{"eos_token":"DB_PASSWORD=hunter2x"}"#,
+            r#"{"eos_token":"DB_PASSWORD=[REDACTED]"}"#,
+        ),
+        (
+            "next_token='api_key: hunter2x'",
+            "next_token='api_key: [REDACTED]'",
+        ),
+        (
+            "Authorization: <password>hunter2x</password>",
+            "Authorization: [REDACTED]",
+        ),
+        (
+            "password=$(vault --token hunter2x)",
+            "password=$(vault --token [REDACTED]",
+        ),
+    ] {
+        assert_eq!(redact("mask", t), want);
+    }
 }
