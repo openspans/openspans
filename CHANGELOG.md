@@ -12,6 +12,15 @@ versions follow [Semantic Versioning](https://semver.org/).
   the hidden address. The built-in patterns now run again until none finds more; text still not
   settled after 8 passes is masked whole.
 
+## [1.0.2] - 2026-12-22
+
+### Security
+
+- A `failover` or `dead_letter` destination no longer gets what its own routes hide from it. It got
+  the spans as the failing destination would have, so a destination that drops content was sent
+  prompts whenever it stood in for one that does not. This holds where the failing destination has a
+  `rename` or a `map` too, which then queues both forms of a span.
+
 ## [1.0.1] - 2026-12-21
 
 ### Security

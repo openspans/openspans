@@ -22,6 +22,7 @@ use crate::metrics::Metrics;
 use crate::sink::{
     Batch, BreakerConfig, DestinationConfig, Overflow, RetryConfig, SendOutcome, Sink,
 };
+use crate::transform::Plan;
 
 /// What to do after the `attempt`th send of a batch (from 1) was answered.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,6 +75,17 @@ pub fn backoff(attempt: u32, max: Duration, jitter: f64) -> Duration {
     let max_ms = max.as_millis().min(u128::from(u64::MAX)) as u64;
     let ceiling = (100u64 << attempt.saturating_sub(1).min(20)).min(max_ms);
     Duration::from_millis((ceiling as f64 * jitter) as u64)
+}
+
+/// What a queued copy holds: its span, and the span it was made from where that is kept.
+fn held_bytes(span: &Span, meta: &Meta) -> usize {
+    span_bytes(span) + meta.before.as_ref().map_or(0, |b| span_bytes(&b.span))
+}
+
+fn piece_bytes(spans: &[Span], metas: &[Meta]) -> usize {
+    (spans.iter().zip(metas))
+        .map(|(s, m)| held_bytes(s, m))
+        .sum()
 }
 
 /// A span's weight in a queue: what its strings and values come to, and a fixed share for the rest.
@@ -203,7 +215,7 @@ pub(crate) enum Item {
 impl Item {
     fn size(&self) -> usize {
         match self {
-            Self::Span(s) => span_bytes(s),
+            Self::Span(s) => held_bytes(s, &s.meta),
             Self::Raw { spans, body } => {
                 spans.iter().map(|s| span_bytes(s)).sum::<usize>() + body.len()
             }
@@ -242,6 +254,8 @@ struct Queue {
 struct Links {
     failover: Vec<Arc<Inner>>,
     dead_letter: Option<Arc<Inner>>,
+    /// What this destination's own routes hide from it, in what others hand it too.
+    hides: Plan,
 }
 
 struct Inner {
@@ -365,7 +379,11 @@ impl Inner {
         let Some(target) = to.iter().find(|t| !t.breaker_open()).or(to.first()) else {
             return;
         };
-        for s in spans {
+        let hides = lock(&target.links).hides.clone();
+        for mut s in spans {
+            if !hides.is_identity() {
+                s.hide(&hides);
+            }
             target.enqueue(s);
         }
     }
@@ -543,19 +561,20 @@ impl Delivery {
     /// siblings): called once they are all built. A name that is none is skipped (config checks it).
     pub fn link(&self, all: &BTreeMap<String, Delivery>) {
         let pick = |n: &String| all.get(n).map(|d| d.inner.clone());
-        self.set_links(pick);
+        self.set_links(pick, Plan::default());
     }
 
-    /// As `link`, for a state whose deliveries are behind `Arc`.
-    pub fn link_arcs(&self, all: &BTreeMap<String, Arc<Delivery>>) {
+    /// As `link`, for a state whose deliveries are behind `Arc`; `hides` is `Rules::hides`.
+    pub fn link_arcs(&self, all: &BTreeMap<String, Arc<Delivery>>, hides: Plan) {
         let pick = |n: &String| all.get(n).map(|d| d.inner.clone());
-        self.set_links(pick);
+        self.set_links(pick, hides);
     }
 
-    fn set_links(&self, pick: impl Fn(&String) -> Option<Arc<Inner>>) {
+    fn set_links(&self, pick: impl Fn(&String) -> Option<Arc<Inner>>, hides: Plan) {
         let links = Links {
             failover: self.inner.failover_names.iter().filter_map(&pick).collect(),
             dead_letter: self.inner.dead_letter_name.as_ref().and_then(&pick),
+            hides,
         };
         *lock(&self.inner.links) = links;
     }
@@ -852,7 +871,7 @@ impl Worker {
         }
         let mut all = all.into_iter();
         while let Some((headers, piece, metas)) = all.next() {
-            let size: usize = piece.iter().map(span_bytes).sum();
+            let size = piece_bytes(&piece, &metas);
             let batch = Batch {
                 spans: Arc::new(piece),
                 key: uuid::Uuid::new_v4().to_string(),
@@ -860,9 +879,8 @@ impl Worker {
                 headers,
             };
             if !self.deliver_batch(batch, metas, size).await {
-                for (_, rest, _) in all {
-                    let bytes = rest.iter().map(span_bytes).sum::<usize>();
-                    self.abandon(rest.len() as u64, bytes as u64);
+                for (_, rest, metas) in all {
+                    self.abandon(rest.len() as u64, piece_bytes(&rest, &metas) as u64);
                 }
                 return;
             }
@@ -1467,6 +1485,31 @@ mod tests {
         until_total(&m, "b", "delivered", 3).await;
         assert_eq!(*backup.ids.lock().unwrap(), [2, 3, 4]);
         assert_eq!(dead.seen.lock().unwrap().len(), 1);
+    }
+
+    /// Why: a copy that keeps the span it was made from holds both, so the queue's memory limit
+    /// must count both, and give both back once the copy is sent, dropped or handed on.
+    #[tokio::test]
+    async fn a_copy_that_keeps_its_original_weighs_both_until_it_is_gone() {
+        let (dead, backup) = (Arc::new(Fake::default()), Arc::new(Fake::default()));
+        *dead.answers.lock().unwrap() = vec![SendOutcome::status(400)];
+        let (a, b, m) = start_two(dead, backup, serde_json::json!({"dead_letter": "b"}));
+        let copy = || {
+            let mut copy = TrackedSpan::new(span(1));
+            copy.meta.before = Some(Arc::new(crate::meta::Before {
+                span: span(1),
+                plan: Plan::default(),
+                map: Default::default(),
+            }));
+            copy
+        };
+        a.enqueue(copy());
+        assert_eq!(a.queued_bytes(), 2 * span_bytes(&span(1)) as u64);
+        until_total(&m, "b", "delivered", 1).await;
+        a.enqueue(copy());
+        until_total(&m, "a", "delivered", 1).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!((a.queued_bytes(), b.queued_bytes()), (0, 0));
     }
 
     /// Why: `ack: delivered` follows the required destination: when a failover takes the span and

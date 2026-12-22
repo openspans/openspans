@@ -387,6 +387,18 @@ impl Plan {
         })
     }
 
+    /// Only what hides: what it adds, renames and works out is for the spans its routes send.
+    pub fn redaction(self) -> Plan {
+        Plan {
+            set: BTreeMap::new(),
+            rename: BTreeMap::new(),
+            cost: false,
+            tenant: None,
+            route_attr: false,
+            ..self
+        }
+    }
+
     /// Whether this plan changes nothing: no transform, only the route and price metadata that
     /// compiling routes attaches.
     pub fn is_identity(&self) -> bool {
