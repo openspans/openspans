@@ -1141,6 +1141,15 @@ mod props {
 
     use crate::pii::BUILTINS as ALL;
 
+    /// Why: `secret` hides the whole value of an attribute by its name. A name known to be
+    /// metadata must not read as one, or a model or a token count reaches nobody.
+    #[test]
+    fn no_known_metadata_is_named_like_a_secret() {
+        let secret = Pattern::from_spec(&PatternSpec::Plain("secret".into())).unwrap();
+        let named: Vec<_> = METADATA.iter().filter(|k| secret.names(k)).collect();
+        assert!(named.is_empty(), "{named:?}");
+    }
+
     /// Why: a schema URL names a schema, it is not content: truncation and PII redaction must
     /// leave both schema URLs of a span and of a log as they came.
     #[test]
