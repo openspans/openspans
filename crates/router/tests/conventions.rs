@@ -1,11 +1,18 @@
 //! Golden exports of each convention (`tests/fixtures/conventions/*.json`, OTLP JSON written to
 //! the attribute names each convention documents): what the `GenAi` view reads of them, and
-//! what each mapping keeps of them.
-use otlp::Span;
+//! what each mapping keeps of them, and what `content: drop` leaves of them.
+use otlp::{Log, Span, Value};
 use router::cost::Prices;
 use router::map::Mapping;
 use router::normalize::{Convention, GenAi, Msg, ToolCall, input_messages, output_messages};
-use router::transform::{Content, Plan, Redact, TransformConfig, apply};
+use router::transform::{Plan, apply, apply_log};
+
+const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/conventions");
+
+fn bytes(name: &str) -> Vec<u8> {
+    let path = format!("{DIR}/{name}.json");
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
 
 const MAPS: [Mapping; 4] = [
     Mapping::Genai137,
@@ -16,12 +23,7 @@ const MAPS: [Mapping; 4] = [
 
 /// Every span of a captured export.
 fn export(name: &str) -> Vec<Span> {
-    let path = format!(
-        "{}/tests/fixtures/conventions/{name}.json",
-        env!("CARGO_MANIFEST_DIR")
-    );
-    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
-    let spans = otlp::decode_json::<Span>(&bytes).unwrap().records;
+    let spans = otlp::decode_json::<Span>(&bytes(name)).unwrap().records;
     assert!(!spans.is_empty(), "{name}");
     spans
 }
@@ -286,43 +288,6 @@ fn a_request_that_holds_more_than_messages_stays() {
         for map in MAPS {
             let out = map.apply(sp.clone()).unwrap();
             assert!(out.attributes.contains(request.unwrap()), "{map:?}");
-        }
-    }
-}
-
-/// Why (the privacy mode promise): whichever SDK wrote a trace, `content: drop` leaves nothing
-/// that was said in any span of its real export: not the conversation, a tool's definition,
-/// arguments or result, nor the error a failed tool call raised.
-#[test]
-fn content_drop_leaves_nothing_said_in_any_convention_s_export() {
-    let drop = TransformConfig {
-        redact: Redact {
-            content: Content::Drop,
-            ..Redact::default()
-        },
-        ..TransformConfig::default()
-    };
-    let plan = Plan::of(&drop).unwrap();
-    let dir = format!("{}/tests/fixtures/conventions", env!("CARGO_MANIFEST_DIR"));
-    for f in std::fs::read_dir(dir).unwrap() {
-        let file = f.unwrap().file_name().into_string().unwrap();
-        let Some(name) = file.strip_suffix(".json") else {
-            continue;
-        };
-        for sp in export(name) {
-            let out = format!("{:?}", apply(&plan, sp));
-            let said = [
-                "Where is my order",
-                "ships today",
-                "Be brief.",
-                "shipping status",
-                "ORD-",
-                "not found",
-                "could not find",
-            ];
-            for said in said {
-                assert!(!out.contains(said), "{name}: {said:?} left in {out}");
-            }
         }
     }
 }
@@ -786,5 +751,159 @@ fn every_cache_token_name_is_read() {
             (Some(120.0), Some(100.0), Some(10.0)),
             "{read}"
         );
+    }
+}
+
+/// What a user, a model or a tool said in each fixture.
+fn said(fixture: &str) -> &'static [&'static str] {
+    match fixture {
+        "claude_code" => &[
+            "jane@customer.example",
+            "4242 4242",
+            "Jane Testperson",
+            "cat customer.txt",
+            "The customer is listed",
+        ],
+        "claude_code_logs" => &[
+            "jane@customer.example",
+            "cat customer.txt",
+            "The customer is listed",
+        ],
+        "langfuse" => &["Where is my order?", "It ships today."],
+        // (its spans carry no messages)
+        "pi" => &[],
+        "genai_1_37"
+        | "genai_legacy_events"
+        | "openinference"
+        | "openllmetry"
+        | "pydantic_ai"
+        | "vercel_ai" => &["Be brief.", "Where is my order?", "It ships today."],
+        "genai_1_37_tool_calls"
+        | "openinference_tool_calls"
+        | "openllmetry_tool_calls"
+        | "pydantic_ai_tool_calls"
+        | "vercel_ai_tool_calls" => &[
+            "Be brief.",
+            "Where is my order?",
+            "It ships today.",
+            "A-17",
+            "weekday",
+            "packed",
+            "DHL",
+            "Friday",
+        ],
+        "openinference_tools" | "pydantic_ai_tools" | "vercel_ai_tools" => &[
+            "Where is my order",
+            "ships today",
+            "Be brief.",
+            "shipping status",
+            "ORD-",
+            "not found",
+            "could not find",
+        ],
+        new => panic!("{new}.json: list what was said in it"),
+    }
+}
+
+fn no_content() -> Plan {
+    Plan::of(&serde_json::from_value(serde_json::json!({"redact": {"content": "drop"}})).unwrap())
+        .unwrap()
+}
+
+/// Why: `content: drop` is a promise about whatever an SDK sends, not about names we knew of.
+/// Nothing that was said is left in any fixture, in any dialect a destination reads, while
+/// what the call was (operation, models, tokens, cost, ids, tool, timing) is.
+#[test]
+fn content_drop_leaves_nothing_said_and_keeps_what_each_call_was() {
+    for entry in std::fs::read_dir(DIR).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let name = path.file_stem().unwrap().to_str().unwrap();
+        let holds = |sent: &[u8]| {
+            let sent = String::from_utf8_lossy(sent);
+            said(name)
+                .iter()
+                .filter(|t| sent.contains(**t))
+                .copied()
+                .collect::<Vec<_>>()
+        };
+        let none: [&str; 0] = [];
+        if name.ends_with("_logs") {
+            let logs = otlp::decode_json::<Log>(&bytes(name)).unwrap().records;
+            assert_eq!(holds(&otlp::encode_logs(&logs)), said(name), "{name}");
+            let out: Vec<Log> = (logs.into_iter())
+                .map(|l| apply_log(&no_content(), l))
+                .collect();
+            assert_eq!(holds(&otlp::encode_logs(&out)), none, "{name}");
+            continue;
+        }
+        let spans = otlp::decode_json::<Span>(&bytes(name)).unwrap().records;
+        for before in &spans {
+            let out = apply(&no_content(), before.clone());
+            assert_eq!(
+                (out.trace_id, out.span_id, out.start_ns, out.end_ns),
+                (
+                    before.trace_id,
+                    before.span_id,
+                    before.start_ns,
+                    before.end_ns
+                )
+            );
+            let was = GenAi::of(before, None);
+            let is = GenAi::of(&out, None);
+            let want = GenAi {
+                // (read from the names of the message attributes)
+                convention: is.convention,
+                has_content: false,
+                // (free text)
+                tags: vec![],
+                ..was
+            };
+            assert_eq!(is, want, "{name}: {}", before.name);
+            for map in [
+                Mapping::None,
+                Mapping::Genai137,
+                Mapping::GenaiLegacy,
+                Mapping::OpenInference,
+                Mapping::Langfuse,
+            ] {
+                let sent = otlp::encode_spans(&[map.apply(out.clone()).unwrap()]);
+                assert_eq!(holds(&sent), none, "{name} -> {map:?}: {}", before.name);
+            }
+        }
+    }
+}
+
+/// Why: Claude Code's log records are its events: with content dropped, which event it was, of
+/// which prompt and session, the model, tool, tokens and time are still there.
+#[test]
+fn claude_code_s_events_keep_what_happened() {
+    let logs = otlp::decode_json::<Log>(&bytes("claude_code_logs"))
+        .unwrap()
+        .records;
+    let out: Vec<Log> = (logs.iter().cloned())
+        .map(|l| apply_log(&no_content(), l))
+        .collect();
+    for k in [
+        "event.name",
+        "event.timestamp",
+        "session.id",
+        "prompt.id",
+        "model",
+        "tool_name",
+        "tool_use_id",
+        "input_tokens",
+        "duration_ms",
+    ] {
+        let of = |logs: &[Log]| -> Vec<Value> {
+            (logs.iter().flat_map(|l| &l.attributes))
+                .filter(|(n, _)| n == k)
+                .map(|(_, v)| v.clone())
+                .collect()
+        };
+        assert!(!of(&logs).is_empty(), "{k}");
+        assert_eq!(of(&out), of(&logs), "{k}");
     }
 }

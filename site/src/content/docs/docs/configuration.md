@@ -145,7 +145,8 @@ A map from a name to a transform. Routes name the transforms to apply to their d
 transforms:
   name:
     redact:
-      content: drop                     # or keep (the default): prompts, completions, tool calls...
+      content: drop                     # or keep (the default): only known metadata and numbers stay
+      keep: [team, app.*]               # with content: drop, your own attributes that stay too
       attributes: [user.email, secret.*] # names or globs, removed everywhere
       patterns: [email, phone, credit_card, ssn, iban, ip, api_key, jwt, {name: order, pattern: "ORD-\\d+"}]
       allow: ["@example\\.com$"]        # a match one of these matches is kept

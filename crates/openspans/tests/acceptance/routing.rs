@@ -107,7 +107,7 @@ async fn pii_and_content_are_gone_for_one_destination_and_whole_for_another() {
     );
     let router = Router::spawn(|p| {
         p.config(&format!(
-            "destinations:\n{}{}transforms:\n  pii:\n    redact: {{patterns: [email, credit_card, ssn, api_key, iban], with: hash, key: pii-key}}\n    user_identity: drop\n  nocontent: {{redact: {{content: drop}}}}\nrouting:\n  routes:\n    - {{name: safe, to: [safe], transforms: [pii, nocontent]}}\n    - {{name: raw, to: [raw]}}\n",
+            "destinations:\n{}{}transforms:\n  pii:\n    redact: {{patterns: [email, credit_card, ssn, api_key, iban], with: hash, key: pii-key}}\n    user_identity: drop\n  nocontent: {{redact: {{content: drop, keep: [note]}}}}\nrouting:\n  routes:\n    - {{name: safe, to: [safe], transforms: [pii, nocontent]}}\n    - {{name: raw, to: [raw]}}\n",
             dest("safe", &safe, ""),
             dest("raw", &raw, "")
         ))
@@ -181,6 +181,64 @@ async fn pii_and_content_are_gone_for_one_destination_and_whole_for_another() {
         };
         n
     });
+}
+
+/// Claude Code's own traces and logs, sent with content logging on: a destination that drops
+/// content gets nothing of the customer it read about, while another gets the whole.
+#[tokio::test]
+async fn claude_code_s_telemetry_reaches_a_no_content_destination_without_the_customer() {
+    let (bare, whole) = (
+        Destination::start(Answer::Ok).await,
+        Destination::start(Answer::Ok).await,
+    );
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "destinations:\n{}{}transforms:\n  nocontent: {{redact: {{content: drop}}}}\nrouting:\n  routes:\n    - {{name: bare, to: [bare], transforms: [nocontent]}}\n    - {{name: whole, to: [whole]}}\n",
+            dest("bare", &bare, "    logs: true\n"),
+            dest("whole", &whole, "    logs: true\n")
+        ))
+    })
+    .await;
+    for (path, file) in [
+        ("/v1/traces", "claude_code.json"),
+        ("/v1/logs", "claude_code_logs.json"),
+    ] {
+        let fixture = format!(
+            "{}/../router/tests/fixtures/conventions/{file}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let body = std::fs::read(fixture).unwrap();
+        let answer = router
+            .post_to(path, "application/json", &[], body)
+            .await
+            .status();
+        assert_eq!(answer, 200, "{path}");
+    }
+    let got = |d: &Destination| {
+        let (spans, logs) = (d.spans.lock().unwrap(), d.logs.lock().unwrap());
+        (spans.len(), logs.len(), format!("{spans:?} {logs:?}"))
+    };
+    wait_until("both destinations", || {
+        [&bare, &whole].iter().all(|d| {
+            let (spans, logs, _) = got(d);
+            (spans, logs) == (6, 14)
+        })
+    })
+    .await;
+    let ((.., bare), (.., whole)) = (got(&bare), got(&whole));
+    for said in [
+        "jane@customer.example",
+        "4242 4242",
+        "Jane Testperson",
+        "cat customer.txt",
+        "The customer is listed",
+    ] {
+        assert!(whole.contains(said), "{said} was not sent");
+        assert!(!bare.contains(said), "{said} reached the destination");
+    }
+    for kept in ["claude-opus-5-6", "Bash", "claude_code.llm_request"] {
+        assert!(bare.contains(kept), "{kept} is gone");
+    }
 }
 
 /// `content: drop` keeps a tool's arguments, results and definition, and the error text that

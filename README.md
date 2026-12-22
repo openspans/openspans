@@ -70,9 +70,9 @@ span gets dropped, Prometheus counts it.
 The Collector can redact and fan out too, and the two work well together, with the Collector in
 front of OpenSpans or behind it. What the Collector doesn't know is LLM traffic: where each
 convention keeps prompts (GenAI, OpenInference, Langfuse, the Vercel AI SDK), which spans belong to
-one conversation, and what a call cost. OpenSpans does, so `content: drop` removes prompts from
-all of them at once, sampling keeps or drops whole conversations, and 31 presets carry each
-vendor's endpoint, auth and the format it reads.
+one conversation, and what a call cost. OpenSpans does, so `content: drop` keeps the model, tokens,
+cost and ids of each and drops the rest, sampling keeps or drops whole conversations, and 31 presets
+carry each vendor's endpoint, auth and the format it reads.
 
 ## Quick start
 

@@ -81,8 +81,8 @@ most backends upsert by span id.
   receives: the span, its events and links, the resource, or the encoded body. Redaction is also
   idempotent. The built-in PII patterns are heuristics, though: they find what looks like an email
   or a card number, and miss what is written another way. To keep content out of a destination,
-  drop it (`redact.content: drop`, a denylist of the known content fields), and where it must never
-  leave, list what may with `include_only`. See [Redact PII](/docs/guides/redact-pii/).
+  drop it (`redact.content: drop` keeps only names known not to hold content), or choose every field
+  yourself with `include_only`. See [Redact PII](/docs/guides/redact-pii/).
 - **Secrets stay secret.** The config only references secrets (`${env:NAME}`, `${file:/path}`,
   `${secret:name}`). They are never logged, never in metric labels, and shown as references or
   `<redacted>` by the admin API.

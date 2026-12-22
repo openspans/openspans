@@ -211,7 +211,8 @@ deletions, `rename`, `set`, enrichment, pattern redaction, `truncate`, `encrypt`
 
 | Key | What |
 |---|---|
-| `redact.content: drop` | removes the attributes that hold a call's content in the conventions it knows, from spans, their events and links, log records and the resource. Each name below also covers everything under it (`gen_ai.prompt` covers `gen_ai.prompt.0.content`). GenAI semconv: `gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.system_instructions`, `gen_ai.tool.definitions`, `gen_ai.tool.description`, `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`, `gen_ai.prompt`, `gen_ai.completion`, `gen_ai.retrieval.query.text`, `gen_ai.retrieval.documents`, `gen_ai.evaluation.explanation`. OpenInference: `input.value`, `output.value`, `llm.input_messages`, `llm.output_messages`, `llm.prompts`, `llm.invocation_parameters`, `llm.function_call`, `llm.tools`, `llm.prompt_template.template`, `llm.prompt_template.variables`, `tool.description`, `tool.parameters`, `retrieval.documents`, `reranker.query`, `reranker.input_documents`, `reranker.output_documents`, `embedding.embeddings`. OpenLLMetry: `llm.request.functions`, `traceloop.entity.input`, `traceloop.entity.output`, `traceloop.prompt.template`, `traceloop.prompt.template_variables`, `mcp.request.argument`, `mcp.response.value`, `db.query.result.document`, and CrewAI's `crewai.crew.result`, `crewai.crew.tasks`, `crewai.crew.agents`, `crewai.crew.tasks_output`, `crewai.agent.result`, `crewai.agent.goal`, `crewai.agent.backstory`, `crewai.task.result`, `crewai.task.description`, `crewai.task.expected_output` (CrewAI writes the run's inputs into its tasks' and agents' text). Vercel AI SDK: `ai.prompt`, `ai.response.text`, `ai.response.object`, `ai.response.toolCalls`, `ai.response.reasoning`, `ai.toolCall.args`, `ai.toolCall.result`, `ai.value`, `ai.values`. Langfuse: `langfuse.observation.input`, `langfuse.observation.output`, `langfuse.observation.status_message`, `langfuse.trace.input`, `langfuse.trace.output`. Pydantic AI: `all_messages_events`, `events`, `model_request_parameters`, `pydantic_ai.all_messages`, `final_result`, `tool_arguments`, `tool_response`. Logfire: `request_data`, `response_data`. Strands: `tool.result`. Claude Code: `user_prompt`, `new_context`, `system_reminders`, `system_prompt_preview`, `user_system_prompt`, `response.model_output`, `tool_input`, `full_command`, `bash_command`. On an event or a log record, where these generic names hold the record's text (the GenAI message events, Claude Code's and Gemini CLI's events), also: `content`, `message`, `body`, `gen_ai.event.content`, `prompt`, `prompt_text`, `response`, `tool_parameters`, `error`, `output`, `diff`, `function_args`, `request_text`, `response_text`, `reasoning`, `reason`. Error text goes too, because it quotes what failed (a tool's bad arguments, a model's reply): `error.message`, `error_message`, `exception.message` and `exception.stacktrace`, and the span's status message is blanked. On a `logs: true` destination every log record's body is blanked. What stays: model, tokens, timing, cost, ids, tool and agent names, the status code, `exception.type` and `error.type`, so an error destination still sees which call failed and with which error (chat alerts name the error type). **It is a denylist**: a field it does not know, a new SDK version's or your own, reaches the destination. Remove those by name with `redact.attributes`, or, where content must never leave, keep only what you list with `include_only`. |
+| `redact.content: drop` | keeps only what is known not to be content, so a field nobody has heard of goes. Of the attributes of the span, its events, links and scope (and of a log record), a number or boolean stays (tokens, cost, timing, flags) unless its name says it was said (`output.value`, `gen_ai.tool.call.result`); any other value stays only under a [known metadata name](#what-content-drop-keeps) or one that `redact.keep` lists. The status message and every log body are blanked, and of a name (the span's, an event's, a log's) stays [what is known](#what-content-drop-keeps). The resource stays, but for the content fields we know of and the command line (`process.command*`, `process.title`, `container.command*`), which can hold a prompt |
+| `redact.keep: [a, b.*]` | with `content: drop`, attributes of your own that stay too (names or globs, as the span arrives with them, before `rename`). Refused at load without `content: drop` |
 | `redact.attributes: [a, b.*]` | removes attributes by name or glob from the span, events, links, scope and resource |
 | `redact.patterns: [...]` | hides matches in every string of the span (attributes at any depth, events, links, scope, resource, name, status message, trace state). An entry is a built-in name, a regex, or `{ name, pattern }` |
 | `redact.allow: [regex]` | a match that one of these matches is never hidden |
@@ -227,13 +228,52 @@ deletions, `rename`, `set`, enrichment, pattern redaction, `truncate`, `encrypt`
 | `enrich.tenant: acme` | `router.tenant` |
 | `enrich.route: true` | `router.route`: the names of the routes that sent the span there |
 
-A transform is idempotent (applying it again changes nothing). Redaction leaves no match behind in
+### What `content: drop` keeps
+
+The text of these stays: a model, a provider, an operation, an id, a finish reason, the name or type
+of an agent, tool or error, a session, conversation or user id, in the name each convention gives it
+(GenAI semconv, OpenInference, OpenLLMetry, Langfuse, LangSmith, Weave, the Vercel AI SDK, Pydantic
+AI, Logfire, Pi, Claude Code), and `service.*`, `telemetry.*`, `deployment.*`, `host.*`, `os.*`, `cloud.*`, `k8s.*` and
+the host, method and route of an HTTP, RPC or database call. A trace, workflow or entity name
+(`langfuse.trace.name`, `traceloop.*.name`) can hold a task, so it is cut as a span's name is
+(below). The whole list is `METADATA` in
+[`transform.rs`](https://github.com/openspans/openspans/blob/main/crates/router/src/transform.rs).
+
+What could hold content is not on it, so it goes: tags and metadata maps (`langfuse.trace.tags`,
+`tag.tags`, `metadata`, `ai.telemetry.metadata.*`, `traceloop.association.properties.*`), URLs,
+queries, file paths, error messages and stack traces, and your own string attributes, a number sent as
+text included. Name the ones you need:
+
+```yaml
+transforms:
+  no-content:
+    redact: { content: drop, keep: [team, app.*, langfuse.trace.tags] }
+```
+
+A tool may return a bare `184250`, so a number or boolean goes too where its name is a content field
+we know of (`CONTENT` in the same file) or ends in a word such as `input`, `output`, `result`,
+`response`, `message` or `error`. One under any other name stays, so remove what your application
+should not send (`redact.attributes: [customer.balance]`).
+
+Some SDKs name a span after a task or a log message (OpenLLMetry does for CrewAI). So the first word
+of a span's, event's or log's name stays, and the rest only if an attribute that stays has the same
+text: `chat gpt-4o` and `invoke_agent support` are whole, `Write to Jane` is `Write [REDACTED]`. A
+first word with anything but ASCII letters, digits and `._-:/[]{}` is `[REDACTED]` too. If you
+choose your span names yourself, `keep: [name]` leaves them as they are.
+
+Conditions, sampling, budgets and cost read the span as it arrived, so they work the same on
+dropped attributes. A failover or a dead letter gets no content either, if any route to it drops
+content ([destinations](destinations.md)).
+
+A transform is idempotent (applying it again changes nothing), unless `rename` takes an attribute
+out of `keep`. Redaction leaves no match behind in
 any field a destination receives. Content inside a JSON string (a message body) is redacted like
 any string.
 
 When several routes send a span to one destination their transforms merge: content drops if any
-drops, patterns and attributes are unioned, `remove` beats `mask` beats `hash`, `include_only` is
-the intersection, `truncate` the smallest, `set`/`rename` the later route's. **Two transforms that
+drops, and `keep` is what every transform that drops it lists; patterns and attributes are unioned,
+`remove` beats `mask` beats `hash`, `include_only` is the intersection, `truncate` the smallest,
+`set`/`rename` the later route's. **Two transforms that
 hash with different keys, or encrypt with different keys, for one destination are refused at
 load**: pick one key. So a second route to the same destination cannot bring back what another
 route's transform removes: to send the error messages `content: drop` blanks to an error tracker,
