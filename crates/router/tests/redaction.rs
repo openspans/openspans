@@ -375,6 +375,18 @@ fn hostile_text_is_scanned_in_linear_time() {
         "eyJaaaaa.eyJ".into(),
         "authorization: [".into(),
         r"cookie: [\n".into(),
+        "password =hunter2 >".into(),
+        "password =hunter2 >x".into(),
+        "access_token =hunter2 >x ".into(),
+        "secret : abcdef9 >\n".into(),
+        "<password a=\"b\"".into(),
+        "machine a login a password ".into(),
+        "mysql -a b -c d -e ".into(),
+        "password, a: b, ".into(),
+        "[4111111111111111,".into(),
+        "password=`".into(),
+        "sid=a1b2c3d4; ".into(),
+        "Authorization: a-key ".into(),
     ] {
         let t = unit.repeat(1_000_000 / unit.len());
         let start = std::time::Instant::now();
@@ -441,6 +453,18 @@ fn keys() -> Vec<String> {
         ("AGE-SECRET-KEY-1", "Z234567890".repeat(6)[..58].into()),
         ("1234567890:AA", x(33)),
         ("discord.com/api/webhooks/123456789012345678/", x(68)),
+        ("discord.com/api/v10/webhooks/123456789012345678/", x(68)),
+        ("bot1234567890:AA", x(33)),
+        ("dp.st.dev_personal.", x(43)),
+        ("dp.st.prd-aws.", x(43)),
+        ("fm1r_", x(80)),
+        ("xoxd-", format!("{}%2B{}", x(20), x(20))),
+        ("glc_", x(80)),
+        ("lin_oauth_", x(64)),
+        ("ATCTT3", x(180)),
+        ("hvr.", x(90)),
+        ("shpua_", hex(32)),
+        ("NRII-", x(32)),
     ]
     .into_iter()
     .map(|(p, rest)| format!("{p}{rest}"))
@@ -873,6 +897,41 @@ proptest::proptest! {
             proptest::prop_assert_eq!(redact_by(&all(), with, &out), out);
         }
     }
+
+    /// Why: the same, for numbers and lists beside the text, a list in the text, and a secret of any
+    /// spelling that another attribute gave away.
+    #[test]
+    fn json_with_numbers_and_a_repeated_secret_is_still_json(
+        secret in "[a-c\\\\\"nu0é.,;:(\\[' ]{7,12}[a-c]1",
+        numbers in proptest::collection::vec(proptest::sample::select(vec![
+            4111111111111111i64, -4111111111111111, 1766400000001, 12, 0,
+        ]), 0..6),
+        words in "[a-z \"\\\\\\[]{0,6}",
+        with in proptest::sample::select(vec!["mask", "hash", "remove"]),
+    ) {
+        let csv = numbers.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+        let one = serde_json::json!({
+            "a": numbers, "b": words, "c": [&numbers, &numbers], "csv": format!("{words}{csv}"),
+            "in": format!("[{csv}]"), "password": numbers.first(), "s": format!("x {secret} y"),
+        });
+        let two = serde_json::json!({"r": one.to_string()}).to_string();
+        for t in [one.to_string(), serde_json::to_string_pretty(&one).unwrap(), two] {
+            let span = Span {
+                name: t.clone(),
+                attributes: vec![("db.password".into(), Value::Str(secret.clone()))],
+                ..Span::default()
+            };
+            let plan = plan_of(&all(), with);
+            let out = apply(&plan, span);
+            let v: Result<serde_json::Value, _> = serde_json::from_str(&out.name);
+            proptest::prop_assert!(v.is_ok(), "{t} -> {}", out.name);
+            if let Some(inner) = v.unwrap()["r"].as_str() {
+                let v: Result<serde_json::Value, _> = serde_json::from_str(inner);
+                proptest::prop_assert!(v.is_ok(), "inside: {t} -> {}", out.name);
+            }
+            proptest::prop_assert_eq!(&apply(&plan, out.clone()), &out);
+        }
+    }
 }
 
 /// Why: what an operator's own pattern matches goes whole: only a built-in knows where an escape
@@ -920,6 +979,30 @@ fn a_secret_is_hidden_in_settings_files_commands_and_signed_links() {
             r#"<add key="ApiKey" value="hunter2x" />"#,
             r#"<add key="ApiKey" value="[REDACTED]" />"#,
         ),
+        (
+            r#"{"name":"DB_PASSWORD","type":"plain","value":"hunter2x"}"#,
+            r#"{"name":"DB_PASSWORD","type":"plain","value":"[REDACTED]"}"#,
+        ),
+        // Markdown
+        ("**Password:** hunter2x", "**Password:** [REDACTED]"),
+        ("- `password`: `hunter2x`", "- `password`: `[REDACTED]`"),
+        // a scheme of a vendor's own, or a value that only ends like one
+        (
+            "authorization: 0a1b2c3d4e5fkey request_id=77",
+            "authorization: [REDACTED] request_id=77",
+        ),
+        (
+            "authorization: my-secret-key user-agent: curl/8",
+            "authorization: [REDACTED] curl/8",
+        ),
+        (
+            "Authorization: DeepL-Auth-Key 0a1b-hunter2x:fx",
+            "Authorization: [REDACTED]",
+        ),
+        (
+            "Authorization: OAuth hunter2xyz",
+            "Authorization: [REDACTED]",
+        ),
         // XML: Maven, and any other
         (
             "<password>hunter2x</password><id>x</id>",
@@ -963,6 +1046,18 @@ fn a_secret_is_hidden_in_settings_files_commands_and_signed_links() {
             "mysql -u root -p'two words' db",
             "mysql -u root -p'[REDACTED]' db",
         ),
+        (
+            "mysql -h db -P 3306 -u root -phunter2x app",
+            "mysql -h db -P 3306 -u root -p[REDACTED] app",
+        ),
+        (
+            "mysqldump --single-transaction --user=root -phunter2x app",
+            "mysqldump --single-transaction --user=root -p[REDACTED] app",
+        ),
+        (
+            "mysql -D app -uroot -p\"two words\" db",
+            "mysql -D app -uroot -p\"[REDACTED]\" db",
+        ),
         ("sshpass -p hunter2x ssh x", "sshpass -p [REDACTED] ssh x"),
         (
             "sshpass -p 'two words' ssh x",
@@ -1003,10 +1098,105 @@ fn what_is_near_those_shapes_is_untouched() {
         "primary_key: customer_id",
         "the login page asks for a password again",
         "config&signal=enabled99",
+        "<button disabled={!password || loading} onClick={() => submit()}>Sign in</button>",
+        "({ email, password }) => {\n  await api.post(email);\n};\n// </",
+        "<p>Your password must be > 8 characters and have a digit</p>",
+        "<label>Password (min > 8)</label>",
+        r#"{"tag": "<password>", "html": "see</p>"}"#,
+        "Enter your login and password below",
+        "Invalid login or password provided",
+        "the user login with password authentication",
+        "# Return with login / password\n login_i = 0",
+        "OpenAI(api_key=api_key)",
+        "{ password: req.body.password, apiKey: apiKey }",
+        "headers = {\"Authorization\": \"Bearer \" + token}",
+        "headers: { Authorization: `Bearer ${token}` }",
+        "`password`: `string`",
+        "headers: Authorization: `Bearer ${t}`",
+        "The default login and password are admin",
+        "the default login is password protected",
+        "f(password, user=bob, value=someval)",
+        "docker run --name mysql -e A=b -p3306:3306 mysql:8",
         "/home/runner/work /home/ubuntu/x /Users/Shared/y /home/vscode",
     ] {
         assert_eq!(redact("mask", t), t);
     }
+}
+
+/// Why: a number in JSON has no quotes to stand between, and `[REDACTED]` alone is no JSON: the
+/// destination could no longer read the record. A time in milliseconds is no card either, though
+/// one in ten passes a card's check.
+#[test]
+fn a_number_hidden_in_json_leaves_json() {
+    let all = ["secret", "credit_card"];
+    for (t, want) in [
+        (r#"{"card":4111111111111111}"#, r#"{"card":"[REDACTED]"}"#),
+        (
+            r#"{"cards": [1, 4111111111111111, 4111111111111111]}"#,
+            r#"{"cards": [1, "[REDACTED]", "[REDACTED]"]}"#,
+        ),
+        (
+            r#"{"name":"API_KEY","value":1234567}"#,
+            r#"{"name":"API_KEY","value":"[REDACTED]"}"#,
+        ),
+        (
+            "{\"password\": 54321234\n}",
+            "{\"password\": \"[REDACTED]\"\n}",
+        ),
+        (
+            r#"{"in":"{\"card\":4111111111111111}"}"#,
+            r#"{"in":"{\"card\":\"[REDACTED]\"}"}"#,
+        ),
+        (
+            r#"{"k":"csv 1,4111111111111111,bob"}"#,
+            r#"{"k":"csv 1,[REDACTED],bob"}"#,
+        ),
+        (
+            r#"{"k":"order [4111111111111111, 2]"}"#,
+            r#"{"k":"order [[REDACTED], 2]"}"#,
+        ),
+        (
+            r#"{"r":"[4111111111111111, 2]"}"#,
+            r#"{"r":"[[REDACTED], 2]"}"#,
+        ),
+        ("\n [1, 4111111111111111]", "\n [1, \"[REDACTED]\"]"),
+        (
+            r#"{"password":-12345678,"a":-4111111111111111}"#,
+            r#"{"password":"[REDACTED]","a":"[REDACTED]"}"#,
+        ),
+        (r#"{"password":123456.78}"#, r#"{"password":"[REDACTED]"}"#),
+        ("pay 4111111111111111, ok", "pay [REDACTED], ok"),
+        ("password: 54321234", "password: [REDACTED]"),
+        (r#"{"ts":1766400000001}"#, r#"{"ts":1766400000001}"#),
+        ("1.4111 1111 1111 1111", "1.[REDACTED]"),
+    ] {
+        let out = redact_by(&all, "mask", t);
+        assert_eq!(out, want);
+        assert_eq!(redact_by(&all, "mask", &out), out, "idempotent");
+        for with in ["hash", "remove"] {
+            let out = redact_by(&all, with, t);
+            let json = serde_json::from_str::<serde_json::Value>(&out);
+            assert!(json.is_ok() || !t.starts_with('{'), "{out}");
+        }
+    }
+}
+
+/// Why: a commit that takes a private key out of a repository prints it, a `-` before each line.
+#[test]
+fn a_private_key_in_a_diff_is_hidden() {
+    let body = "MIIEvQIBADANBgkqhkiG9w0BAQEF";
+    let key =
+        format!("------BEGIN PRIVATE KEY-----\n-{body}\n-{body}\n------END PRIVATE KEY-----\n+x");
+    assert_eq!(redact("mask", &key), "-[REDACTED]\n+x");
+}
+
+/// Why: what follows `C:\Users\` may be a line break; taking its backslash breaks the JSON.
+#[test]
+fn a_bare_windows_home_leaves_json() {
+    let t = r#"{"o": "PS C:\\Users\\\nfoo"}"#;
+    assert_eq!(redact("mask", t), t);
+    let t = r#"{"o": "C:\\Users\\bob\\x"}"#;
+    assert_eq!(redact("mask", t), r#"{"o": "C:\\Users\\[REDACTED]\\x"}"#);
 }
 
 /// Why: a tool cuts long output anywhere; a token without its end still says who it is for.
@@ -1139,10 +1329,7 @@ fn a_word_used_as_a_password_is_hidden_only_there() {
             "DB_PASSWORD=[REDACTED] 12345678",
         ),
     ] {
-        assert_eq!(
-            redact("mask", t).replace("[REDACTED] run", "[REDACTED], run"),
-            want
-        );
+        assert_eq!(redact("mask", t), want);
     }
     let t: TransformConfig = serde_json::from_value(serde_json::json!({
         "redact": {"patterns": ["secret"], "allow": ["^example-9"]}
@@ -1165,9 +1352,16 @@ fn a_map_of_a_name_and_a_value_is_read_as_one_setting() {
     let s = |t: &str| Value::Str(t.into());
     let pair =
         |n: &str, k: &str, v: &str| Value::Map(vec![(k.into(), s(n)), ("value".into(), s(v))]);
+    let aws = |v: &str| {
+        Value::Map(vec![
+            ("Name".into(), s("DB_PASSWORD")),
+            ("Value".into(), s(v)),
+        ])
+    };
     let env = Value::Array(vec![
         pair("DB_PASSWORD", "name", "plain words"),
         pair("DB_HOST", "key", "db one"),
+        aws("plain words"),
     ]);
     let out = apply_log(
         &plan("mask"),
@@ -1179,12 +1373,12 @@ fn a_map_of_a_name_and_a_value_is_read_as_one_setting() {
     let want = Value::Array(vec![
         pair("DB_PASSWORD", "name", "[REDACTED]"),
         pair("DB_HOST", "key", "db one"),
+        aws("[REDACTED]"),
     ]);
     assert_eq!(out.body, want);
 }
 
-/// Why: a sender must not make the router remember without bound: thousands of secrets in one
-/// record are each hidden where they are named, in bounded time.
+/// Why: thousands of secrets in one record are each hidden where they are named, in bounded time.
 #[test]
 fn thousands_of_secrets_in_one_record_are_hidden_in_bounded_time() {
     let t: String = (0..40_000)
@@ -1194,6 +1388,220 @@ fn thousands_of_secrets_in_one_record_are_hidden_in_bounded_time() {
     let out = redact("mask", &t);
     assert!(!out.contains("pw0"), "{}", &out[..200]);
     assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+}
+
+/// A span named `name` with one attribute, through a transform; its name and the attribute after.
+fn name_after(transform: serde_json::Value, name: &str, k: &str, v: &str) -> (String, String) {
+    let t: TransformConfig = serde_json::from_value(transform).unwrap();
+    let plan = Plan::of(&t).unwrap();
+    let out = apply(
+        &plan,
+        Span {
+            name: name.into(),
+            attributes: vec![(k.into(), Value::Str(v.into()))],
+            ..Span::default()
+        },
+    );
+    assert_eq!(apply(&plan, out.clone()), out, "{k}={v}: idempotent");
+    let said = match out.attributes.first() {
+        Some((_, Value::Str(s))) => s.clone(),
+        _ => String::new(),
+    };
+    (out.name, said)
+}
+
+/// Why: a secret is rarely found alone: a full stop, a bracket, a scheme or a cookie's name comes
+/// with it. What is repeated elsewhere is the secret without them.
+#[test]
+fn a_secret_is_known_again_without_what_it_was_found_with() {
+    let both = || serde_json::json!({"redact": {"patterns": ["secret", "url_password"]}});
+    for (k, v) in [
+        ("a", "The DB password: hunter2x. ok"),
+        ("a", "(password=hunter2x)"),
+        ("a", "[password=hunter2x]"),
+        ("a", "password=hunter2x!"),
+        ("a", "is it password=hunter2x?"),
+        ("a", "**password: hunter2x**"),
+        ("a", "password=hunter2x: ok"),
+        ("a", "password=hunter2x,host=db"),
+        ("http.request.header.authorization", "Bearer hunter2x"),
+        (
+            "http.request.header.cookie",
+            "a=b; sid=hunter2x; theme=dark",
+        ),
+        ("a", "Cookie: sid=hunter2x; theme=dark"),
+        ("db.password", "hunter2x\n"),
+        ("db.password", "\"hunter2x\""),
+        ("a", "mysql -uroot -phunter2x dbmysql -uroot -pother db"),
+    ] {
+        let (name, _) = name_after(both(), "log in with hunter2x now", k, v);
+        assert_eq!(name, "log in with [REDACTED] now", "{k}={v:?}");
+    }
+    // the longest goes first, where one secret starts another
+    let two = "password=hunter2x b.password=hunter2x-Q99";
+    let (name, _) = name_after(both(), "use hunter2x-Q99 or hunter2x", "a", two);
+    assert_eq!(name, "use [REDACTED] or [REDACTED]");
+    // and the same secret has the same hash, whatever stood beside it
+    let hash = serde_json::json!({"redact": {"patterns": ["secret"], "with": "hash", "key": "k"}});
+    let (a, _) = name_after(hash.clone(), "hunter2x", "a", "password: hunter2x. ok");
+    let (b, _) = name_after(hash, "hunter2x", "db.password", "hunter2x");
+    assert_eq!(a, b);
+}
+
+/// Why: a cookie's path or its preferences are no secret: hiding each `/api/v1/orders` or model
+/// takes the fields a trace is read by. Nor is a label another pattern wrote.
+#[test]
+fn what_stands_beside_a_secret_is_not_looked_for() {
+    let t = serde_json::json!({"redact": {"patterns": ["secret"]}});
+    for (k, v, name) in [
+        (
+            "set-cookie",
+            "sid=9f8e7d6c5b; Path=/api/v1/orders; Domain=shop1.example.com",
+            "GET /api/v1/orders shop1.example.com",
+        ),
+        (
+            "http.request.header.cookie",
+            "sid=9f8e7d6c5b; model=gpt-4o-mini",
+            "chat gpt-4o-mini",
+        ),
+        (
+            "a",
+            "nextPageToken = _m.StringField(1)",
+            "_m.StringField(1)",
+        ),
+    ] {
+        assert_eq!(name_after(t.clone(), name, k, v).0, name);
+    }
+    let hash = serde_json::json!({
+        "redact": {"patterns": ["jwt", "secret"], "with": "hash", "key": "k"}
+    });
+    let jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.c2lnbmF0dXJl";
+    let alone = name_after(hash.clone(), jwt, "a", "b").0;
+    let cookie = format!("curl -H 'Cookie: session={jwt}; a=b' x");
+    assert_eq!(name_after(hash, jwt, "a", &cookie).0, alone);
+}
+
+/// Why: a secret with a quote or a backslash is spelled another way in JSON than on its own, and
+/// taking either out must leave the JSON readable.
+#[test]
+fn a_secret_is_known_again_in_and_out_of_json() {
+    let both = || serde_json::json!({"redact": {"patterns": ["secret"]}});
+    let (name, _) = name_after(
+        both(),
+        "use hunt\"er2x9 now",
+        "a",
+        r#"{"password":"hunt\"er2x9"}"#,
+    );
+    assert_eq!(name, "use [REDACTED] now");
+    for (secret, json, want) in [
+        (
+            "hunt\"er2x9",
+            r#"{"x":"hunt\"er2x9"}"#,
+            r#"{"x":"[REDACTED]"}"#,
+        ),
+        (
+            "\"hunter2x\"",
+            r#"{"x":"hunter2x"}"#,
+            r#"{"x":"[REDACTED]"}"#,
+        ),
+        (
+            "\\u00fcber1234x",
+            r#"{"a":"say \u00fcber1234x"}"#,
+            r#"{"a":"say [REDACTED]"}"#,
+        ),
+        (
+            "\\a.b9cdef1",
+            r#"{"x":"a \\a.b9cdef1"}"#,
+            r#"{"x":"a [REDACTED]"}"#,
+        ),
+        (
+            "n9abcdefg",
+            r#"{"x":"a\n9abcdefg"}"#,
+            r#"{"x":"a\n[REDACTED]"}"#,
+        ),
+    ] {
+        assert_eq!(name_after(both(), json, "db.password", secret).0, want);
+    }
+    let (json, _) = name_after(
+        both(),
+        r#"{"x":"hunter22\\","n":1}"#,
+        "db.password",
+        "hunter22\\",
+    );
+    let read: serde_json::Value = serde_json::from_str(&json).expect(&json);
+    assert!(!json.contains("hunter22") && read["n"] == 1, "{json}");
+}
+
+/// Why: asking for more to go must not let more through. A secret whose attribute is deleted is
+/// still known where it is repeated.
+#[test]
+fn a_secret_in_a_deleted_attribute_is_still_hidden_elsewhere() {
+    let redact = serde_json::json!({"patterns": ["secret"]});
+    for t in [
+        serde_json::json!({"redact": {"patterns": ["secret"], "attributes": ["db.password"]}}),
+        serde_json::json!({"delete": ["db.password"], "redact": redact}),
+        serde_json::json!({"include_only": ["other"], "redact": redact}),
+        serde_json::json!({"set": {"db.password": "gone"}, "redact": redact}),
+    ] {
+        let (name, _) = name_after(t.clone(), "use hunter2x", "db.password", "hunter2x");
+        assert_eq!(name, "use [REDACTED]", "{t}");
+    }
+    let t: TransformConfig =
+        serde_json::from_value(serde_json::json!({"delete": ["db.password"], "redact": redact}))
+            .unwrap();
+    let kv = || ("db.password".to_string(), Value::Str("hunter2x".into()));
+    let log = Log {
+        body: Value::Str("use hunter2x".into()),
+        resource: vec![kv()].into(),
+        ..Log::default()
+    };
+    let out = apply_log(&Plan::of(&t).unwrap(), log);
+    assert_eq!(out.body, Value::Str("use [REDACTED]".into()));
+}
+
+/// Why: `email` or `ip` finds something in the middle of a password that is repeated bare. The
+/// whole password goes, not its middle.
+#[test]
+fn another_pattern_does_not_take_a_piece_of_a_repeated_secret() {
+    let t = serde_json::json!({"redact": {"patterns": ["email", "ip", "phone", "secret"]}});
+    for secret in ["tr0ub4dor@home.net-Q7zz", "Zx9!10.0.0.1!mmQp"] {
+        let name = format!("use {secret} now, a@b.com");
+        let (name, _) = name_after(t.clone(), &name, "db.password", secret);
+        assert_eq!(name, "use [REDACTED] now, [REDACTED]");
+    }
+}
+
+/// Why: `--secret=checkout-v2` names a secret, and a service. What the operator or the resource
+/// calls a service, a tenant or an environment is no secret, or nobody can tell whose trace it is.
+#[test]
+fn what_names_the_service_is_not_hidden_as_a_repeat() {
+    let t: TransformConfig = serde_json::from_value(serde_json::json!({
+        "set": {"env": "prod-eu-1"}, "enrich": {"tenant": "team-a1b2"},
+        "redact": {"patterns": ["secret"]}
+    }))
+    .unwrap();
+    let s = |t: &str| Value::Str(t.into());
+    let cmd = "x --secret=checkout-v2 --token=team-a1b2 token=prod-eu-1 password=hunter2x";
+    let out = apply(
+        &Plan::of(&t).unwrap(),
+        Span {
+            name: "use hunter2x".into(),
+            attributes: vec![("cmd".into(), s(cmd))],
+            resource: vec![
+                ("service.name".to_string(), s("checkout-v2")),
+                ("service.note".to_string(), s("db hunter2x")),
+            ]
+            .into(),
+            ..Span::default()
+        },
+    );
+    assert_eq!(out.name, "use [REDACTED]");
+    assert_eq!(out.resource[0].1, s("checkout-v2"));
+    assert_eq!(out.resource[1].1, s("db [REDACTED]"));
+    for (k, want) in [("env", "prod-eu-1"), ("router.tenant", "team-a1b2")] {
+        let v = out.attributes.iter().find(|(n, _)| n == k);
+        assert_eq!(v.map(|(_, v)| v), Some(&s(want)), "{k}");
+    }
 }
 
 /// Why: a card is written beside its expiry date, its code or a count. Read as one number they
