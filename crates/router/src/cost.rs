@@ -149,7 +149,8 @@ impl std::fmt::Debug for Prices {
 }
 
 /// `model` without its last version or date suffix: `-latest`, `-20250929`, `@20250929`,
-/// `-2024-08-06`, `-0613`, `-001`, `-v1:0`.
+/// `-2024-08-06`, `-0613`, `-001`, `-v1:0`. Any suffix of a Llama name goes: each host ends them its
+/// own way (`-instruct`, `-versatile`).
 fn unversioned(model: &str) -> Option<&str> {
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     let dated = model
@@ -170,7 +171,7 @@ fn unversioned(model: &str) -> Option<&str> {
         digits(major) && digits(minor)
     });
     let date = matches!(tail.len(), 3 | 4 | 8) && digits(tail);
-    (tail == "latest" || version || date).then_some(head)
+    (tail == "latest" || version || date || model.starts_with("llama-")).then_some(head)
 }
 
 impl Prices {
@@ -219,13 +220,16 @@ impl Prices {
         }
         let [input, output, read, write] =
             [t.input, t.output, t.cache_read, t.cache_write].map(|n| n.unwrap_or(0.0));
-        let counts = [input, output, read, write];
-        if counts.iter().any(|n| !n.is_finite() || *n < 0.0) || read + write > input {
+        let fresh = input - (read + write);
+        if [fresh, output, read, write]
+            .iter()
+            .any(|n| !n.is_finite() || *n < 0.0)
+        {
             return None;
         }
         let p = self.price(model)?;
         Some(
-            ((input - (read + write)) * p.input
+            (fresh * p.input
                 + read * p.cache_read.unwrap_or(p.input)
                 + write * p.cache_write.unwrap_or(2.0 * p.input)
                 + output * p.output)
@@ -270,8 +274,9 @@ mod tests {
         Prices::with(&[(model.to_string(), price)].into())
     }
 
-    /// Why: a dated or vendor-prefixed name finds its model, and nothing else does: a `-mini`
-    /// or a newer number is never billed as its parent.
+    /// Why: a dated or vendor-prefixed name finds its model, and so does a Llama name however its
+    /// host ends it. Nothing else does: a `-mini`, a newer number or another size is never billed
+    /// as its neighbour.
     #[test]
     fn a_table_name_matches_itself_and_its_versions() {
         let p = Prices::builtin();
@@ -286,6 +291,10 @@ mod tests {
             ("claude-sonnet-4-5-20250929-v1:0", "claude-sonnet-4-5"),
             ("claude-sonnet-4-5-latest", "claude-sonnet-4-5"),
             ("claude-opus-4-20250514", "claude-opus-4"),
+            ("meta-llama/Llama-3.1-70B-Instruct", "llama-3.1-70b"),
+            ("llama-3.3-70b-versatile", "llama-3.3-70b"),
+            ("llama-3.1-8b-instant", "llama-3.1-8b"),
+            ("llama-4-scout-17b-16e-instruct", "llama-4-scout"),
         ] {
             assert!(p.price(known).is_some(), "{known}");
             assert_eq!(p.price(name), p.price(known), "{name}");
@@ -296,6 +305,8 @@ mod tests {
             "gpt-4o-realtime-preview",
             "gpt-4-32k",
             "mistral-large-2411",
+            "llama-3.1-nemotron-70b-instruct",
+            "llama-3.1-80b-instruct",
             "some-private-model",
             "é-2024-08-06",
         ] {
@@ -388,11 +399,12 @@ mod props {
             }
         }
 
-        /// Why: an unlisted suffix never borrows a price.
+        /// Why: an unlisted suffix never borrows a price (a Llama's is its host's, not a model's).
         #[test]
         fn an_unknown_suffix_has_no_price(row in 0..TABLE.len(), suffix in "[-.:][a-ku-z]{1,8}") {
             let name = format!("{}{suffix}", TABLE[row].0);
-            prop_assume!(!name.ends_with("-latest") && TABLE.iter().all(|r| r.0 != name));
+            prop_assume!(!name.starts_with("llama-") && !name.ends_with("-latest"));
+            prop_assume!(TABLE.iter().all(|r| r.0 != name));
             prop_assert_eq!(Prices::builtin().price(&name), None);
         }
     }

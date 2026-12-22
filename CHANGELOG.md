@@ -9,10 +9,14 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 - Cost: cached input tokens are priced at cache rates instead of as fresh input, and a model the
   price table does not list has no cost instead of an older model's (`gpt-5.9` was billed as
-  `gpt-5`). Built-in names now match exactly or with a version or date suffix; `routing.prices`
-  keys are still prefixes. A call reporting more cached tokens than input tokens has no cost.
+  `gpt-5`) or the requested model's. Built-in names now match exactly or with a version or date
+  suffix, Llama names with any suffix; `routing.prices` keys are still prefixes.
+- More cached tokens than input tokens (older Strands versions, for Anthropic) means the input count
+  leaves them out: they are added to it.
 - Claude Code's `cost_usd` is read as the call's stated cost.
 - Langfuse `usage_details` cache buckets are now counted in the input tokens.
+- `map` writes the cached tokens under each dialect's own names. For Langfuse they are left out of
+  `input`, as it defines it.
 
 ### Changed
 

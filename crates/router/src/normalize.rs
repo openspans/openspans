@@ -465,7 +465,7 @@ fn list_tags(v: &Value, out: &mut Vec<(String, Value)>) {
 }
 
 /// Where each convention counts cached input tokens inside its input count: the GenAI semconv
-/// (current and older names, as OpenLLMetry, Pydantic AI and Claude Code write them),
+/// (current and older names, as OpenLLMetry, Pydantic AI, Claude Code and Strands write them),
 /// OpenInference, and the Vercel AI SDK from v6. Its v5 `ai.usage.cachedInputTokens` is left
 /// unread: whether `inputTokens` includes it there depends on the provider.
 const CACHE_READ: &[&str] = &[
@@ -478,6 +478,7 @@ const CACHE_WRITE: &[&str] = &[
     "gen_ai.usage.cache_write.input_tokens",
     "gen_ai.usage.cache_creation.input_tokens",
     "gen_ai.usage.cache_creation_input_tokens",
+    "gen_ai.usage.cache_write_input_tokens",
     "llm.token_count.prompt_details.cache_write",
     "ai.usage.inputTokenDetails.cacheWriteTokens",
 ];
@@ -546,23 +547,27 @@ impl GenAi {
                 &format!("{otel}_tokens"),
             ])
         };
-        let mut cache_read_tokens = num_of(kv, CACHE_READ);
-        let mut cache_write_tokens = num_of(kv, CACHE_WRITE);
-        let input_tokens = stated("prompt", "input", "llm.token_count.prompt").or_else(|| {
-            // Langfuse's usage buckets do not overlap: `input` leaves the cached tokens out.
-            let fresh = bucket("prompt", "input")?;
-            cache_read_tokens = langfuse(&[
+        let cache_read_tokens = num_of(kv, CACHE_READ).or_else(|| {
+            langfuse(&[
                 "cache_read_input_tokens",
                 "input_cached_tokens",
                 "input_cache_read",
-            ]);
-            cache_write_tokens = langfuse(&[
+            ])
+        });
+        let cache_write_tokens = num_of(kv, CACHE_WRITE).or_else(|| {
+            langfuse(&[
                 "cache_creation_input_tokens",
                 "input_cache_creation",
                 "input_cache_write",
-            ]);
-            Some(fresh + cache_read_tokens.unwrap_or(0.0) + cache_write_tokens.unwrap_or(0.0))
+            ])
         });
+        let cached = cache_read_tokens.unwrap_or(0.0) + cache_write_tokens.unwrap_or(0.0);
+        let input_tokens = match stated("prompt", "input", "llm.token_count.prompt") {
+            Some(n) if n >= cached => Some(n),
+            // Langfuse's buckets do not overlap, and an input smaller than its cached tokens
+            // (Strands, for Anthropic) leaves them out too.
+            n => n.or_else(|| bucket("prompt", "input")).map(|n| n + cached),
+        };
         let output_tokens = stated("completion", "output", "llm.token_count.completion")
             .or_else(|| bucket("completion", "output"));
         let tokens = Tokens {
@@ -577,8 +582,7 @@ impl GenAi {
             .or_else(|| {
                 (span.name == "claude_code.llm_request").then(|| num_of(kv, &["cost_usd"]))?
             })
-            .or_else(|| prices?.cost(model?, tokens))
-            .or_else(|| prices?.cost(request_model.as_deref()?, tokens));
+            .or_else(|| prices?.cost(model?, tokens));
         let tool_or_agent = |op: &str, keys: &[&str]| {
             str_of(kv, keys).or_else(|| {
                 (operation(kv).as_deref() == Some(op))

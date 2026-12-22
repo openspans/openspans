@@ -364,8 +364,28 @@ fn cached_input_is_priced_as_cached() {
     assert!((cost - (0.05 * 3.0 + 0.95 * 0.3)).abs() < 1e-9, "{cost}");
 }
 
-/// Why: a model the table does not list has no price; an older model's price under its name is
-/// a wrong figure nobody notices.
+/// Why: older Strands versions report Anthropic's input without the cached tokens. More cached
+/// tokens than input tells so: read as an input that holds them, the call has no cost and no
+/// budget stops it.
+#[test]
+fn cached_tokens_that_outnumber_the_input_are_added_to_it() {
+    let kv = |k: &str, v: i64| (k.to_string(), otlp::Value::Int(v));
+    let mut sp = fixture("genai_1_37");
+    sp.attributes = vec![
+        (
+            "gen_ai.request.model".into(),
+            otlp::Value::Str("claude-sonnet-4-5".into()),
+        ),
+        kv("gen_ai.usage.input_tokens", 1000),
+        kv("gen_ai.usage.cache_read_input_tokens", 100_000),
+    ];
+    let g = GenAi::of(&sp, Some(Prices::builtin()));
+    assert_eq!(g.input_tokens, Some(101_000.0));
+    assert!((g.cost_usd.unwrap() - 0.033).abs() < 1e-12, "{g:?}");
+}
+
+/// Why: a model the table does not list has no price, whatever model was asked for; an older
+/// model's price under its name is a wrong figure nobody notices.
 #[test]
 fn a_newer_model_is_not_billed_as_an_older_one() {
     let p = Prices::builtin();
@@ -375,6 +395,17 @@ fn a_newer_model_is_not_billed_as_an_older_one() {
     assert_eq!(p.price("gpt-5.2").unwrap().input, 1.75);
     assert_eq!(p.price("claude-opus-4-6").unwrap().input, 5.0);
     assert_eq!(p.price("claude-opus-5").unwrap().input, 5.0);
+    let mut sp = fixture("genai_1_37");
+    let model = |k: &str, v: &str| (k.to_string(), otlp::Value::Str(v.into()));
+    sp.attributes = vec![
+        model("gen_ai.request.model", "gpt-4"),
+        model("gen_ai.response.model", "gpt-5.9"),
+        (
+            "gen_ai.usage.input_tokens".into(),
+            otlp::Value::Int(1_000_000),
+        ),
+    ];
+    assert_eq!(GenAi::of(&sp, Some(p)).cost_usd, None);
 }
 
 /// Why: a real Claude Code request states its input with the cache reads and writes in it, and
@@ -413,7 +444,8 @@ fn a_claude_code_request_s_tokens_and_cost_are_read() {
 }
 
 /// Why: Langfuse's usage buckets do not overlap, unlike every other convention's counts: read
-/// as if they did, a cached call loses its cached tokens from the input and the bill.
+/// as if they did, a cached call loses its cached tokens from the input and the bill, here or at
+/// the next reader after a mapping.
 #[test]
 fn langfuse_s_cache_buckets_are_added_to_its_input() {
     let mut sp = fixture("langfuse");
@@ -432,6 +464,15 @@ fn langfuse_s_cache_buckets_are_added_to_its_input() {
         (g.input_tokens, g.cache_read_tokens, g.cache_write_tokens),
         (Some(962.0), Some(900.0), Some(50.0))
     );
+    let mapped = GenAi::of(&Mapping::Genai137.apply(sp).unwrap(), None);
+    assert_eq!(
+        (
+            mapped.input_tokens,
+            mapped.cache_read_tokens,
+            mapped.cache_write_tokens
+        ),
+        (Some(962.0), Some(900.0), Some(50.0))
+    );
 }
 
 /// Why: each convention names its cache counts differently, and a name left unread is billed
@@ -446,6 +487,10 @@ fn every_cache_token_name_is_read() {
         (
             "gen_ai.usage.cache_read_input_tokens",
             "gen_ai.usage.cache_creation_input_tokens",
+        ),
+        (
+            "gen_ai.usage.cache_read_input_tokens",
+            "gen_ai.usage.cache_write_input_tokens",
         ),
         (
             "llm.token_count.prompt_details.cache_read",
