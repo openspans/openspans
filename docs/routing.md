@@ -92,13 +92,32 @@ Pi's tokens and cost are metrics, not span attributes, so `genai.input_tokens` a
 GenAI semconv spans. `pi.durable.*` spans have no operation but count as part of the agent's work,
 so `genai_only` keeps them.
 
-Claude Code and Gemini CLI write log records, not spans; they are handled by the logs receivers,
-not here.
+Gemini CLI writes log records, not spans; the logs receivers handle them, not this. Claude Code
+writes both, and its spans are read as GenAI semconv.
 
-Details: `error` is the span's status or an `error.type`; `error_code` is `error.code`, else an
+Cached input tokens are read too, and `genai.input_tokens` includes them:
+
+| Convention | Cache read and write | In the source's input count? |
+|---|---|---|
+| GenAI semconv, Claude Code, Pydantic AI | `gen_ai.usage.cache_read.input_tokens`, `cache_write.input_tokens` or `cache_creation.input_tokens` | [yes](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/model/gen-ai/registry.yaml) |
+| OpenLLMetry, Strands | the same, or `gen_ai.usage.cache_read_input_tokens`, `cache_creation_input_tokens` or `cache_write_input_tokens` | yes, but not in older Strands versions for Anthropic |
+| OpenInference | `llm.token_count.prompt_details.cache_read`, `cache_write` | [yes](https://github.com/Arize-ai/openinference/blob/main/spec/spans/llm.md) |
+| Vercel AI SDK v6 | `ai.usage.inputTokenDetails.cacheReadTokens`, `cacheWriteTokens` | yes |
+| Langfuse `usage_details` | `cache_read_input_tokens`, `input_cached_tokens` or `input_cache_read`; `cache_creation_input_tokens`, `input_cache_creation` or `input_cache_write` | [no](https://langfuse.com/docs/observability/features/token-and-cost-tracking), so they are added to it |
+
+More cached tokens than input tokens means the input count leaves them out, whatever the convention
+says, so they are added to it. A source that leaves them out and reports fewer of them than input
+tokens cannot be told apart: its `genai.input_tokens` and cost are too low.
+
+The Vercel AI SDK v5's `ai.usage.cachedInputTokens` is not read: whether its input count includes
+it depends on the provider.
+
+Details: `has_content` is whether the span's input or output holds anything that was said, as messages
+or as data; `error` is the span's status or an `error.type`; `error_code` is `error.code`, else an
 HTTP status of 400 or more; `cost_usd` is the cost the span states (`gen_ai.usage.cost`,
-`llm.cost.total`, Langfuse's `cost_details`), else tokens times the price table (below), else
-absent. `conversation_id` is `gen_ai.conversation.id`, else `session.id`.
+`llm.cost.total`, Langfuse's `cost_details`, `cost_usd` on a `claude_code.llm_request` span),
+else tokens times the price table (below), else absent. `conversation_id` is
+`gen_ai.conversation.id`, else `session.id`.
 
 **Tags** are read from `untrace.tags.<k>` (tag `k` with that value), `langfuse.trace.tags` and
 `tag.tags` (a list of names; each is tag `name` with value `true`) and `tag.<k>`.
@@ -280,19 +299,39 @@ never leave, list what may with `include_only`.
 
 ### The price table
 
-`enrich.cost` and `genai.cost_usd` use a built-in table of about 50 models (OpenAI, Anthropic,
-Google, Mistral, Meta, DeepSeek), USD per 1M input and output tokens, matched by the longest
-model-name prefix (`gpt-4o-2024-08-06` is `gpt-4o`; `gpt-4o-mini` is its own entry). It is dated
-(`cost::TABLE_AS_OF`, 2026-06) and approximate: list prices change, and differ by region, tier,
-batch and cache use, and hosted open models differ most by provider. **Check it against the
-vendors' pages before you rely on a figure for billing.** Override or add a model:
+`enrich.cost` and `genai.cost_usd` use a built-in table of about 90 models (OpenAI, Anthropic,
+Google, Mistral, Meta, DeepSeek): USD per 1M tokens of input, output, cache read and cache write.
+
+A table entry matches its model name exactly, or followed by a version or date suffix
+(`-latest`, `-20250929`, `@20250929`, `-2024-08-06`, `-0613`, `-001`, `-v1:0`), after any
+`vendor/` prefix. A Llama entry matches with any suffix after a `-` (`llama-3.3-70b-versatile`),
+because each host ends the name its own way. Any other name has no cost: a newer model is never
+billed as an older one. The model is the one that answered (`genai.response_model`), or the one
+asked for where the span does not name it, or where only that one has a price in `routing.prices`.
+
+It is dated (`cost::TABLE_AS_OF`, 2026-12) and approximate: list prices change. **Check it against
+the vendors' pages before you rely on a figure for billing.** It does not model:
+
+- higher rates for long prompts (Claude Haiku 5.5 over 100,000 tokens costs five times the table's
+  figure), batch, flex or priority tiers, regions, or audio and image tokens;
+- time of day (DeepSeek is priced at its peak rate);
+- introductory prices with an announced end (Gemini Flash and Gemini 4 cache writes are priced at
+  their January 2027 rates);
+- longer cache writes (1 hour at Anthropic, 12 hours at OpenAI) or cache storage.
+
+Override or add a model. Here the key is a model-name prefix, and it wins over a table entry no
+longer than it:
 
 ```yaml
 routing:
   prices:
-    gpt-4o: { input: 2.0, output: 8.0 }        # per 1M tokens
+    gpt-4o: { input: 2.0, output: 8.0, cache_read: 1.0, cache_write: 2.0 }   # per 1M tokens
     my-finetune: { input: 3.0, output: 6.0 }
 ```
+
+`cache_read` and `cache_write` are optional. Without them a cache read costs the input price and a
+cache write twice the input price, so neither is understated; where your vendor charges nothing
+extra for writes, set `cache_write` to the input price. An override replaces the whole entry.
 
 A cost the span states is never replaced.
 
@@ -305,14 +344,37 @@ dialect keeps its own message content.
 | `map` | For | Writes |
 |---|---|---|
 | `none` (default, unless a preset sets one) | any OTLP backend | the span as received |
-| `genai_1_37` | newer GenAI readers, Raindrop (the `raindrop` preset's default) | `gen_ai.input.messages`, `gen_ai.output.messages` (JSON, `parts`), `gen_ai.operation.name`, `gen_ai.provider.name` and its name before 1.37, `gen_ai.system` (Raindrop reads it), models, tokens, `gen_ai.usage.cost`, `gen_ai.conversation.id`, agent and tool names |
-| `genai_legacy` | older readers | `gen_ai.prompt.N.*`, `gen_ai.completion.N.*`, the `gen_ai.*.message` and `gen_ai.choice` events, `gen_ai.system`, token counts under both names |
+| `genai_1_37` | newer GenAI readers, Raindrop (the `raindrop` preset's default) | `gen_ai.input.messages`, `gen_ai.output.messages` (JSON, `parts`), `gen_ai.operation.name`, `gen_ai.provider.name` and its name before 1.37, `gen_ai.system` (Raindrop reads it), models, tokens (cached ones as `gen_ai.usage.cache_read.input_tokens` and `cache_creation.input_tokens`), `gen_ai.usage.cost`, `gen_ai.conversation.id`, agent and tool names, a tool span's `gen_ai.tool.call.arguments` and `.result` |
+| `genai_legacy` | older readers | `gen_ai.prompt.N.*`, `gen_ai.completion.N.*`, the `gen_ai.*.message` and `gen_ai.choice` events, `gen_ai.system`, token counts under both names, cached ones as `gen_ai.usage.cache_read_input_tokens` and `cache_creation_input_tokens` |
 | `openinference` | Phoenix, Arize | `openinference.span.kind`, `llm.model_name`, `llm.provider`, `llm.token_count.*`, `llm.input_messages.N.*`, `llm.output_messages.N.*`, `input.value`, `output.value`, `session.id`, `tag.tags` |
-| `langfuse` | Langfuse | `langfuse.observation.type` (generation, span, tool, agent, embedding), `.model.name`, `.usage_details`, `.cost_details`, `.input`, `.output`, `.level` and `.status_message` on errors, `langfuse.session.id`, `langfuse.user.id`, `langfuse.trace.name` (root spans), `langfuse.trace.tags` |
+| `langfuse` | Langfuse | `langfuse.observation.type` (generation, span, tool, agent, embedding), `.model.name`, `.usage_details` (cached tokens as `input_cache_read` and `input_cache_creation`, not in `input`), `.cost_details`, `.input`, `.output`, `.level` and `.status_message` on errors, `langfuse.session.id`, `langfuse.user.id`, `langfuse.trace.name` (root spans), `langfuse.trace.tags` |
 | `genai_only` | Datadog LLM Observability, Braintrust | keeps spans that are part of an LLM call or an agent's work (an operation, model, provider, agent or tool name) and drops the rest, counted as `filtered`. Spans that are children of a kept span are not kept until `trace_scope: trace` exists |
 
-For the message fields, each mapping claims the role and text of every message, the models, token
-counts and operation (Langfuse has no provider field), and the conversation id: they survive a
-mapping from any source shape (property-tested). It does not model tool-call structure, images or
-other message parts: those are in the source shapes and are dropped when a mapping rewrites a
-side that was not already in the destination's dialect.
+Each mapping keeps the models, token counts (cached ones included), operation, provider (Langfuse
+has no field for it) and conversation id, and of every message its role, text, tool calls (id, name,
+arguments) and tool results. This is tested on tool-calling traces captured from OpenTelemetry's OpenAI
+instrumentation, OpenInference, OpenLLMetry, Pydantic AI and the Vercel AI SDK. In `openinference`
+and `langfuse`, a tool span's arguments and result become its input and output.
+
+An input or output is read as messages only if it is plain text or has a message's `role`, a known
+part `type`, or a `messages` or `prompt` wrapper. Any other value is data: it moves whole or stays
+where it was.
+
+A mapping writes the messages of the first source that has any, and removes only the sources that
+say nothing more. These stay where they were:
+
+- A second list of messages that says something the first does not.
+- A wrapper with other keys beside its messages: an agent's state (LangGraph), or the whole request
+  OpenInference puts in `input.value`. It stays whole, so its messages are in the span twice.
+
+What a dialect has no field for:
+
+- A message's other parts (an image, reasoning) go along as the source's JSON: among the parts of
+  `genai_1_37`, in the content for `genai_legacy` and `langfuse`, under `message.contents` for
+  `openinference`. So do Bedrock's `toolUse` and `toolResult` and Gemini's `functionCall` and
+  `functionResponse`: they arrive as JSON parts, not as tool calls.
+- A tool span's arguments and result stay under their source's names in `genai_legacy`, which has
+  none for them.
+- Other fields of a message, a call or a result, such as `name`, `finish_reason` and Anthropic's
+  `is_error`, are dropped when a mapping rewrites a side that was not already in the
+  destination's dialect.

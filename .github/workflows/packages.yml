@@ -1,0 +1,33 @@
+name: packages
+# Publishes a release's binaries to npm and PyPI (docs/release.md). Run by hand once the release is
+# checked: neither registry lets a version be replaced. Not a job of release.yml: both check the
+# workflow that was started, and that one can be cut-release.yml.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: the release to publish, vX.Y.Z
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # both registries trust this workflow: there is no token to keep
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { ref: "refs/tags/${{ inputs.tag }}", persist-credentials: false }
+      - name: Package the release's binaries
+        env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ inputs.tag }}" }
+        run: |
+          gh release download "$TAG" --dir dist --pattern '*.tar.gz' --pattern SHA256SUMS
+          (cd dist && sha256sum -c SHA256SUMS)
+          scripts/packages.py "${TAG#v}" out dist/*.tar.gz
+          [ "$(find out/wheels -name '*.whl' | wc -l)" = 4 ]
+      - name: PyPI
+        run: pipx run uv==0.14.0 publish --trusted-publishing always --check-url https://pypi.org/simple/ out/wheels/*
+      - name: npm
+        run: npx --yes npm@11.21.3 publish ./out/npm --access public
