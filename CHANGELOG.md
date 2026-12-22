@@ -14,9 +14,9 @@ versions follow [Semantic Versioning](https://semver.org/).
   four names used to be read as regexes matching those words; write `{name: x, pattern: secret}`
   for that.
 - A secret that `secret` or `url_password` finds in one place is hidden everywhere else in the same
-  span or log record, by the same label: an agent that reads `DB_PASSWORD=…` and then repeats it in a
+  span or log record, with the same hash: an agent that reads `DB_PASSWORD=…` and then repeats it in a
   sentence no longer gives it away. Only for values of 8 characters or more with a letter and a digit.
-- `secret` also reads a name beside its value (`{"name": "DB_PASSWORD", "value": "…"}`, YAML, XML),
+- `secret` also reads a name before its value (`{"name": "DB_PASSWORD", "value": "…"}`, YAML, XML),
   `.netrc`, npm's and Docker's `auth`, `mysql -p…`, `sshpass -p …`, signed links (`X-Amz-Signature`,
   `sig=`) and more names (`Pwd`, `AccountKey`, `ENCRYPTION_KEY`, …).
 - `api_key` also finds xAI, Perplexity, Replicate, Tavily, LangSmith, Databricks, Supabase, Shopify,
@@ -41,6 +41,12 @@ versions follow [Semantic Versioning](https://semver.org/).
   was no longer JSON.
 - `credit_card` missed a card with other digits beside it (`4111111111111111 12/27`), and took the
   digits after a decimal point for one (`0.4111111111111111`: one in ten long decimals).
+- A number hidden in JSON text left no JSON (`{"card":[REDACTED]}`): it is now a string.
+- `credit_card` no longer takes a time in milliseconds, microseconds or nanoseconds for a card.
+- A private key that a diff removes (`-` before each line) is hidden, and so is the secret after an
+  `Authorization` scheme of a vendor's own (`DeepL-Auth-Key …`).
+- `secret` leaves a variable named like a secret (`api_key=api_key`, `req.body.password`), and `home_path`
+  no longer breaks JSON after a bare `C:\Users\`.
 - A redaction label whose hash is all digits could pass for a card number and be hashed again by
   `credit_card`, which broke joins on it.
 
