@@ -345,3 +345,174 @@ fn pi_trace_survives_every_mapping() {
         );
     }
 }
+
+/// Why: an agent's input is mostly cache reads, which cost a tenth or less of fresh input:
+/// priced as fresh, a budget trips on money never spent.
+#[test]
+fn cached_input_is_priced_as_cached() {
+    let kv = |k: &str, v: i64| (k.to_string(), otlp::Value::Int(v));
+    let mut sp = fixture("genai_1_37");
+    sp.attributes = vec![
+        (
+            "gen_ai.request.model".into(),
+            otlp::Value::Str("claude-sonnet-4-5".into()),
+        ),
+        kv("gen_ai.usage.input_tokens", 1_000_000),
+        kv("gen_ai.usage.cache_read.input_tokens", 950_000),
+    ];
+    let cost = GenAi::of(&sp, Some(Prices::builtin())).cost_usd.unwrap();
+    assert!((cost - (0.05 * 3.0 + 0.95 * 0.3)).abs() < 1e-9, "{cost}");
+}
+
+/// Why: older Strands versions report Anthropic's input without the cached tokens. More cached
+/// tokens than input tells so: read as an input that holds them, the call has no cost and no
+/// budget stops it.
+#[test]
+fn cached_tokens_that_outnumber_the_input_are_added_to_it() {
+    let kv = |k: &str, v: i64| (k.to_string(), otlp::Value::Int(v));
+    let mut sp = fixture("genai_1_37");
+    sp.attributes = vec![
+        (
+            "gen_ai.request.model".into(),
+            otlp::Value::Str("claude-sonnet-4-5".into()),
+        ),
+        kv("gen_ai.usage.input_tokens", 1000),
+        kv("gen_ai.usage.cache_read_input_tokens", 100_000),
+    ];
+    let g = GenAi::of(&sp, Some(Prices::builtin()));
+    assert_eq!(g.input_tokens, Some(101_000.0));
+    assert!((g.cost_usd.unwrap() - 0.033).abs() < 1e-12, "{g:?}");
+}
+
+/// Why: a model the table does not list has no price, whatever model was asked for; an older
+/// model's price under its name is a wrong figure nobody notices.
+#[test]
+fn a_newer_model_is_not_billed_as_an_older_one() {
+    let p = Prices::builtin();
+    for unknown in ["gpt-5.9", "claude-opus-4-9", "gpt-4o-ultra", "o3-pro-max"] {
+        assert_eq!(p.price(unknown), None, "{unknown}");
+    }
+    assert_eq!(p.price("gpt-5.2").unwrap().input, 1.75);
+    assert_eq!(p.price("claude-opus-4-6").unwrap().input, 5.0);
+    assert_eq!(p.price("claude-opus-5").unwrap().input, 5.0);
+    let mut sp = fixture("genai_1_37");
+    let model = |k: &str, v: &str| (k.to_string(), otlp::Value::Str(v.into()));
+    sp.attributes = vec![
+        model("gen_ai.request.model", "gpt-4"),
+        model("gen_ai.response.model", "gpt-5.9"),
+        (
+            "gen_ai.usage.input_tokens".into(),
+            otlp::Value::Int(1_000_000),
+        ),
+    ];
+    assert_eq!(GenAi::of(&sp, Some(p)).cost_usd, None);
+    // (but a price the operator set for the name they ask for is no guess: a budget rests on it)
+    let own = serde_json::from_value(serde_json::json!({"gpt-4": {"input": 7, "output": 0}}));
+    let own = Prices::with(&own.unwrap());
+    assert_eq!(GenAi::of(&sp, Some(&own)).cost_usd, Some(7.0));
+}
+
+/// Why: a real Claude Code request states its input with the cache reads and writes in it, and
+/// its own cost: both are read as written, and the table agrees with the cost it states.
+#[test]
+fn a_claude_code_request_s_tokens_and_cost_are_read() {
+    let spans = otlp::decode_json::<Span>(
+        &std::fs::read(format!(
+            "{}/tests/fixtures/conventions/claude_code.json",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap(),
+    )
+    .unwrap()
+    .records;
+    let calls: Vec<&Span> = spans
+        .iter()
+        .filter(|s| s.name == "claude_code.llm_request")
+        .collect();
+    assert_eq!(calls.len(), 2);
+    for sp in calls {
+        let stated = GenAi::of(sp, None);
+        assert_eq!(
+            (stated.input_tokens, stated.cache_read_tokens),
+            (Some(962.0), Some(900.0))
+        );
+        assert_eq!(stated.cache_write_tokens, Some(50.0));
+        assert!(stated.cost_usd.is_some(), "the span's cost_usd");
+        let mut bare = sp.clone();
+        bare.attributes.retain(|(k, _)| k != "cost_usd");
+        let priced = GenAi::of(&bare, Some(Prices::builtin()));
+        assert_eq!(priced.output_tokens, stated.output_tokens);
+        let (priced, stated) = (priced.cost_usd.unwrap(), stated.cost_usd.unwrap());
+        assert!((priced - stated).abs() < 1e-12, "{priced} != {stated}");
+    }
+}
+
+/// Why: Langfuse's usage buckets do not overlap, unlike every other convention's counts: read
+/// as if they did, a cached call loses its cached tokens from the input and the bill, here or at
+/// the next reader after a mapping.
+#[test]
+fn langfuse_s_cache_buckets_are_added_to_its_input() {
+    let mut sp = fixture("langfuse");
+    sp.attributes.retain(|(k, _)| {
+        k != "langfuse.observation.usage_details" && k != "langfuse.observation.cost_details"
+    });
+    sp.attributes.push((
+        "langfuse.observation.usage_details".into(),
+        otlp::Value::Str(
+            r#"{"input": 12, "output": 7, "cache_read_input_tokens": 900, "cache_creation_input_tokens": 50}"#
+                .into(),
+        ),
+    ));
+    let g = GenAi::of(&sp, None);
+    assert_eq!(
+        (g.input_tokens, g.cache_read_tokens, g.cache_write_tokens),
+        (Some(962.0), Some(900.0), Some(50.0))
+    );
+    let mapped = GenAi::of(&Mapping::Genai137.apply(sp).unwrap(), None);
+    assert_eq!(
+        (
+            mapped.input_tokens,
+            mapped.cache_read_tokens,
+            mapped.cache_write_tokens
+        ),
+        (Some(962.0), Some(900.0), Some(50.0))
+    );
+}
+
+/// Why: each convention names its cache counts differently, and a name left unread is billed
+/// as fresh input.
+#[test]
+fn every_cache_token_name_is_read() {
+    for (read, write) in [
+        (
+            "gen_ai.usage.cache_read.input_tokens",
+            "gen_ai.usage.cache_creation.input_tokens",
+        ),
+        (
+            "gen_ai.usage.cache_read_input_tokens",
+            "gen_ai.usage.cache_creation_input_tokens",
+        ),
+        (
+            "gen_ai.usage.cache_read_input_tokens",
+            "gen_ai.usage.cache_write_input_tokens",
+        ),
+        (
+            "llm.token_count.prompt_details.cache_read",
+            "llm.token_count.prompt_details.cache_write",
+        ),
+        (
+            "ai.usage.inputTokenDetails.cacheReadTokens",
+            "ai.usage.inputTokenDetails.cacheWriteTokens",
+        ),
+    ] {
+        let mut sp = fixture("genai_1_37");
+        sp.attributes.push((read.into(), otlp::Value::Int(100)));
+        sp.attributes.push((write.into(), otlp::Value::Int(10)));
+        let g = GenAi::of(&sp, None);
+        assert_eq!(
+            (g.input_tokens, g.cache_read_tokens, g.cache_write_tokens),
+            (Some(120.0), Some(100.0), Some(10.0)),
+            "{read}"
+        );
+    }
+}

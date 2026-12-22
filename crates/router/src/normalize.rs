@@ -2,9 +2,9 @@
 //! Computed once per span and only read: normalizing never rewrites the span (docs/PLAN.md
 //! §4.2). Conventions read: GenAI semconv (the ≤1.36 event and indexed shapes and the ≥1.37
 //! `gen_ai.input.messages` shape), OpenInference, OpenLLMetry/Traceloop, Langfuse, the Vercel
-//! AI SDK, Logfire/Pydantic AI and Pi (`pi.coding.*` and `pi.durable.*` spans). Claude Code and
-//! Gemini CLI write log records, not spans.
-use crate::cost::Prices;
+//! AI SDK, Logfire/Pydantic AI and Pi (`pi.coding.*` and `pi.durable.*` spans). Gemini CLI writes
+//! log records, not spans.
+use crate::cost::{Prices, Tokens};
 use otlp::{Span, Value};
 
 pub type Json = serde_json::Value;
@@ -53,7 +53,10 @@ pub struct GenAi {
     pub provider: Option<String>,
     pub request_model: Option<String>,
     pub response_model: Option<String>,
+    /// Includes the cached tokens below.
     pub input_tokens: Option<f64>,
+    pub cache_read_tokens: Option<f64>,
+    pub cache_write_tokens: Option<f64>,
     pub output_tokens: Option<f64>,
     pub cost_usd: Option<f64>,
     pub conversation_id: Option<String>,
@@ -461,6 +464,25 @@ fn list_tags(v: &Value, out: &mut Vec<(String, Value)>) {
     out.extend(names.into_iter().map(|n| (n, Value::Bool(true))));
 }
 
+/// Where each convention counts cached input tokens inside its input count: the GenAI semconv
+/// (current and older names, as OpenLLMetry, Pydantic AI, Claude Code and Strands write them),
+/// OpenInference, and the Vercel AI SDK from v6. Its v5 `ai.usage.cachedInputTokens` is left
+/// unread: whether `inputTokens` includes it there depends on the provider.
+const CACHE_READ: &[&str] = &[
+    "gen_ai.usage.cache_read.input_tokens",
+    "gen_ai.usage.cache_read_input_tokens",
+    "llm.token_count.prompt_details.cache_read",
+    "ai.usage.inputTokenDetails.cacheReadTokens",
+];
+const CACHE_WRITE: &[&str] = &[
+    "gen_ai.usage.cache_write.input_tokens",
+    "gen_ai.usage.cache_creation.input_tokens",
+    "gen_ai.usage.cache_creation_input_tokens",
+    "gen_ai.usage.cache_write_input_tokens",
+    "llm.token_count.prompt_details.cache_write",
+    "ai.usage.inputTokenDetails.cacheWriteTokens",
+];
+
 impl GenAi {
     /// The view of `span`; with `prices`, a cost the span does not state is worked out from its
     /// tokens.
@@ -503,7 +525,7 @@ impl GenAi {
                 "llm.response.model",
             ],
         );
-        let usage = |name: &str, otel: &str, oi: &str| {
+        let stated = |name: &str, otel: &str, oi: &str| {
             num_of(
                 kv,
                 &[
@@ -515,26 +537,52 @@ impl GenAi {
                     &format!("ai.usage.{otel}Tokens"),
                 ],
             )
-            .or_else(|| {
-                json_num(
-                    kv,
-                    "langfuse.observation.usage_details",
-                    &[
-                        otel,
-                        name,
-                        &format!("{name}_tokens"),
-                        &format!("{otel}_tokens"),
-                    ],
-                )
-            })
         };
-        let input_tokens = usage("prompt", "input", "llm.token_count.prompt");
-        let output_tokens = usage("completion", "output", "llm.token_count.completion");
+        let langfuse = |names: &[&str]| json_num(kv, "langfuse.observation.usage_details", names);
+        let bucket = |name: &str, otel: &str| {
+            langfuse(&[
+                otel,
+                name,
+                &format!("{name}_tokens"),
+                &format!("{otel}_tokens"),
+            ])
+        };
+        let cache_read_tokens = num_of(kv, CACHE_READ).or_else(|| {
+            langfuse(&[
+                "cache_read_input_tokens",
+                "input_cached_tokens",
+                "input_cache_read",
+            ])
+        });
+        let cache_write_tokens = num_of(kv, CACHE_WRITE).or_else(|| {
+            langfuse(&[
+                "cache_creation_input_tokens",
+                "input_cache_creation",
+                "input_cache_write",
+            ])
+        });
+        let cached = cache_read_tokens.unwrap_or(0.0) + cache_write_tokens.unwrap_or(0.0);
+        let input_tokens = match stated("prompt", "input", "llm.token_count.prompt") {
+            Some(n) if n >= cached => Some(n),
+            // Langfuse's buckets do not overlap, and an input smaller than its cached tokens
+            // (Strands, for Anthropic) leaves them out too.
+            n => n.or_else(|| bucket("prompt", "input")).map(|n| n + cached),
+        };
+        let output_tokens = stated("completion", "output", "llm.token_count.completion")
+            .or_else(|| bucket("completion", "output"));
+        let tokens = Tokens {
+            input: input_tokens,
+            output: output_tokens,
+            cache_read: cache_read_tokens,
+            cache_write: cache_write_tokens,
+        };
         let model = response_model.as_deref().or(request_model.as_deref());
         let cost_usd = num_of(kv, &["gen_ai.usage.cost", "llm.cost.total"])
             .or_else(|| json_num(kv, "langfuse.observation.cost_details", &["total"]))
-            .or_else(|| prices?.cost(model?, input_tokens, output_tokens))
-            .or_else(|| prices?.cost(request_model.as_deref()?, input_tokens, output_tokens));
+            .or_else(|| {
+                (span.name == "claude_code.llm_request").then(|| num_of(kv, &["cost_usd"]))?
+            })
+            .or_else(|| prices?.cost(model?, request_model.as_deref(), tokens));
         let tool_or_agent = |op: &str, keys: &[&str]| {
             str_of(kv, keys).or_else(|| {
                 (operation(kv).as_deref() == Some(op))
@@ -564,6 +612,8 @@ impl GenAi {
             request_model,
             response_model,
             input_tokens,
+            cache_read_tokens,
+            cache_write_tokens,
             output_tokens,
             cost_usd,
             conversation_id: str_of(

@@ -18,6 +18,24 @@ versions follow [Semantic Versioning](https://semver.org/).
   and tool call), so their calls route, transform and cost like any other agent's. It used to send
   metrics, which the router refuses.
 - An OTLP metrics export is still refused, and the answer now says which setting stops it.
+- Price table refreshed (2026-12). Models the vendors no longer price (Claude 3.x, Gemini 1.5,
+  `deepseek-chat`, `deepseek-reasoner`, `mistral-medium`, `codestral`, `open-mistral-nemo`) have no
+  built-in price: add them to `routing.prices` if you still need one.
+- `routing.prices` entries take optional `cache_read` and `cache_write`.
+
+### Fixed
+
+- Cost: cached input tokens are priced at cache rates instead of as fresh input, and a model the
+  price table does not list has no cost instead of an older model's (`gpt-5.9` was billed as
+  `gpt-5`) or, unless `routing.prices` has it, the requested model's. Built-in names now match
+  exactly or with a version or date suffix, Llama names with any suffix; `routing.prices` keys are
+  still prefixes.
+- More cached tokens than input tokens (older Strands versions, for Anthropic) means the input count
+  leaves them out: they are added to it.
+- Claude Code's `cost_usd` is read as the call's stated cost.
+- Langfuse `usage_details` cache buckets are now counted in the input tokens.
+- `map` writes the cached tokens under each dialect's own names. For Langfuse they are left out of
+  `input`, as it defines it.
 
 ## [1.0.2] - 2026-12-22
 
