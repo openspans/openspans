@@ -260,6 +260,30 @@ impl Pattern {
     }
 }
 
+/// How often the built-ins run over one text before it is given up on and masked whole.
+const MAX_PASSES: usize = 8;
+
+/// Hides what `patterns` find in `t`. Hiding one match can expose another (digits cut short beside
+/// it may now pass for a card), so the built-ins run again until none finds more.
+/// ponytail: an operator's own regexes run once, as they may match what hiding writes (`[0-9]+` and
+/// a hash) and never settle; to run them again, skip what lies inside a label.
+pub fn redact(patterns: &[Pattern], t: &mut String, with: With, key: Option<&[u8]>) {
+    for pass in 0..MAX_PASSES {
+        let mut hidden = false;
+        // (every built-in has a `needs`, and no custom pattern does)
+        for p in patterns.iter().filter(|p| pass == 0 || p.needs.is_some()) {
+            if let Cow::Owned(new) = p.hide(t, with, key) {
+                *t = new;
+                hidden = true;
+            }
+        }
+        if !hidden {
+            return;
+        }
+    }
+    *t = MASK.into();
+}
+
 /// The first 8 bytes of the HMAC-SHA256 of `text` under `key`, in hex.
 pub fn hashed(key: &[u8], text: &str) -> String {
     let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC takes any key length");

@@ -5,6 +5,24 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- `redact.patterns` could leave a match behind when hiding one exposed another: with `credit_card`
+  and `ip`, `444444444444444444444::b` came out as a 17-digit number that passes for a card, next to
+  the hidden address. The built-in patterns now run again until none finds more; text still not
+  settled after 8 passes is masked whole.
+
+### Changed
+
+- Claude Code and the Claude Agent SDK: the documented setup sends traces (a span per model request
+  and tool call), so their calls route, transform and cost like any other agent's. It used to send
+  metrics, which the router refuses.
+- An OTLP metrics export is still refused, and the answer now says which setting stops it.
+- Price table refreshed (2026-12). Models the vendors no longer price (Claude 3.x, Gemini 1.5,
+  `deepseek-chat`, `deepseek-reasoner`, `mistral-medium`, `codestral`, `open-mistral-nemo`) have no
+  built-in price: add them to `routing.prices` if you still need one.
+- `routing.prices` entries take optional `cache_read` and `cache_write`.
+
 ### Fixed
 
 - Cost: cached input tokens are priced at cache rates instead of as fresh input, and a model the
@@ -18,20 +36,6 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Langfuse `usage_details` cache buckets are now counted in the input tokens.
 - `map` writes the cached tokens under each dialect's own names. For Langfuse they are left out of
   `input`, as it defines it.
-
-### Changed
-
-- Price table refreshed (2026-12). Models the vendors no longer price (Claude 3.x, Gemini 1.5,
-  `deepseek-chat`, `deepseek-reasoner`, `mistral-medium`, `codestral`, `open-mistral-nemo`) have no
-  built-in price: add them to `routing.prices` if you still need one.
-- `routing.prices` entries take optional `cache_read` and `cache_write`.
-
-### Changed
-
-- Claude Code and the Claude Agent SDK: the documented setup sends traces (a span per model request
-  and tool call), so their calls route, transform and cost like any other agent's. It used to send
-  metrics, which the router refuses.
-- An OTLP metrics export is still refused, and the answer now says which setting stops it.
 
 ## [1.0.2] - 2026-12-22
 

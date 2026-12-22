@@ -21,7 +21,7 @@ use std::sync::Arc;
 use crate::config::Secret;
 use crate::cost::Prices;
 use crate::normalize::{self, GenAi};
-use crate::pii::{Allow, Pattern, PatternSpec};
+use crate::pii::{Allow, Pattern, PatternSpec, redact};
 use crate::rules::glob;
 
 pub use crate::pii::{MASK, With};
@@ -604,13 +604,7 @@ pub fn apply(plan: &Plan, mut span: Span) -> Span {
     }
     if !plan.patterns.is_empty() {
         let key = plan.hash_key.as_deref();
-        let mut hide = |t: &mut String| {
-            for p in &plan.patterns {
-                if let std::borrow::Cow::Owned(new) = p.hide(t, plan.with, key) {
-                    *t = new;
-                }
-            }
-        };
+        let mut hide = |t: &mut String| redact(&plan.patterns, t, plan.with, key);
         let kvs = (span.attributes.iter_mut().chain(resource.iter_mut()))
             .chain(span.scope.attributes.iter_mut())
             .chain(span.events.iter_mut().flat_map(|e| e.attributes.iter_mut()))
@@ -700,13 +694,7 @@ pub fn apply_log(plan: &Plan, mut log: Log) -> Log {
     }
     if !plan.patterns.is_empty() {
         let key = plan.hash_key.as_deref();
-        let mut hide = |t: &mut String| {
-            for p in &plan.patterns {
-                if let std::borrow::Cow::Owned(new) = p.hide(t, plan.with, key) {
-                    *t = new;
-                }
-            }
-        };
+        let mut hide = |t: &mut String| redact(&plan.patterns, t, plan.with, key);
         hide(&mut log.scope.name);
         hide(&mut log.scope.version);
         let kvs = (log.attributes.iter_mut().chain(resource.iter_mut()))
@@ -792,6 +780,7 @@ mod props {
             "4111[ -]?1111[ -]?1111[ -]?1111",
             "[a-z ]{0,4}[a-z]{1,4}@x\\.org[a-z ]{0,4}",
             "ssn 123-45-6789 ip 10\\.0\\.0\\.[0-9]",
+            "4{13,24}::[a-f]",
             "key sk-ant-api03-abcdefghijklmnopqrstuvwxyz and eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.sig-nature",
         ]
     }
@@ -1088,6 +1077,47 @@ mod props {
         let all = [&out.scope.name, &out.scope.version];
         assert!(all.iter().all(|t| !t.contains("a@b.io")));
         assert!(!format!("{:?}", out.scope.attributes).contains("a@b.io"));
+    }
+
+    /// Why (found by the `redact` fuzz target): hiding one match can expose another. Here `ip` takes
+    /// four digits off a number too long to be a card, and what is left passes for one, after
+    /// `credit_card` had its turn. It must not reach the destination, whatever hides it.
+    #[test]
+    fn a_match_another_pattern_exposes_is_hidden_too() {
+        for with in ["mask", "hash", "remove"] {
+            let p = plan(serde_json::json!({
+                "redact": {"patterns": crate::pii::BUILTINS, "with": with, "key": "k"}}));
+            let t = "444444444444444444444::b@\n'z@5";
+            let out = apply(&p, span(vec![("a".into(), s(t))], vec![]));
+            let Value::Str(left) = &out.attributes[0].1 else {
+                panic!()
+            };
+            assert!(!left.contains("4444444444444"), "{with}: {left:?}");
+            assert_eq!(apply(&p, out.clone()), out, "{with}: idempotent");
+        }
+    }
+
+    /// Why: text nested so that each removal joins up the next match must neither leave one
+    /// behind nor cost a pass per level (a megabyte of it would hold a core for minutes). And a
+    /// custom pattern that matches a hash label must not hash its own labels over and over.
+    #[test]
+    fn exposing_match_after_match_is_bounded() {
+        let mut t = String::from("x");
+        for _ in 0..5_000 {
+            t = format!("(a@b{t}.io415) 555-2671");
+        }
+        let p = plan(
+            serde_json::json!({"redact": {"patterns": crate::pii::BUILTINS, "with": "remove"}}),
+        );
+        let out = apply(&p, span(vec![("a".into(), s(&t))], vec![]));
+        assert_eq!(out.attributes[0].1, s(crate::pii::MASK));
+
+        let p = plan(
+            serde_json::json!({"redact": {"patterns": ["[0-9]+"], "with": "hash", "key": "k"}}),
+        );
+        let out = apply(&p, span(vec![("a".into(), s("id 42"))], vec![]));
+        let once = format!("id [HASH:{}]", crate::pii::hashed(b"k", "42"));
+        assert_eq!(out.attributes[0].1, s(&once));
     }
 
     /// Why (review of #979): the patterns are checked one by one at start, so they are applied
