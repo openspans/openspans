@@ -70,6 +70,11 @@ reads:
 `DB_PASSWORD=[REDACTED]`, `postgres://app:[REDACTED]@db/app`, `/home/[REDACTED]/app`. `secret` also
 hides the whole value of an attribute whose name says what it is, such as `db.password`.
 
+An agent often reads a password and then repeats it: `I'll log in with hunter2x`. Once `secret` or
+`url_password` has found a value, it is hidden everywhere else in the same span or log record too, if
+it has 8 characters or more with a letter and a digit. Another span that repeats it with nothing to
+say what it is still holds it.
+
 Claude Code sends its content as log records: set `logs: true` on the destination, and the same
 patterns apply to them.
 

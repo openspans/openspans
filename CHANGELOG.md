@@ -13,6 +13,15 @@ versions follow [Semantic Versioning](https://semver.org/).
   `home_path`. The last three hide the value and keep the text around it. **Upgrade note:** these
   four names used to be read as regexes matching those words; write `{name: x, pattern: secret}`
   for that.
+- A secret that `secret` or `url_password` finds in one place is hidden everywhere else in the same
+  span or log record, by the same label: an agent that reads `DB_PASSWORD=…` and then repeats it in a
+  sentence no longer gives it away. Only for values of 8 characters or more with a letter and a digit.
+- `secret` also reads a name beside its value (`{"name": "DB_PASSWORD", "value": "…"}`, YAML, XML),
+  `.netrc`, npm's and Docker's `auth`, `mysql -p…`, `sshpass -p …`, signed links (`X-Amz-Signature`,
+  `sig=`) and more names (`Pwd`, `AccountKey`, `ENCRYPTION_KEY`, …).
+- `api_key` also finds xAI, Perplexity, Replicate, Tavily, LangSmith, Databricks, Supabase, Shopify,
+  DigitalOcean, Docker, Linear, Notion, Atlassian, Vault, Doppler, Grafana, New Relic, Sentry, Fly.io,
+  age, Telegram and Discord keys; `jwt` finds a token a tool cut short.
 
 ### Fixed
 
@@ -22,10 +31,14 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Of a transform's patterns, those that know a value by its shape (`private_key`, `api_key`, `jwt`)
   run first, then those that know it by the text around it, then the rest, whatever order they are
   written in: `email` can no longer take the middle out of a password and leave its end.
+- `home_path` leaves accounts that are nobody's name (`/home/runner`, `/home/ubuntu`,
+  `/Users/Shared`, …).
 - Every built-in pattern missed a match right after a line break written as `\n` (tool output kept as
   JSON in a string) or a terminal's colour: a key, a card number or an SSN at the start of a line
   passed whole. `email` took the `n` for a letter of the address and left a `\` behind, so the text
   was no longer JSON.
+- `credit_card` missed a card with other digits beside it (`4111111111111111 12/27`), and took the
+  digits after a decimal point for one (`0.4111111111111111`: one in ten long decimals).
 - A redaction label whose hash is all digits could pass for a card number and be hashed again by
   `credit_card`, which broke joins on it.
 

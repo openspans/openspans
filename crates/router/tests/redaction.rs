@@ -357,10 +357,22 @@ fn hostile_text_is_scanned_in_linear_time() {
         "[0;".into(),
         "a@".into(),
         "-u \"a".into(),
+        "mysql -u a ".into(),
+        "mysql -u a -h b -pc ".into(),
+        "<password a".into(),
+        "<password>a".into(),
+        " login a password ".into(),
+        "password\\n".into(),
+        "password, value".into(),
+        "sshpass -p '".into(),
+        "?sig=".into(),
         "eos_token='".into(),
         "eos_token=\"".into(),
+        "eos_token=\\\"".into(),
         "eos_token=\"\\\"".into(),
+        "eos_token=\\\\\\\"a".into(),
         "eos_token=".into(),
+        "eyJaaaaa.eyJ".into(),
         "authorization: [".into(),
         r"cookie: [\n".into(),
     ] {
@@ -379,6 +391,7 @@ fn hostile_text_is_scanned_in_linear_time() {
 /// leak, and with no letters that another key's quick check would let through.
 fn keys() -> Vec<String> {
     let x = |n: usize| "Zz09".repeat(n / 4 + 1)[..n].to_string();
+    let hex = |n: usize| "0a1b2c3d".repeat(n / 8 + 1)[..n].to_string();
     [
         ("sk-ant-", x(24)),
         ("sk-", x(24)),
@@ -405,6 +418,29 @@ fn keys() -> Vec<String> {
         ("rk_test_", x(24)),
         ("whsec_", x(32)),
         ("SG.", format!("{}.{}", x(22), x(43))),
+        ("xai-", x(80)),
+        ("pplx-", x(48)),
+        ("r8_", x(37)),
+        ("tvly-", x(32)),
+        ("lsv2_pt_", format!("{}_{}", hex(32), hex(10))),
+        ("dapi", hex(32)),
+        ("sb_secret_", x(31)),
+        ("sbp_", hex(40)),
+        ("shpat_", hex(32)),
+        ("dop_v1_", hex(64)),
+        ("dckr_pat_", x(27)),
+        ("lin_api_", x(40)),
+        ("ntn_", x(46)),
+        ("ATATT3", x(180)),
+        ("hvs.", x(90)),
+        ("dp.pt.", x(43)),
+        ("glsa_", format!("{}_{}", x(32), hex(8))),
+        ("NRAK-", "Z234567890".repeat(3)[..27].into()),
+        ("sntryu_", hex(64)),
+        ("fm2_", x(80)),
+        ("AGE-SECRET-KEY-1", "Z234567890".repeat(6)[..58].into()),
+        ("1234567890:AA", x(33)),
+        ("discord.com/api/webhooks/123456789012345678/", x(68)),
     ]
     .into_iter()
     .map(|(p, rest)| format!("{p}{rest}"))
@@ -789,6 +825,11 @@ proptest::proptest! {
             (format!("Authorization: Basic {v}\r\nHost: x"), "\r\nHost: x"),
             (format!("postgres://app:{v}@db-1/app"), "@db-1/app"),
             (format!("PASSWORD: ${{PW:-{v}}}\nx"), "}\nx"),
+            (serde_json::json!({"name": "API_KEY", "value": v}).to_string(), "\"}"),
+            (format!("- name: API_KEY\n  value: {v}\n- x"), "\n- x"),
+            (format!("<password>{v}</password> x"), "</password> x"),
+            (format!("mysql -uroot -p{v} db"), " db"),
+            (format!("machine x login b password {v}\nx"), "\nx"),
         ] {
             for patterns in [PATTERNS.to_vec(), all()] {
                 let out = redact_by(&patterns, with, &text);
@@ -808,7 +849,9 @@ proptest::proptest! {
                 "bob@corp\\.io", "password[=:] ?[a-z0-9\\\\\"']{0,9}", "415-555-2671", "10\\.0\\.0\\.1",
                 "4111111111111111", "/home/[a-z]{1,5}", r"C:\\Users\\[a-z ]{1,9}\\", "://a:[a-z\"\\\\]{1,5}@h",
                 "--token [a-z\"'\\\\]{0,9}", "cookie: a=[a-z\"\\\\]{0,5}", "-u a:[a-z\"\\\\]{1,5}",
-                "-----BEGIN PRIVATE KEY-----\n[A-Za-z0-9+/]{24}", "authorization: \\[?\"?[a-z\\\\]{0,9}",
+                "-----BEGIN PRIVATE KEY-----\n[A-Za-z0-9+/]{24}", "mysql -u a -p[a-z\"'\\\\]{0,5}", "<password>[a-z\"\\\\]{0,5}</p", "sshpass -p [a-z\"'\\\\]{0,5}",
+                "a login b password [a-z\"\\\\]{0,5}", "password[\"\\\\ ,]{0,3}value=[a-z\"\\\\]{0,7}", "[?]sig=[a-z\"\\\\]{0,7}", "a:_auth=[a-z\"\\\\]{0,4}",
+                "authorization: \\[?\"?[a-z\\\\]{0,9}",
                 "[\\n\\t\\r\"'\\\\ ,<>\\[\\]{}]{1,3}", "\\PC{0,5}",
             ],
             0..8,
@@ -849,6 +892,330 @@ fn an_operators_pattern_is_hidden_whole() {
         redact_by(&["email"], "mask", r"CORP\uncle@x.io CORP\ted@x.io"),
         r"CORP\[REDACTED] CORP\t[REDACTED]"
     );
+}
+
+/// Why: settings are also kept as a name beside a value, and commands and signed links have their
+/// own places for a secret. The text around it stays.
+#[test]
+fn a_secret_is_hidden_in_settings_files_commands_and_signed_links() {
+    for (text, want) in [
+        // a name and a value: Kubernetes, `docker inspect`, headers, .NET, HTML
+        (
+            r#"{"name":"DB_PASSWORD","value":"hunter2x"}"#,
+            r#"{"name":"DB_PASSWORD","value":"[REDACTED]"}"#,
+        ),
+        (
+            r#"{\"key\": \"apiKey\", \"value\": \"hunter2x\"}"#,
+            r#"{\"key\": \"apiKey\", \"value\": \"[REDACTED]\"}"#,
+        ),
+        (
+            "- name: DB_PASSWORD\n  value: hunter2x\n- name: B",
+            "- name: DB_PASSWORD\n  value: [REDACTED]\n- name: B",
+        ),
+        (
+            r"- name: DB_PASSWORD\n  value: hunter2x\n",
+            r"- name: DB_PASSWORD\n  value: [REDACTED]\n",
+        ),
+        (
+            r#"<add key="ApiKey" value="hunter2x" />"#,
+            r#"<add key="ApiKey" value="[REDACTED]" />"#,
+        ),
+        // XML: Maven, and any other
+        (
+            "<password>hunter2x</password><id>x</id>",
+            "<password>[REDACTED]</password><id>x</id>",
+        ),
+        (
+            r#"<Password enc="no">two words</Password>"#,
+            r#"<Password enc="no">[REDACTED]</Password>"#,
+        ),
+        // names of other keys
+        ("Uid=sa;Pwd=hunter2x;App=y", "Uid=sa;Pwd=[REDACTED];App=y"),
+        ("MYSQL_PWD=hunter2x mysql", "MYSQL_PWD=[REDACTED] mysql"),
+        (
+            "AccountName=x;AccountKey=aGk1aGk1==;E=y",
+            "AccountName=x;AccountKey=[REDACTED];E=y",
+        ),
+        ("secret_key_base: hunter2x", "secret_key_base: [REDACTED]"),
+        ("ENCRYPTION_KEY=hunter2x", "ENCRYPTION_KEY=[REDACTED]"),
+        ("DD_APP_KEY=hunter2x", "DD_APP_KEY=[REDACTED]"),
+        // .netrc, .npmrc, Docker's config
+        (
+            "machine x.io login bob password hunter2x",
+            "machine x.io login bob password [REDACTED]",
+        ),
+        (
+            "machine x.io\n  login bob\n  password hunter2x\n",
+            "machine x.io\n  login bob\n  password [REDACTED]\n",
+        ),
+        ("//r.io/:_auth=dXNlcjpwYXNz\n", "//r.io/:_auth=[REDACTED]\n"),
+        (
+            r#"{"auths":{"r.io":{"auth":"dXNlcjpwYXNzdzE="}}}"#,
+            r#"{"auths":{"r.io":{"auth":"[REDACTED]"}}}"#,
+        ),
+        // commands
+        ("mysql -uroot -phunter2x db", "mysql -uroot -p[REDACTED] db"),
+        (
+            "mysqldump -h db -u root -phunter2x app",
+            "mysqldump -h db -u root -p[REDACTED] app",
+        ),
+        (
+            "mysql -u root -p'two words' db",
+            "mysql -u root -p'[REDACTED]' db",
+        ),
+        ("sshpass -p hunter2x ssh x", "sshpass -p [REDACTED] ssh x"),
+        (
+            "sshpass -p 'two words' ssh x",
+            "sshpass -p '[REDACTED]' ssh x",
+        ),
+        // signed links
+        (
+            "https://b.s3.amazonaws.com/k?X-Amz-Credential=AbCd%2F2026&X-Amz-Signature=0a1b2c3d&x=1",
+            "https://b.s3.amazonaws.com/k?X-Amz-Credential=[REDACTED]&X-Amz-Signature=[REDACTED]&x=1",
+        ),
+        (
+            "https://a.blob.core.windows.net/c?sv=2026&sig=aB3%2Bz9%3D&se=1",
+            "https://a.blob.core.windows.net/c?sv=2026&sig=[REDACTED]&se=1",
+        ),
+        (
+            "https://storage.googleapis.com/b?X-Goog-Signature=0a1b2c3d",
+            "https://storage.googleapis.com/b?X-Goog-Signature=[REDACTED]",
+        ),
+    ] {
+        let out = redact("mask", text);
+        assert_eq!(out, want);
+        assert_eq!(redact("mask", &out), out, "idempotent");
+    }
+}
+
+/// Why: the new shapes are near a lot of ordinary text.
+#[test]
+fn what_is_near_those_shapes_is_untouched() {
+    for t in [
+        r#"{"name":"DB_HOST","value":"db-1.internal"}"#,
+        "- name: DB_PASSWORD\n  valueFrom:\n    secretKeyRef: {name: db, key: pw}",
+        "<label>Password</label> <h2>Reset your password</h2>",
+        "mysql -uroot -P3306 db",
+        "mysql -uroot -p db",
+        "git log -p main ssh -p 2222 x",
+        "auth: optional, authentication: internationalization_is_long",
+        "PWD=/srv/app OLDPWD=/srv/other",
+        "primary_key: customer_id",
+        "the login page asks for a password again",
+        "config&signal=enabled99",
+        "/home/runner/work /home/ubuntu/x /Users/Shared/y /home/vscode",
+    ] {
+        assert_eq!(redact("mask", t), t);
+    }
+}
+
+/// Why: a tool cuts long output anywhere; a token without its end still says who it is for.
+#[test]
+fn a_token_cut_short_is_hidden() {
+    let t = "got eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM";
+    assert_eq!(redact_by(&["jwt"], "mask", t), "got [REDACTED]");
+    // its header alone says nothing
+    let t = "got eyJhbGciOiJIUzI1NiJ9 and eyJhbGciOiJIUzI1NiJ9.txt";
+    assert_eq!(redact_by(&["jwt"], "mask", t), t);
+}
+
+/// Why: a trace is full of long decimals (scores, embeddings). One in ten passes a card's check,
+/// and hiding it breaks the number and the JSON it is in.
+#[test]
+fn a_decimal_is_not_a_card() {
+    for t in [
+        r#"{"score":0.4111111111111111,"e":[-1.4111111111111111]}"#,
+        "0000000000000000 and 0000 0000 0000 0000",
+    ] {
+        assert_eq!(redact_by(&["credit_card"], "mask", t), t);
+    }
+    for t in [
+        "card.4111111111111111",
+        "no. 4111111111111111",
+        "4111111111111111.5",
+    ] {
+        let out = redact_by(&["credit_card"], "mask", t);
+        assert!(!out.contains("41111"), "{t} -> {out}");
+    }
+}
+
+/// Why: an agent reads a password in one place, where its name says what it is, and then uses it
+/// or repeats it where nothing does. Once known, it goes from the whole span or log record, by the
+/// same label.
+#[test]
+fn a_secret_found_once_is_hidden_everywhere_in_the_record() {
+    let s = |t: &str| Value::Str(t.into());
+    for (with, label) in [
+        ("mask", "[REDACTED]"),
+        ("remove", "[REDACTED]"),
+        ("hash", "[SECRET:"),
+    ] {
+        let p = plan(with);
+        let kvs = || {
+            vec![
+                // before the place that names it, and after
+                ("said".to_string(), s("I will log in with hunter2x-Q now")),
+                (
+                    "hunter2x-Q".into(),
+                    Value::Bytes(b"echo hunter2x-Q".to_vec()),
+                ),
+                ("env".into(), s("DB_PASSWORD=hunter2x-Q")),
+                ("url".into(), s("pg://a:0ther-pw@db then 0ther-pw")),
+                (
+                    "list".into(),
+                    Value::Array(vec![Value::Map(vec![("x".into(), s("(hunter2x-Q)"))])]),
+                ),
+            ]
+        };
+        let span = Span {
+            name: "run hunter2x-Q".into(),
+            status_message: "denied: hunter2x-Q".into(),
+            trace_state: "a=hunter2x-Q".into(),
+            attributes: kvs(),
+            resource: vec![("r".to_string(), s("hunter2x-Q"))].into(),
+            events: vec![otlp::Event {
+                name: "hunter2x-Q".into(),
+                attributes: kvs(),
+                ..Default::default()
+            }],
+            links: vec![otlp::Link {
+                attributes: vec![("l".into(), s("hunter2x-Q"))],
+                ..Default::default()
+            }],
+            ..Span::default()
+        };
+        let out = apply(&p, span);
+        let text = format!("{out:?}");
+        assert!(
+            !text.contains("hunter2x") && !text.contains("0ther"),
+            "{with}: {text}"
+        );
+        assert!(
+            out.name.starts_with(&format!("run {label}")),
+            "{}",
+            out.name
+        );
+        assert_eq!(apply(&p, out.clone()), out, "{with}: idempotent");
+
+        let log = Log {
+            body: s("hunter2x-Q"),
+            event_name: "hunter2x-Q".into(),
+            attributes: kvs(),
+            ..Log::default()
+        };
+        let out = apply_log(&p, log);
+        assert!(!format!("{out:?}").contains("hunter2x"), "{with}: {out:?}");
+        assert_eq!(apply_log(&p, out.clone()), out, "{with}: idempotent");
+    }
+    // the name goes in a rename, the value is still known
+    let t: TransformConfig = serde_json::from_value(serde_json::json!({
+        "rename": {"db.password": "x"}, "redact": {"patterns": ["secret"]}
+    }))
+    .unwrap();
+    let out = apply(
+        &Plan::of(&t).unwrap(),
+        Span {
+            name: "use hunter2x".into(),
+            attributes: vec![("db.password".into(), s("hunter2x"))],
+            ..Span::default()
+        },
+    );
+    assert_eq!(out.name, "use [REDACTED]");
+}
+
+/// Why: a weak password is also a word. Hiding every `postgres` or `password` would leave nothing
+/// to read; a value is looked for elsewhere only when it can be nothing else. And what an operator
+/// allows stays, wherever it is.
+#[test]
+fn a_word_used_as_a_password_is_hidden_only_there() {
+    for (t, want) in [
+        (
+            "POSTGRES_PASSWORD=postgres, run postgres",
+            "POSTGRES_PASSWORD=[REDACTED], run postgres",
+        ),
+        ("DB_PASSWORD=abc123 abc123", "DB_PASSWORD=[REDACTED] abc123"),
+        (
+            "DB_PASSWORD=12345678 12345678",
+            "DB_PASSWORD=[REDACTED] 12345678",
+        ),
+    ] {
+        assert_eq!(
+            redact("mask", t).replace("[REDACTED] run", "[REDACTED], run"),
+            want
+        );
+    }
+    let t: TransformConfig = serde_json::from_value(serde_json::json!({
+        "redact": {"patterns": ["secret"], "allow": ["^example-9"]}
+    }))
+    .unwrap();
+    let text = "API_KEY=example-9-key use example-9-key";
+    let out = apply_log(
+        &Plan::of(&t).unwrap(),
+        Log {
+            body: Value::Str(text.into()),
+            ..Log::default()
+        },
+    );
+    assert_eq!(out.body, Value::Str(text.into()));
+}
+
+/// Why: OpenTelemetry and tools also keep a setting as a map of `name` and `value`.
+#[test]
+fn a_map_of_a_name_and_a_value_is_read_as_one_setting() {
+    let s = |t: &str| Value::Str(t.into());
+    let pair =
+        |n: &str, k: &str, v: &str| Value::Map(vec![(k.into(), s(n)), ("value".into(), s(v))]);
+    let env = Value::Array(vec![
+        pair("DB_PASSWORD", "name", "plain words"),
+        pair("DB_HOST", "key", "db one"),
+    ]);
+    let out = apply_log(
+        &plan("mask"),
+        Log {
+            body: env,
+            ..Log::default()
+        },
+    );
+    let want = Value::Array(vec![
+        pair("DB_PASSWORD", "name", "[REDACTED]"),
+        pair("DB_HOST", "key", "db one"),
+    ]);
+    assert_eq!(out.body, want);
+}
+
+/// Why: a sender must not make the router remember without bound: thousands of secrets in one
+/// record are each hidden where they are named, in bounded time.
+#[test]
+fn thousands_of_secrets_in_one_record_are_hidden_in_bounded_time() {
+    let t: String = (0..40_000)
+        .map(|i| format!("password=pw{i:06}x said ok\n"))
+        .collect();
+    let start = std::time::Instant::now();
+    let out = redact("mask", &t);
+    assert!(!out.contains("pw0"), "{}", &out[..200]);
+    assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+}
+
+/// Why: a card is written beside its expiry date, its code or a count. Read as one number they
+/// fail the card's check, and the card passed whole.
+#[test]
+fn a_card_beside_other_digits_is_found() {
+    for (t, want) in [
+        ("4111111111111111 12/27", "[REDACTED] 12/27"),
+        ("4111 1111 1111 1111 12/27 123", "[REDACTED] 12/27 123"),
+        ("qty 1 4111-1111-1111-1111", "qty 1 [REDACTED]"),
+        ("3782 822463 10005 1234", "[REDACTED] 1234"),
+        ("10.0.0.1 4111111111111111", "10.0.0.1 [REDACTED]"),
+    ] {
+        assert_eq!(redact_by(&["credit_card"], "mask", t), want);
+    }
+    for t in [
+        "1 4111111111111112",
+        "12 34 56 78 90 12 34 56",
+        "2026 1234 5678 9012 3456",
+    ] {
+        assert_eq!(redact_by(&["credit_card"], "mask", t), t);
+    }
 }
 
 /// Why: what is not a secret may hold one: the search goes on inside it, not after it.
