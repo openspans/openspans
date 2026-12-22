@@ -132,7 +132,7 @@ destinations:
 transforms:
   pii:
     redact:
-      patterns: [email, phone, credit_card, ssn, api_key, jwt]
+      patterns: [email, phone, credit_card, ssn, api_key, jwt, private_key, secret, url_password]
       with: hash                               # stable hashes keep joins working
       key: ${env:PII_KEY}
     user_identity: drop

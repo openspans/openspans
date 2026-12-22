@@ -442,7 +442,9 @@ pub(crate) fn event_msgs(e: &Event, input: bool) -> Vec<Msg> {
     // (GenAI semconv 1.36 has these beside the message)
     for k in ["tool_calls", "id"] {
         if let (None, Some(v)) = (first(&m, &[k]), field(k)) {
-            m[k] = json_of(v).unwrap_or_else(|| to_json(v));
+            // (the calls are JSON; an id is a name, whatever it reads as)
+            let calls = json_of(v).filter(|_| k == "tool_calls");
+            m[k] = calls.unwrap_or_else(|| to_json(v));
         }
     }
     let mut msgs = message(&m, role);

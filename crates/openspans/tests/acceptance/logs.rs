@@ -230,6 +230,65 @@ async fn content_drop_removes_content_attributes_from_log_records() {
     }
 }
 
+/// What Claude Code logs (a tool's output as JSON in a string, a tool's arguments as attributes)
+/// reaches a shared tool without the credentials it read, while the team's own copy is whole.
+#[tokio::test]
+async fn an_agents_log_reaches_a_vendor_without_the_credentials_it_read() {
+    let (own, vendor) = (
+        Destination::start(Answer::Ok).await,
+        Destination::start(Answer::Ok).await,
+    );
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "transforms:\n  safe: {{redact: {{patterns: [api_key, private_key, secret, url_password, home_path]}}, rename: {{http.request.header.x-api-key: key}}}}\ndestinations:\n  own: {{url: {}, allow_private: true, logs: true}}\n  vendor: {{url: {}, allow_private: true, logs: true}}\nrouting:\n  routes:\n    - {{name: own, when: {{}}, to: [own]}}\n    - {{name: vendor, when: {{}}, to: [vendor], transforms: [safe]}}\n",
+            own.url(),
+            vendor.url()
+        ))
+    })
+    .await;
+    let mut l = log(
+        r#"{"cwd":"/home/pnair/app","command":["mysql","--password","hunter2x"],"stdout":"DB_PASSWORD=hunter2x\nglpat-Zz09Zz09Zz09Zz09Zz09\nDATABASE_URL=postgres://app:Tr0ub4dor@db/app","input_cost_per_token":0.000003}"#,
+    );
+    l.attributes = vec![
+        ("db.password".into(), Value::Str("plain words".into())),
+        (
+            "http.request.header.x-api-key".into(),
+            Value::Str("plain words".into()),
+        ),
+    ];
+    let r = router
+        .post_to(
+            "/v1/logs",
+            "application/x-protobuf",
+            &[],
+            otlp::encode_logs(&[l.clone()]),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    wait_until("both logs", || {
+        own.logs.lock().unwrap().len() == 1 && vendor.logs.lock().unwrap().len() == 1
+    })
+    .await;
+    let got = own.logs.lock().unwrap()[0].clone();
+    assert_eq!((&got.body, &got.attributes), (&l.body, &l.attributes));
+    let got = vendor.logs.lock().unwrap()[0].clone();
+    assert_eq!(
+        got.body,
+        Value::Str(
+            r#"{"cwd":"/home/[REDACTED]/app","command":["mysql","--password","[REDACTED]"],"stdout":"DB_PASSWORD=[REDACTED]\n[REDACTED]\nDATABASE_URL=postgres://app:[REDACTED]@db/app","input_cost_per_token":0.000003}"#
+                .into()
+        )
+    );
+    assert_eq!(
+        got.attributes,
+        [
+            ("db.password".to_string(), Value::Str("[REDACTED]".into())),
+            // (renamed by the same transform: the name that said so is gone, the value too)
+            ("key".to_string(), Value::Str("[REDACTED]".into())),
+        ]
+    );
+}
+
 /// Logs are routed by the same rules as spans: a tenant's log records go only to the
 /// destinations its routes name.
 #[tokio::test]
