@@ -148,26 +148,38 @@ Point untrace's webhook payload (`TracePayload`: `id`, `timestamp`, `service`, `
 
 ```bash
 export CLAUDE_CODE_ENABLE_TELEMETRY=1
-export OTEL_LOGS_EXPORTER=otlp OTEL_METRICS_EXPORTER=otlp
+export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 OTEL_TRACES_EXPORTER=otlp
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
-export OTEL_LOG_RAW_API_BODIES=1                       # request and response JSON, as log events
-export CLAUDE_CODE_OTEL_CONTENT_MAX_LENGTH=67108864    # cut at 60 KB otherwise
 claude
 ```
 
-The content arrives as log records: give a destination `logs: true` to receive them.
+Each turn is a trace: a span per model request (model, tokens, cached tokens) and per tool call (its
+name, time and outcome). No prompt, reply, command or file content is in it until you ask for it:
+
+| To also send | Set |
+|---|---|
+| your prompts (the replies too, in the log events below) | `OTEL_LOG_USER_PROMPTS=1` |
+| tool inputs, Bash commands included | `OTEL_LOG_TOOL_DETAILS=1` |
+| tool output, such as the files it read | `OTEL_LOG_TOOL_CONTENT=1` |
+| every request and response whole, as log records | `OTEL_LOG_RAW_API_BODIES=1` |
+
+Content is cut at 60 KB; `CLAUDE_CODE_OTEL_CONTENT_MAX_LENGTH` moves the cap. For its events as log
+records, add `OTEL_LOGS_EXPORTER=otlp` and give a destination `logs: true`. Its metrics are not
+routed: leave `OTEL_METRICS_EXPORTER` unset, or set `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` to your
+metrics backend.
 
 ### Claude Agent SDK
 
 ```python
 from claude_agent_sdk import ClaudeAgentOptions
-otel = {"CLAUDE_CODE_ENABLE_TELEMETRY": "1", "OTEL_LOGS_EXPORTER": "otlp",
-        "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf", "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:4318",
-        "OTEL_LOG_RAW_API_BODIES": "1", "CLAUDE_CODE_OTEL_CONTENT_MAX_LENGTH": "67108864",
-        "OTEL_LOGS_EXPORT_INTERVAL": "1000"}
+otel = {"CLAUDE_CODE_ENABLE_TELEMETRY": "1", "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "OTEL_TRACES_EXPORTER": "otlp", "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:4318"}
 options = ClaudeAgentOptions(env=otel)   # merged onto os.environ
 ```
+
+The same variables as Claude Code turn content on.
 
 ### Gemini CLI
 

@@ -16,6 +16,22 @@ versions follow [Semantic Versioning](https://semver.org/).
 - `genai.has_content` is true for an input or output that is data (a structured answer), and false
   for a span whose SDK sent its messages without their content.
 
+### Changed
+
+- Claude Code and the Claude Agent SDK: the documented setup sends traces (a span per model request
+  and tool call), so their calls route, transform and cost like any other agent's. It used to send
+  metrics, which the router refuses.
+- An OTLP metrics export is still refused, and the answer now says which setting stops it.
+
+## [1.0.2] - 2026-12-22
+
+### Security
+
+- A `failover` or `dead_letter` destination no longer gets what its own routes hide from it. It got
+  the spans as the failing destination would have, so a destination that drops content was sent
+  prompts whenever it stood in for one that does not. This holds where the failing destination has a
+  `rename` or a `map` too, which then queues both forms of a span.
+
 ## [1.0.1] - 2026-12-21
 
 ### Security
