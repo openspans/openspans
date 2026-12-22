@@ -9,8 +9,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 - Cost: cached input tokens are priced at cache rates instead of as fresh input, and a model the
   price table does not list has no cost instead of an older model's (`gpt-5.9` was billed as
-  `gpt-5`) or, unless `routing.prices` has it, the requested model's. Built-in names now match exactly or with a version or date
-  suffix, Llama names with any suffix; `routing.prices` keys are still prefixes.
+  `gpt-5`) or, unless `routing.prices` has it, the requested model's. Built-in names now match
+  exactly or with a version or date suffix, Llama names with any suffix; `routing.prices` keys are
+  still prefixes.
 - More cached tokens than input tokens (older Strands versions, for Anthropic) means the input count
   leaves them out: they are added to it.
 - Claude Code's `cost_usd` is read as the call's stated cost.
@@ -24,6 +25,22 @@ versions follow [Semantic Versioning](https://semver.org/).
   `deepseek-chat`, `deepseek-reasoner`, `mistral-medium`, `codestral`, `open-mistral-nemo`) have no
   built-in price: add them to `routing.prices` if you still need one.
 - `routing.prices` entries take optional `cache_read` and `cache_write`.
+
+### Changed
+
+- Claude Code and the Claude Agent SDK: the documented setup sends traces (a span per model request
+  and tool call), so their calls route, transform and cost like any other agent's. It used to send
+  metrics, which the router refuses.
+- An OTLP metrics export is still refused, and the answer now says which setting stops it.
+
+## [1.0.2] - 2026-12-22
+
+### Security
+
+- A `failover` or `dead_letter` destination no longer gets what its own routes hide from it. It got
+  the spans as the failing destination would have, so a destination that drops content was sent
+  prompts whenever it stood in for one that does not. This holds where the failing destination has a
+  `rename` or a `map` too, which then queues both forms of a span.
 
 ## [1.0.1] - 2026-12-21
 

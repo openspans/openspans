@@ -76,6 +76,13 @@ async fn bad_requests_are_refused_as_otlp_says() {
         405
     );
     assert_eq!(router.get(router.ports.otlp, "/nope").await.status(), 404);
+    // (an exporter set to send every signal here must learn how to stop, not only that it failed)
+    let r = router
+        .post_to("/v1/metrics", "application/x-protobuf", &[], vec![])
+        .await;
+    assert_eq!(r.status(), 404);
+    let why = r.text().await.unwrap();
+    assert!(why.contains("OTEL_METRICS_EXPORTER=none"), "{why}");
     // one good span and one of a bad id
     let json = serde_json::json!({"resourceSpans": [{"scopeSpans": [{"spans": [
         {"traceId": "01".repeat(16), "spanId": "01".repeat(8), "name": "good"},
