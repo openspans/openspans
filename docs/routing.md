@@ -282,6 +282,13 @@ An input or output is read as messages only if it is plain text or has a message
 part `type`, or a `messages` or `prompt` wrapper. Any other value is data: it moves whole or stays
 where it was.
 
+A mapping writes the messages of the first source that has any, and removes only the sources that
+say nothing more. These stay where they were:
+
+- A second list of messages that says something the first does not.
+- A wrapper with other keys beside its messages: an agent's state (LangGraph), or the whole request
+  OpenInference puts in `input.value`. It stays whole, so its messages are in the span twice.
+
 What a dialect has no field for:
 
 - A message's other parts (an image, reasoning) go along as the source's JSON: among the parts of

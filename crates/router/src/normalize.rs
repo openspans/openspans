@@ -78,7 +78,7 @@ impl Msg {
 
 /// A tool the model asked for. `args` is the JSON text the model wrote: parsed, a long number
 /// would be rounded.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ToolCall {
     pub id: Option<String>,
     pub name: String,
@@ -311,11 +311,15 @@ fn message(j: &Json, default_role: &str) -> Vec<Msg> {
     // (what has a field of its own may be repeated among the parts: the text by OpenInference
     // and the AI SDK, the calls by OpenInference and LangChain)
     let own = !m.text.is_empty();
-    let called: HashSet<String> = m.calls.iter().filter_map(|c| c.id.clone()).collect();
+    // (a call with an id is known by it and the name: its arguments may be spelled in two ways)
+    let known = |c: ToolCall| ToolCall {
+        args: c.args.filter(|_| c.id.is_none()),
+        ..c
+    };
+    let called: HashSet<ToolCall> = m.calls.iter().cloned().map(known).collect();
     for p in parts {
-        let call = tool_call(p).filter(|_| kind(p) == Some(Kind::Call));
-        let again = match call.and_then(|c| c.id) {
-            Some(id) => called.contains(&id),
+        let again = match tool_call(p).filter(|_| kind(p) == Some(Kind::Call)) {
+            Some(c) => called.contains(&known(c)),
             None => own && text_of(p).is_some(),
         };
         if !again {
@@ -326,6 +330,13 @@ fn message(j: &Json, default_role: &str) -> Vec<Msg> {
         out.push(m);
     }
     out
+}
+
+/// What holds the messages in a wrapper of them.
+fn wrapped(j: &Json) -> Option<&Json> {
+    first(j, &["messages"])
+        .or(j.get("message").filter(|m| m.is_object()))
+        .or(first(j, &["prompt"]))
 }
 
 /// The messages in a value that is recognisably messages: text (by `default_role`), a message
@@ -360,10 +371,7 @@ fn msgs_from_json(j: &Json, default_role: &str) -> Vec<Msg> {
         _ if kind(j).is_some() => return whole(j),
         _ => {}
     }
-    let wrapped = first(j, &["messages"])
-        .or(j.get("message").filter(|m| m.is_object()))
-        .or(first(j, &["prompt"]));
-    let mut out = wrapped.map_or(vec![], |w| msgs_from_json(w, default_role));
+    let mut out = wrapped(j).map_or(vec![], |w| msgs_from_json(w, default_role));
     if let (Some(s), false) = (first(j, &["system"]), out.is_empty()) {
         out.splice(0..0, message(&json!({ "content": s }), "system"));
     }
@@ -541,6 +549,14 @@ pub(crate) fn msgs_in(span: &Span, source: &str, input: bool) -> Vec<Msg> {
             msgs
         }
     }
+}
+
+/// Whether a source is a wrapper with more in it than its messages, such as an agent's state.
+pub(crate) fn has_more(span: &Span, source: &str) -> bool {
+    let j = attr(&span.attributes, source).and_then(json_of);
+    let j = j.unwrap_or_default();
+    let read = 1 + usize::from(j.get("system").is_some());
+    wrapped(&j).is_some() && j.as_object().is_some_and(|o| o.len() > read)
 }
 
 /// A side's messages, from the best source that has any.
@@ -1167,6 +1183,49 @@ mod tests {
             ..call("{}")
         };
         assert_eq!(output_messages(&oi), [want]);
+    }
+
+    /// Why: LangChain and OpenInference repeat a message's calls among its parts. A call shown
+    /// twice did not happen, and a call left out did.
+    #[test]
+    fn a_call_in_both_places_is_read_once_and_another_is_kept() {
+        for (listed, part, want) in [
+            (
+                r#""id":"c1","name":"find""#,
+                r#""id":"c1","name":"find""#,
+                1,
+            ),
+            // (LangChain leaves the part's arguments empty when Anthropic streams them)
+            (
+                r#""id":"c1","name":"find","args":{"a":1}"#,
+                r#""id":"c1","name":"find","input":{}"#,
+                1,
+            ),
+            (
+                r#""id":"c1","name":"find""#,
+                r#""id":"c1","name":"send""#,
+                2,
+            ),
+            (
+                r#""name":"find","args":{"a":1}"#,
+                r#""name":"find","input":{"a":1}"#,
+                1,
+            ),
+            (
+                r#""name":"find","args":{"a":1}"#,
+                r#""name":"find","input":{"a":2}"#,
+                2,
+            ),
+        ] {
+            let read = sent(&format!(
+                r#"[{{"role":"assistant","content":[{{"type":"tool_use",{part}}}],"tool_calls":[{{{listed}}}]}}]"#
+            ));
+            assert_eq!(
+                (read.len(), read[0].calls.len()),
+                (1, want),
+                "{listed} {part}"
+            );
+        }
     }
 
     fn event(name: &str, kv: Vec<(&str, Value)>) -> Event {

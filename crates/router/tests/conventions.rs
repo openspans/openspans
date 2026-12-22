@@ -277,6 +277,19 @@ fn no_mapping_loses_a_tool_call() {
     }
 }
 
+/// Why: OpenInference keeps the whole request beside its messages. What else is in it (the tools
+/// the model was offered) is nowhere in the messages a mapping writes, so the request stays.
+#[test]
+fn a_request_that_holds_more_than_messages_stays() {
+    for sp in export("openinference_tool_calls") {
+        let request = sp.attributes.iter().find(|(k, _)| k == "input.value");
+        for map in MAPS {
+            let out = map.apply(sp.clone()).unwrap();
+            assert!(out.attributes.contains(request.unwrap()), "{map:?}");
+        }
+    }
+}
+
 /// Why (the privacy mode promise): whichever SDK wrote a trace, `content: drop` leaves nothing
 /// that was said in any span of its real export: not the conversation, a tool's definition,
 /// arguments or result, nor the error a failed tool call raised.

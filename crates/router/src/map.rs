@@ -7,16 +7,16 @@
 //! place for it), models, token counts, cost, conversation id, each message's role, text, tool
 //! calls (id, name, arguments) and tool results, and a tool span's arguments and result.
 //! A message's other parts (an image, reasoning, a call in Bedrock's or Gemini's shape) go along
-//! as the source's JSON, and an input or output that is not messages moves whole or stays. What it
-//! does not keep: a message's other fields, `name` and `finish_reason` among them
-//! (docs/routing.md).
+//! as the source's JSON, and an input or output that is not messages moves whole or stays. So does
+//! a source that says more than the messages written. What it does not keep: a message's other
+//! fields, `name` and `finish_reason` among them (docs/routing.md).
 use otlp::{Event, Span, Value};
 use serde::{Deserialize, Serialize, de::IgnoredAny};
 use serde_json::json;
 
 use crate::normalize::{
-    EVENTS, GenAi, Json, Msg, ToolCall, attr, event_msgs, input_messages, json_text, msgs_in,
-    output_messages, sources, to_json,
+    EVENTS, GenAi, Json, Msg, ToolCall, attr, event_msgs, has_more, input_messages, json_text,
+    msgs_in, output_messages, sources, to_json,
 };
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -79,12 +79,30 @@ fn has(span: &Span, name: &str) -> bool {
     span.attributes.iter().any(|(k, _)| holds(k, name))
 }
 
-/// Removes what a side's messages were read from, but `keep`; what was not read stays.
-fn strip(span: &mut Span, input: bool, keep: Option<&str>) {
-    let mut read = sources(input).to_vec();
-    read.retain(|n| keep != Some(n) && !msgs_in(span, n, input).is_empty());
-    (span.attributes).retain(|(k, _)| !read.iter().any(|n| holds(k, n)));
-    (span.events).retain(|e| event_msgs(e, input).is_empty());
+/// Whether `written` says all that `read` does, in order. (The AI SDK has a message's text in one
+/// source and its calls in another, so `read` may lack a field.)
+fn says(written: &[Msg], read: &[Msg]) -> bool {
+    let mut written = written.iter();
+    read.iter().all(|r| {
+        written.any(|w| {
+            w.role == r.role
+                && (r.text.is_empty() || w.text == r.text)
+                && (r.calls.is_empty() || w.calls == r.calls)
+                && (r.answers.is_none() || w.answers == r.answers)
+                && (r.other.is_empty() || w.other == r.other)
+        })
+    })
+}
+
+/// Removes the sources that say nothing but the messages `written`, except `keep`.
+fn strip(span: &mut Span, input: bool, written: &[Msg], keep: Option<&str>) {
+    let mut gone = sources(input).to_vec();
+    gone.retain(|n| {
+        let read = msgs_in(span, n, input);
+        keep != Some(n) && !read.is_empty() && says(written, &read) && !has_more(span, n)
+    });
+    (span.attributes).retain(|(k, _)| !gone.iter().any(|n| holds(k, n)));
+    (span.events).retain(|e| !gone.contains(&EVENTS) || event_msgs(e, input).is_empty());
 }
 
 fn json_str(j: Json) -> Value {
@@ -106,7 +124,7 @@ fn side(
         return;
     }
     if !msgs.is_empty() {
-        strip(span, input, raw);
+        strip(span, input, msgs, raw);
         return write(span, name, msgs);
     }
     let Some(raw) = raw.filter(|r| !has(span, r)) else {
@@ -999,6 +1017,69 @@ mod tests {
                     r#"{"order_id":"A-17"}"#,
                     "{map:?}"
                 );
+            }
+        }
+    }
+
+    /// Why: a mapping writes one list of messages. What only another source says (a list with one
+    /// more message) or a wrapper holds beside its messages (LangGraph's state) stays; a source
+    /// that says nothing more goes, or a reader would show it twice.
+    #[test]
+    fn a_source_goes_only_if_all_it_says_was_written() {
+        let asked = ("llm.input_messages.0.message.content", "hi");
+        let called = "llm.output_messages.0.message.tool_calls.0.tool_call.function.name";
+        let hi = r#"{"role":"user","content":"hi"}"#;
+        let bare = format!(r#"{{"messages":[{hi}]}}"#);
+        let state = format!(r#"{{"messages":[{hi}],"user_info":"EXTRA"}}"#);
+        let more = format!(r#"[{hi},{{"role":"user","content":"more"}}]"#);
+        for (read, k, v, stays) in [
+            (("a", "b"), "input.value", &*bare, false),
+            (("a", "b"), "input.value", &state, true),
+            (asked, "input.value", "hi", false),
+            (asked, "input.value", &bare, false),
+            (asked, "input.value", &state, true),
+            (asked, "input.value", &more, true),
+            (
+                (called, "find"),
+                "ai.response.toolCalls",
+                r#"[{"toolName":"find"}]"#,
+                false,
+            ),
+            (
+                (called, "find"),
+                "ai.response.toolCalls",
+                r#"[{"toolName":"send"}]"#,
+                true,
+            ),
+        ] {
+            let sp = Span {
+                attributes: [("gen_ai.operation.name", "invoke_agent"), read, (k, v)]
+                    .map(|(k, v)| (k.into(), s(v)))
+                    .into(),
+                ..Span::default()
+            };
+            for map in [Mapping::Genai137, Mapping::GenaiLegacy, Mapping::Langfuse] {
+                let out = map.apply(sp.clone()).unwrap();
+                let left = attr(&out.attributes, k);
+                assert_eq!(left, stays.then_some(&s(v)), "{map:?}: {read:?}, {v}");
+            }
+        }
+        let event =
+            |text| message_event("gen_ai.user.message", 1, vec![("content".into(), s(text))]);
+        let mut sp = source(
+            2,
+            "gpt-4o",
+            3,
+            4,
+            &[Msg::new("user", "hi")],
+            &Msg::new("assistant", "yo"),
+            "c1",
+        );
+        for (text, stays) in [("hi", false), ("more", true)] {
+            sp.events = vec![event(text)];
+            for map in [Mapping::Genai137, Mapping::Langfuse] {
+                let out = map.apply(sp.clone()).unwrap();
+                assert_eq!(out.events.contains(&event(text)), stays, "{map:?}: {text}");
             }
         }
     }

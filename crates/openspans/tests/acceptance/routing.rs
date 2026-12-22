@@ -379,7 +379,8 @@ async fn a_destination_s_map_reshapes_spans_for_it_alone() {
 }
 
 /// An agent's trace keeps its tool calls through a `map`: the calls the model made, the results
-/// it was given and what each tool ran with, under the names Phoenix and Langfuse read.
+/// it was given and what each tool ran with, under the names Phoenix and Langfuse read. An agent's
+/// state beside its messages, which those have no name for, stays under its own.
 #[tokio::test]
 async fn a_mapped_trace_keeps_its_tool_calls() {
     let (oi, lf) = (
@@ -396,9 +397,15 @@ async fn a_mapped_trace_keeps_its_tool_calls() {
     .await;
     let export =
         include_bytes!("../../../router/tests/fixtures/conventions/vercel_ai_tool_calls.json");
-    let trace = otlp::decode_json::<Span>(export).unwrap().records;
+    let mut trace = otlp::decode_json::<Span>(export).unwrap().records;
+    let state = r#"{"messages":[{"role":"user","content":"hi"}],"user_info":"EXTRA"}"#;
+    trace.push(llm(1, "gpt-4o", "production", "hi"));
+    trace[5].attributes = vec![
+        ("gen_ai.operation.name".into(), s("invoke_agent")),
+        ("input.value".into(), s(state)),
+    ];
     router.send(&trace).await;
-    wait_until("both", || oi.received() == 5 && lf.received() == 5).await;
+    wait_until("both", || oi.received() == 6 && lf.received() == 6).await;
     // (each text with the tool span's or the model call's attribute that must hold it)
     let held = |d: &Destination, k: &str, text: &str| {
         let spans = d.spans.lock().unwrap();
@@ -430,6 +437,7 @@ async fn a_mapped_trace_keeps_its_tool_calls() {
     );
     held(&lf, "langfuse.observation.input", args);
     held(&lf, "langfuse.observation.output", result);
+    held(&lf, "input.value", state);
 }
 
 /// `genai_only` and a spent budget drop spans, and every drop is counted (`filtered`).
