@@ -77,7 +77,8 @@ backend holds it. Backends that need an account (Langfuse Cloud, Datadog, …) a
 before a release and recorded in the pull request. They are never in CI.
 
 **Fuzzing**: the OTLP decoders and the JSON-log converters have cargo-fuzz targets (`fuzz/`). Run
-them locally after changing a decoder. CI only builds them.
+them locally after changing a decoder. CI builds them on every change and runs each for a minute
+nightly (`fuzz.yml`).
 
 ## Promises you must not break
 
@@ -138,7 +139,8 @@ Nothing in the workspace needs external system libraries: TLS is rustls, and Kaf
     backend in Docker (nightly, on sink changes); vendor clouds only where a secret is set.
     `deploy/integrations/smoke.sh <name>`; see `docs/integrations.md`.
   - `kind`: the Kubernetes manifests and the Helm chart.
-  - `fuzz-build`: `cargo +nightly fuzz build` only.
+  - `fuzz-build`: `cargo +nightly fuzz build` only. `fuzz` (own workflow, `fuzz.yml`) runs each
+    target for a minute, nightly.
   - `image`: build only on pull requests; build and push on a tag.
   - `site`: the docs site's `npm run verify` (`site/`). `pages.yml` publishes it to GitHub Pages
     from `main`.

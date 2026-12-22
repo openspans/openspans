@@ -14,6 +14,13 @@ versions follow [Semantic Versioning](https://semver.org/).
   Anthropic Messages, OpenAI Chat Completions and OpenAI Responses, streamed or not. A fuzz
   target, `derive`, covers it.
 
+### Security
+
+- `redact.patterns` could leave a match behind when hiding one exposed another: with `credit_card`
+  and `ip`, `444444444444444444444::b` came out as a 17-digit number that passes for a card, next to
+  the hidden address. The built-in patterns now run again until none finds more; text still not
+  settled after 8 passes is masked whole.
+
 ### Changed
 
 - Claude Code and the Claude Agent SDK: the documented setup sends traces (a span per model request
