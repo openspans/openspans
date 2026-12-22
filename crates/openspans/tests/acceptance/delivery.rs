@@ -32,12 +32,13 @@ async fn a_span_reaches_two_destinations() {
     .await;
     assert_eq!(a.notes(), ["hello"]);
     assert_eq!(b.notes(), ["hello"]);
-    assert_eq!(
-        router
-            .metric("router_spans_total{destination=\"a\",outcome=\"delivered\"}")
-            .await,
-        Some(1)
-    );
+    // (counted once the destination's answer is back, which is after it has the span)
+    router
+        .wait_metric(
+            "router_spans_total{destination=\"a\",outcome=\"delivered\"}",
+            1,
+        )
+        .await;
     assert_eq!(
         router
             .metric("router_received_spans_total{receiver=\"otlp_http\",tenant=\"default\"}")
