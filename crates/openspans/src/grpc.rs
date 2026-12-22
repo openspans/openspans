@@ -12,7 +12,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use crate::auth::Denied;
-use crate::receiver::tenant;
+use crate::receiver::{NO_METRICS, tenant};
 use crate::server::{Answer, Ctx, Refused, plain};
 
 /// A call that ends with `code` and no message: a trailers-only response.
@@ -57,6 +57,7 @@ pub async fn handle(ctx: Arc<Ctx>, peer: SocketAddr, req: Request<Incoming>) -> 
     }
     let signal = match wire::otlp_http_path(req.uri().path()) {
         Some(p @ ("/v1/traces" | "/v1/logs")) => p,
+        Some("/v1/metrics") => return status(Code::Unimplemented, NO_METRICS.trim_end()),
         _ => {
             return status(
                 Code::Unimplemented,
