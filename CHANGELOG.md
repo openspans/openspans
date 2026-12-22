@@ -14,6 +14,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   Anthropic Messages, OpenAI Chat Completions and OpenAI Responses, streamed or not. A fuzz
   target, `derive`, covers it.
 
+## [1.1.0] - 2026-12-22
+
 ### Security
 
 - `redact.patterns` could leave a match behind when hiding one exposed another: with `credit_card`
@@ -21,12 +23,54 @@ versions follow [Semantic Versioning](https://semver.org/).
   the hidden address. The built-in patterns now run again until none finds more; text still not
   settled after 8 passes is masked whole.
 
+### Added
+
+- `openspans doctor`: point your agent at it (or give it an OTLP/JSON file) and it reports the
+  model and tool calls, tokens and cost, and which fields carry prompts or personal data, without
+  ever printing a value.
+- macOS binaries (Intel and Apple silicon) in every release, with every destination but NATS.
+
 ### Changed
 
+- **`redact.content: drop` keeps only what is known not to be content**, instead of removing the
+  content fields we know of, so what a new SDK version adds cannot get through. Known metadata stays
+  (model, tokens, cost, ids, agent and tool names, error type), with the numbers and booleans that
+  are not under a content field's name, and everything else goes. Of a span's name the first word
+  stays, and the rest where it is metadata too (`chat gpt-4o`): some SDKs write a task or a log
+  message there. **Upgrade note:** your own string attributes, tags and metadata maps are now dropped
+  too; list the ones a destination needs in the new `redact.keep: [team, app.*]`, with `name` for
+  span names as they are. See
+  [what `content: drop` keeps](docs/routing.md#what-content-drop-keeps).
 - Claude Code and the Claude Agent SDK: the documented setup sends traces (a span per model request
   and tool call), so their calls route, transform and cost like any other agent's. It used to send
   metrics, which the router refuses.
 - An OTLP metrics export is still refused, and the answer now says which setting stops it.
+- Price table refreshed (2026-12). Models the vendors no longer price (Claude 3.x, Gemini 1.5,
+  `deepseek-chat`, `deepseek-reasoner`, `mistral-medium`, `codestral`, `open-mistral-nemo`) have no
+  built-in price: add them to `routing.prices` if you still need one.
+- `routing.prices` entries take optional `cache_read` and `cache_write`.
+
+### Fixed
+
+- `map:` keeps tool calls. A mapping used to delete the tool calls and tool results of a trace that
+  was not already in the destination's dialect; now it writes their ids, names, arguments and
+  results in that dialect. A tool span's arguments and result become its input and output in
+  `openinference` and `langfuse`, and a message's other parts go along as JSON.
+- `map:` removes only what it wrote again. An input that holds more than its messages (an agent's
+  state, a whole request) stays, and so does a second list that says something the first does not.
+- `genai.has_content` is true for an input or output that is data (a structured answer), and false
+  for a span whose SDK sent its messages without their content.
+- Cost: cached input tokens are priced at cache rates instead of as fresh input, and a model the
+  price table does not list has no cost instead of an older model's (`gpt-5.9` was billed as
+  `gpt-5`) or, unless `routing.prices` has it, the requested model's. Built-in names now match
+  exactly or with a version or date suffix, Llama names with any suffix; `routing.prices` keys are
+  still prefixes.
+- More cached tokens than input tokens (older Strands versions, for Anthropic) means the input count
+  leaves them out: they are added to it.
+- Claude Code's `cost_usd` is read as the call's stated cost.
+- Langfuse `usage_details` cache buckets are now counted in the input tokens.
+- `map` writes the cached tokens under each dialect's own names. For Langfuse they are left out of
+  `input`, as it defines it.
 
 ## [1.0.2] - 2026-12-22
 

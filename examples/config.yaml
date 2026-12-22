@@ -33,7 +33,7 @@ transforms:
       patterns: [email, credit_card]
   no_content:
     redact:
-      content: drop         # keeps tokens, model, timing; drops the prompts and completions
+      content: drop         # keeps model, tokens, timing, ids; drops all other text
 
 routing:
   mode: all                 # every matching route sends; `first`: the first match only

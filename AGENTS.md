@@ -150,7 +150,8 @@ Nothing in the workspace needs external system libraries: TLS is rustls, and Kaf
 - **Releases** are cut by `.github/workflows/cut-release.yml` (bump, tag, then `release.yml`; see
   `docs/release.md`), or a tag `vX.Y.Z` pushed by hand (`.github/workflows/release.yml`, still on
   `ubuntu-latest`):
-  - static musl binaries for x86_64 and aarch64 (cross-compiled), with checksums;
+  - static musl binaries for x86_64 and aarch64, and macOS ones without NATS (cross-compiled), with
+    checksums; `packages.yml`, run by hand, publishes them to npm and PyPI;
   - the multi-arch image to `ghcr.io/openspans/openspans`;
   - the Helm chart.
 
@@ -165,7 +166,7 @@ Nothing in the workspace needs external system libraries: TLS is rustls, and Kaf
 | `crates/otlp` | The OTLP model (`Span`, `Log`, `Value`), protobuf and JSON decode and encode, content encodings, request bounds, gRPC framing |
 | `crates/derive` | GenAI spans derived from a recorded model call (a `chat` span, an `execute_tool` span per tool result): pure, light, shared with darkfiber's recording proxy |
 | `crates/router` | Config, normalize, rules, sampling, transforms, mappings, sinks, delivery (queue, batch, retry, breaker), metrics |
-| `crates/openspans` | The binary: listeners, admin and metrics, reload, signals, CLI (`run`, `check`, `test`, `presets`); its acceptance scenarios |
+| `crates/openspans` | The binary: listeners, admin and metrics, reload, signals, CLI (`run`, `check`, `test`, `doctor`, `presets`); its acceptance scenarios |
 | `deploy/` | Dockerfile, Compose (demo and e2e), Kubernetes manifests, Helm chart |
 | `docs/` | Plan, configuration reference, destinations, sources (the site's reference pages are generated from them) |
 | `site/` | The docs site, on GitHub Pages at openspans.github.io/openspans (Astro Starlight); see `site/README.md` |

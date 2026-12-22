@@ -1105,7 +1105,7 @@ checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
 
 [[package]]
 name = "openspans"
-version = "1.0.2"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bytes",
@@ -1128,7 +1128,7 @@ dependencies = [
 
 [[package]]
 name = "openspans-core"
-version = "1.0.2"
+version = "1.1.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -1163,7 +1163,7 @@ dependencies = [
 
 [[package]]
 name = "openspans-derive"
-version = "1.0.2"
+version = "1.1.0"
 dependencies = [
  "hmac",
  "openspans-otlp",
@@ -1174,7 +1174,7 @@ dependencies = [
 
 [[package]]
 name = "openspans-otlp"
-version = "1.0.2"
+version = "1.1.0"
 dependencies = [
  "base64 0.22.1",
  "brotli",

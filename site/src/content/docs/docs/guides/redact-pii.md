@@ -55,23 +55,28 @@ transforms:
     redact: { content: drop }
 ```
 
-This removes the content fields of every convention it knows (GenAI, OpenInference, OpenLLMetry,
-Langfuse, Vercel AI SDK, Pydantic AI, Logfire, Strands, CrewAI, Claude Code, Gemini CLI) from spans,
-their events and log records: messages, instructions, tools' definitions, arguments and results,
-retrieved documents. It also removes error text (exception messages and stack traces, the span's
-status message), since an error often quotes what failed, and blanks log record bodies on a
-`logs: true` destination. Model, token counts, timing, cost, tool names, the status code and the
-error type stay, so the destination can still chart usage, latency and errors, and a chat alert
-still names the error type. The full list is in the
-[transforms reference](/docs/reference/transforms/).
+This keeps only what is known not to be content: numbers and booleans (tokens, cost, timing),
+and the text of known names (model, provider, operation, ids, finish reasons, agent and tool names,
+error type, service and host) in every convention OpenSpans reads. Everything else goes from the
+span, its events, links and scope, whether or not we have heard of the field: prompts, answers, tool
+arguments and results, documents, error messages and stack traces. The status message goes too, and
+so do log record bodies on a `logs: true` destination.
 
-Transforms merge per destination and the strictest wins, so a second route to the same destination
-cannot bring the error messages back. To send them to an error tracker, make it a destination of its
-own.
+Your own string attributes go as well. List the ones the destination needs, by name or glob:
 
-It is a denylist: a field it does not know, a new SDK version's or your own, stays. Remove those by
-name with `redact.attributes: [my.prompt.*]`. Where content must never leave, keep only what you
-list with `include_only`.
+```yaml
+transforms:
+  no-content:
+    redact: { content: drop, keep: [team, app.*] }
+```
+
+[Transforms and redaction](/docs/reference/transforms/#what-content-drop-keeps) says what stays. Of a
+span's or event's name the first word stays, and the rest only where it is metadata too
+(`chat gpt-4o`).
+
+A chat alert still names the error type. Transforms merge per destination and the strictest wins, so
+a second route to the same destination cannot bring the error messages back. To send them to an error
+tracker, make it a destination of its own.
 
 ## Keep only what you list
 
@@ -112,8 +117,8 @@ openspans test --config config.yaml span.json
 - Redaction leaves **no match behind** in any field a destination receives, including the encoded
   body. This is property-tested and has an acceptance scenario.
 - When several routes send one span to one destination, their transforms **merge**, strictest
-  first: content drops if any drops, patterns and attributes are unioned, `remove` beats `mask`
-  beats `hash`, `include_only` is the intersection.
+  first: content drops if any drops, `keep` is what all that drop it list, patterns and attributes
+  are unioned, `remove` beats `mask` beats `hash`, `include_only` is the intersection.
 - Two transforms that hash (or encrypt) with **different keys** for one destination are refused at
   load: pick one key.
 - The order inside one transform is fixed: `include_only`, deletions, `rename`, `set`, enrichment,

@@ -70,11 +70,14 @@ span gets dropped, Prometheus counts it.
 The Collector can redact and fan out too, and the two work well together, with the Collector in
 front of OpenSpans or behind it. What the Collector doesn't know is LLM traffic: where each
 convention keeps prompts (GenAI, OpenInference, Langfuse, the Vercel AI SDK), which spans belong to
-one conversation, and what a call cost. OpenSpans does, so `content: drop` removes prompts from
-all of them at once, sampling keeps or drops whole conversations, and 31 presets carry each
-vendor's endpoint, auth and the format it reads.
+one conversation, and what a call cost. OpenSpans does, so `content: drop` keeps the model, tokens,
+cost and ids of each and drops the rest, sampling keeps or drops whole conversations, and 31 presets
+carry each vendor's endpoint, auth and the format it reads.
 
 ## Quick start
+
+To see what your agent actually sends (calls, cost, and which fields carry prompts or personal
+data), run `openspans doctor`, point the agent at `http://127.0.0.1:4318` and press Ctrl-C.
 
 To see it working with Jaeger, Arize Phoenix and an OpenTelemetry Collector as destinations,
 plus a load generator sending traces:
@@ -94,7 +97,7 @@ docker run --rm -p 4318:4318 -p 4317:4317 -p 8888:8888 -p 9464:9464 \
   --add-host=host.docker.internal:host-gateway \
   -e OPENSPANS_DESTINATIONS=collector=http://host.docker.internal:4319 \
   -e OPENSPANS_KEY \
-  get.openspans.com/openspans/openspans:1.0.2
+  get.openspans.com/openspans/openspans:1.1.0
 ```
 
 It won't start without a key, so you can't end up running an open relay by accident. Point your
@@ -134,7 +137,7 @@ docker run --rm -p 4318:4318 -p 4317:4317 -p 9464:9464 \
   -v "$PWD/openspans.yaml:/etc/openspans/config.yaml:ro" \
   -e OPENSPANS_KEY -e LANGFUSE_PUBLIC_KEY -e LANGFUSE_SECRET_KEY \
   -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY \
-  get.openspans.com/openspans/openspans:1.0.2
+  get.openspans.com/openspans/openspans:1.1.0
 ```
 
 From there, [Configure](#configure) shows routing, sampling and redaction.

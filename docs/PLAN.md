@@ -162,7 +162,7 @@ have darkfiber's OTLP door as one of its destinations, for teams that want durab
 | `otlp` | `Span`/`Log`/`Value`, decode (protobuf, JSON), encode (protobuf, JSON), encodings, bounds | darkfiber `crates/otlp` (pure part) + #979's encoder + deltapack's decompress |
 | `derive` (lib) | a recorded model call to GenAI spans: pure, with no network client, so darkfiber's proxy can depend on it alone | new |
 | `router` (lib) | config, normalize, match, sample, transform, map, sinks, queues, metrics | darkfiber #979 `crates/router` (stateless part) |
-| `openspans` (bin) | listeners (HTTP, gRPC, admin, metrics), reload, signals, CLI (`run`, `check`, `test`, `presets`) | deltapack `cli` patterns |
+| `openspans` (bin) | listeners (HTTP, gRPC, admin, metrics), reload, signals, CLI (`run`, `check`, `test`, `doctor`, `presets`) | deltapack `cli` patterns |
 
 Sinks live as modules of `router` (`router::sink::{otlp, webhook, kafka, …}`) behind cargo
 features, so a slim build can drop heavy clients such as Kafka. There is no plugin ABI (YAGNI);
@@ -379,7 +379,7 @@ routing:
 
 | Transform | What |
 |---|---|
-| `redact.content: drop` | drop the content attributes, tool content and error text (`transform::CONTENT`) from spans, events and log records, events' and log records' generic content names (`EVENT_CONTENT`), and the status message; Broadcast's "Privacy Mode" (a denylist: `include_only` is the guarantee) |
+| `redact.content: drop` | keep only known metadata (`transform::METADATA`, plus `redact.keep`) and numbers that are not content, so an unknown field cannot leak; Broadcast's "Privacy Mode" |
 | `redact.attributes` | drop by name or glob, from span, events, links and resource |
 | `redact.patterns` + `with` | built-ins: `email`, `phone`, `credit_card` (Luhn-checked), `ssn`, `iban`, `ip`, `api_key` (`sk-…`, `AKIA…`, `ghp_…`, …), `jwt`; plus custom regex. `mask` (`[REDACTED]`), `hash` (HMAC-SHA256 with a key, so joins still work), `remove` |
 | `include_only` | an allowlist of attributes (untrace's) |
