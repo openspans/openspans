@@ -120,10 +120,11 @@ async fn a_dead_destination_does_not_slow_the_others() {
 #[tokio::test(flavor = "multi_thread")]
 async fn sigterm_drains_queued_spans_before_exit() {
     let a = Destination::start(Answer::Ok).await;
-    // (a linger of a minute: only the drain can send these)
+    // (a linger of a minute, and a transform, without which a request is forwarded at once as it
+    // came: only the drain can send these)
     let mut router = Router::spawn(|p| {
         p.config(&format!(
-            "shutdown: {{drain: 5s}}\ndestinations:\n  a:\n    url: {}\n    allow_private: true\n    batch: {{linger: 60s}}\nrouting:\n  default: {{to: [a]}}\n",
+            "shutdown: {{drain: 5s}}\ndestinations:\n  a:\n    url: {}\n    allow_private: true\n    batch: {{linger: 60s}}\ntransforms:\n  tagged: {{set: {{env: prod}}}}\nrouting:\n  default: {{to: [a], transforms: [tagged]}}\n",
             a.url()
         ))
     })
