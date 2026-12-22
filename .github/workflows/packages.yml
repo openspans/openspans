@@ -18,7 +18,7 @@ jobs:
       contents: read
       id-token: write # both registries trust this workflow: there is no token to keep
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: { ref: "refs/tags/${{ inputs.tag }}", persist-credentials: false }
       - name: Package the release's binaries
         env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ inputs.tag }}" }
