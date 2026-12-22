@@ -1113,6 +1113,20 @@ mod tests {
         assert!(!got.unrouted && got.sampled_out.is_empty());
     }
 
+    /// Why: a failover hides what its own routes hide, and the default is a route as well.
+    #[test]
+    fn a_destination_hides_what_every_route_to_it_hides_the_default_too() {
+        let r = rules(serde_json::json!({
+            "routes": [{"name": "r", "to": ["a", "b"], "transforms": ["nocontent"]}],
+            "default": {"to": ["b", "c"], "transforms": ["pii"]}
+        }));
+        let hides = |d| (r.hides(d).drop_content.is_some(), r.hides(d).patterns.len());
+        assert_eq!(
+            ["a", "b", "c"].map(hides),
+            [(true, 0), (true, 1), (false, 1)]
+        );
+    }
+
     /// Why: `first` is untrace's rule: the first route that matches decides, the others are not read.
     #[test]
     fn first_mode_stops_at_the_first_match() {

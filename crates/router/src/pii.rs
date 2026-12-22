@@ -159,7 +159,7 @@ impl Pattern {
                 Some(has_digit),
             ),
             "ip" => (
-                r"\b[0-9]{1,3}(?:\.[0-9]{1,3}){3}\b|(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}",
+                r"\b[0-9]{1,3}(?:\.[0-9]{1,3}){3}\b|[0-9]*(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}",
                 Some(ip),
                 Some(|t| t.contains(['.', ':'])),
             ),
@@ -348,6 +348,8 @@ mod tests {
             ("email", "a@b"),
             ("credit_card", "card 4111 1111 1111 1112"),
             ("jwt", "eyJ is not enough"),
+            // (a digit run's tail is no address: hiding it would cut the run a second pass reads)
+            ("ip", "444444444444444444444::b"),
             ("api_key", "sk-short and ghost"),
             ("ip", "std::vec 999.1.1.1"),
         ] {

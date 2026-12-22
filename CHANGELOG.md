@@ -15,14 +15,17 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 - A `failover` or `dead_letter` destination no longer gets what its own routes hide from it. It got
   the spans as the failing destination would have, so a destination that drops content was sent
-  prompts whenever it stood in for one that does not.
+  prompts whenever it stood in for one that does not. This holds where the failing destination has a
+  `rename` or a `map` too, which then queues both forms of a span.
+
+## [1.0.1] - 2026-12-21
 
 ### Changed
 
 - **`redact.content: drop` keeps only what is known not to be content**, instead of removing the
   content fields we know of, so what a new SDK version adds cannot get through. Known metadata stays
-  (model, tokens, cost, ids, agent and tool names, error type), with other numbers and booleans, and
-  everything else goes. Of a span's name the first word stays, and the rest where it is metadata too
+  (model, tokens, cost, ids, agent and tool names, error type), with the numbers and booleans that are
+  not under a content field's name, and everything else goes. Of a span's name the first word stays, and the rest where it is metadata too
   (`chat gpt-4o`): some SDKs write a task or a log message there. **Upgrade note:** your own string
   attributes, tags and metadata maps are now dropped too; list the ones a destination needs in the
   new `redact.keep: [team, app.*]`, with `name` for span names as they are. See

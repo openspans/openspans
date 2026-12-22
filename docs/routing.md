@@ -192,7 +192,7 @@ deletions, `rename`, `set`, enrichment, pattern redaction, `truncate`, `encrypt`
 
 | Key | What |
 |---|---|
-| `redact.content: drop` | keeps only what is known not to be content, so a field nobody has heard of goes. Of the attributes of the span, its events, links and scope (and of a log record), a number or boolean stays (tokens, cost, timing, flags) unless its name says it was said (`output.value`, `gen_ai.tool.call.result`); any other value stays only under a [known metadata name](#what-content-drop-keeps) or one that `redact.keep` lists. The status message and every log body are blanked, and of a name (the span's, an event's, a log's) stays [what is known](#what-content-drop-keeps). The resource stays, but for the command line (`process.command*`, `process.title`, `container.command*`), which can hold a prompt |
+| `redact.content: drop` | keeps only what is known not to be content, so a field nobody has heard of goes. Of the attributes of the span, its events, links and scope (and of a log record), a number or boolean stays (tokens, cost, timing, flags) unless its name says it was said (`output.value`, `gen_ai.tool.call.result`); any other value stays only under a [known metadata name](#what-content-drop-keeps) or one that `redact.keep` lists. The status message and every log body are blanked, and of a name (the span's, an event's, a log's) stays [what is known](#what-content-drop-keeps). The resource stays, but for the content fields we know of and the command line (`process.command*`, `process.title`, `container.command*`), which can hold a prompt |
 | `redact.keep: [a, b.*]` | with `content: drop`, attributes of your own that stay too (names or globs, as the span arrives with them, before `rename`). Refused at load without `content: drop` |
 | `redact.attributes: [a, b.*]` | removes attributes by name or glob from the span, events, links, scope and resource |
 | `redact.patterns: [...]` | hides matches in every string of the span (attributes at any depth, events, links, scope, resource, name, status message, trace state). An entry is a built-in name, a regex, or `{ name, pattern }` |
@@ -215,7 +215,9 @@ The text of these stays: a model, a provider, an operation, an id, a finish reas
 of an agent, tool or error, a session, conversation or user id, in the name each convention gives it
 (GenAI semconv, OpenInference, OpenLLMetry, Langfuse, LangSmith, Weave, the Vercel AI SDK, Pydantic
 AI, Logfire, Pi, Claude Code), and `service.*`, `telemetry.*`, `deployment.*`, `host.*`, `os.*`, `cloud.*`, `k8s.*` and
-the host, method and route of an HTTP, RPC or database call. The whole list is `METADATA` in
+the host, method and route of an HTTP, RPC or database call. A trace, workflow or entity name
+(`langfuse.trace.name`, `traceloop.*.name`) can hold a task, so it is cut as a span's name is
+(below). The whole list is `METADATA` in
 [`transform.rs`](https://github.com/openspans/openspans/blob/main/crates/router/src/transform.rs).
 
 What could hold content is not on it, so it goes: tags and metadata maps (`langfuse.trace.tags`,
@@ -229,10 +231,10 @@ transforms:
     redact: { content: drop, keep: [team, app.*, langfuse.trace.tags] }
 ```
 
-A number or boolean goes too when a part of its name is `input`, `output`, `prompt`, `completion`,
-`message`, `content`, `body`, `arguments`, `args`, `parameters` or `result`: a tool may return a bare
-`184250`. One under any other name stays, so remove what your application should not send
-(`redact.attributes: [customer.balance]`).
+A tool may return a bare `184250`, so a number or boolean goes too where its name is a content field
+we know of (`CONTENT` in the same file) or ends in a word such as `input`, `output`, `result`,
+`response`, `message` or `error`. One under any other name stays, so remove what your application
+should not send (`redact.attributes: [customer.balance]`).
 
 Some SDKs name a span after a task or a log message (OpenLLMetry does for CrewAI). So the first word
 of a span's, event's or log's name stays, and the rest only if an attribute that stays has the same

@@ -86,9 +86,9 @@ fn no_value_is_ever_printed() {
             "traceId": "0102030405060708090a0b0c0d0e0f10", "spanId": "0102030405060708",
             "name": format!("ask {email}\u{1b}[2J\u{202e}"),
             "traceState": format!("k={email}"),
-            "events": [{"name": "123-45-6789"}, {"name": format!("mail {email}")}],
+            "events": [{"name": "123-45-6789"}, {"name": format!("mail to {email}")}],
             "attributes": [
-                kv("traceloop.entity.name", &format!("ask {email}")),
+                kv("traceloop.entity.name", &format!("mail to {email}")),
                 kv("llm.input_messages.0.message.content", &format!("{prompt} {email}")),
                 kv("llm.input_messages.1.message.content", &format!("pay with {card}")),
                 kv("llm.model_name", &format!("ft:{key}")),

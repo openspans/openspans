@@ -100,9 +100,8 @@ fn patterns() -> Vec<(&'static str, Pattern)> {
 /// A name from a span, fit to print: what the PII patterns match is hidden, and the characters a
 /// terminal would obey (controls, line breaks, a change of direction) are gone.
 fn safe(patterns: &[(&str, Pattern)], name: &str) -> String {
-    let obeyed = |c: char| {
-        c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-    };
+    let obeyed =
+        |c: char| c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
     let mut name = name.replace(obeyed, "?");
     for (_, p) in patterns {
         name = p.hide(&name, With::Mask, None).into_owned();

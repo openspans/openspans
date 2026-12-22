@@ -97,7 +97,7 @@ pub struct Enrich {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Redact {
-    /// `drop`: only known metadata (`METADATA`) and numbers not named as content (`SAID`) stay.
+    /// `drop`: only known metadata (`METADATA`) and numbers not named as content (`CONTENT`, `SAID`) stay.
     #[serde(default)]
     pub content: Content,
     /// With `content: drop`, attributes (names or globs) that stay too; `name`: names, whole.
@@ -320,20 +320,144 @@ const METADATA: &[&str] = &[
     "kong.route",
 ];
 
-/// Words that say an attribute holds what was said: a tool's result may be a bare number.
-const SAID: [&str; 11] = [
-    "input",
-    "output",
-    "prompt",
-    "completion",
-    "message",
+/// The metadata that is a name some SDKs write a task into: kept as far as a span's own name is.
+const NAMES: [&str; 4] = [
+    "langfuse.trace.name",
+    "traceloop.workflow.name",
+    "traceloop.entity.name",
+    "traceloop.entity.path",
+];
+
+/// The attributes that hold a call's content, across the conventions (GenAI semconv's
+/// opt-in ones and their older shapes, OpenInference, OpenLLMetry, Langfuse, the Vercel AI
+/// SDK, Pydantic AI, Logfire, Strands, Claude Code): messages, instructions, tools'
+/// definitions, arguments and results, retrieved documents, and the error text that can quote
+/// them. Matched by name or as a prefix followed by `.`. Under these not even a number or a flag
+/// stays (text needs no list: only `METADATA` does), nor anything on a resource.
+const CONTENT: &[&str] = &[
+    "gen_ai.input.messages",
+    "gen_ai.output.messages",
+    "gen_ai.system_instructions",
+    "gen_ai.tool.definitions",
+    "gen_ai.tool.description",
+    "gen_ai.tool.call.arguments",
+    "gen_ai.tool.call.result",
+    "gen_ai.prompt",
+    "gen_ai.completion",
+    "gen_ai.retrieval.query.text",
+    "gen_ai.retrieval.documents",
+    "gen_ai.evaluation.explanation",
+    "input.value",
+    "output.value",
+    "llm.input_messages",
+    "llm.output_messages",
+    "llm.prompts",
+    "llm.invocation_parameters",
+    "llm.function_call",
+    "llm.tools",
+    "llm.prompt_template.template",
+    "llm.prompt_template.variables",
+    "tool.description",
+    "tool.parameters",
+    "retrieval.documents",
+    "reranker.query",
+    "reranker.input_documents",
+    "reranker.output_documents",
+    "embedding.embeddings",
+    "llm.request.functions",
+    "traceloop.entity.input",
+    "traceloop.entity.output",
+    "traceloop.prompt.template",
+    "traceloop.prompt.template_variables",
+    "mcp.request.argument",
+    "mcp.response.value",
+    "db.query.result.document",
+    // CrewAI interpolates the run's inputs into its tasks' and agents' text
+    "crewai.crew.result",
+    "crewai.crew.tasks",
+    "crewai.crew.agents",
+    "crewai.crew.tasks_output",
+    "crewai.agent.result",
+    "crewai.agent.goal",
+    "crewai.agent.backstory",
+    "crewai.task.result",
+    "crewai.task.description",
+    "crewai.task.expected_output",
+    "ai.prompt",
+    "ai.response.text",
+    "ai.response.object",
+    "ai.response.toolCalls",
+    "ai.response.reasoning",
+    "ai.toolCall.args",
+    "ai.toolCall.result",
+    "ai.value",
+    "ai.values",
+    "langfuse.observation.input",
+    "langfuse.observation.output",
+    "langfuse.observation.status_message",
+    "langfuse.trace.input",
+    "langfuse.trace.output",
+    // Pydantic AI's (`events` is as broad as its name: it goes with the content, to be safe)
+    "all_messages_events",
+    "events",
+    "model_request_parameters",
+    "pydantic_ai.all_messages",
+    "final_result",
+    "tool_arguments",
+    "tool_response",
+    // Logfire's
+    "request_data",
+    "response_data",
+    // Strands'
+    "tool.result",
+    // Claude Code's
+    "user_prompt",
+    "new_context",
+    "system_reminders",
+    "system_prompt_preview",
+    "user_system_prompt",
+    "response.model_output",
+    "tool_input",
+    "full_command",
+    "bash_command",
+    // an error's text quotes what failed (a stack trace repeats the message)
+    "error.message",
+    "error_message",
+    "exception.message",
+    "exception.stacktrace",
+];
+
+/// Words that say the same as the last part of any name: what an event's or a log record's text is
+/// called, and a tool's result in an SDK nobody has listed.
+const SAID: &[&str] = &[
     "content",
+    "message",
     "body",
+    "prompt",
+    "prompt_text",
+    "response",
+    "tool_parameters",
+    "error",
+    "output",
+    "diff",
+    "function_args",
+    "request_text",
+    "response_text",
+    "reasoning",
+    "reason",
+    "input",
+    "completion",
     "arguments",
     "args",
     "parameters",
     "result",
 ];
+
+fn is_content(k: &str) -> bool {
+    CONTENT
+        .iter()
+        .any(|c| k == *c || k.strip_prefix(c).is_some_and(|r| r.starts_with('.')))
+}
 
 fn is_metadata(k: &str) -> bool {
     (METADATA.iter()).any(|m| k == *m || (m.ends_with('.') && k.starts_with(m)))
@@ -342,9 +466,9 @@ fn is_metadata(k: &str) -> bool {
 /// `name` with content dropped: its first word (`chat`, `ai.toolCall`), and the rest only where an
 /// attribute that stays says the same (`chat gpt-4o`). Some SDKs write a task or a log message there.
 fn known_name(name: &mut String, attributes: &[(String, Value)]) {
-    let known = |t: &str| {
-        t.is_empty() || (attributes.iter()).any(|(_, v)| matches!(v, Value::Str(s) if s == t))
-    };
+    let says =
+        |k: &str, v: &Value, t: &str| matches!(v, Value::Str(s) if s == t) && !NAMES.contains(&k);
+    let known = |t: &str| t.is_empty() || attributes.iter().any(|(k, v)| says(k, v, t));
     let (first, rest) = name.split_once(' ').unwrap_or((name, ""));
     let plain = |c: char| c.is_ascii_alphanumeric() || "._-:/[]{}".contains(c);
     let word = first.chars().all(plain);
@@ -354,6 +478,21 @@ fn known_name(name: &mut String, attributes: &[(String, Value)]) {
         } else {
             MASK.into()
         };
+    }
+}
+
+/// As `known_name`, for the attributes that are `NAMES`, but those in `keep`.
+fn known_names(attributes: &mut [(String, Value)], keep: &BTreeSet<String>) {
+    for i in 0..attributes.len() {
+        let (k, v) = &mut attributes[i];
+        if let Value::Str(name) = v
+            && NAMES.contains(&k.as_str())
+            && !globbed(keep, k)
+        {
+            let mut name = std::mem::take(name);
+            known_name(&mut name, attributes);
+            attributes[i].1 = Value::Str(name);
+        }
     }
 }
 
@@ -572,9 +711,8 @@ impl Plan {
             && self.include_only.as_ref().is_none_or(|i| globbed(i, k))
             && self.drop_content.as_ref().is_none_or(|keep| {
                 let number = matches!(v, Value::Int(_) | Value::Double(_) | Value::Bool(_));
-                (number && !k.split('.').any(|w| SAID.contains(&w)))
-                    || is_metadata(k)
-                    || globbed(keep, k)
+                let said = k.rsplit('.').next().is_some_and(|w| SAID.contains(&w));
+                (number && !said && !is_content(k)) || is_metadata(k) || globbed(keep, k)
             })
     }
 
@@ -586,7 +724,8 @@ impl Plan {
                     k.starts_with("service.") || k.starts_with("router.") || globbed(i, k)
                 })
                 && self.drop_content.as_ref().is_none_or(|keep| {
-                    !COMMAND_LINE.iter().any(|c| k.starts_with(c)) || globbed(keep, k)
+                    !(is_content(k) || COMMAND_LINE.iter().any(|c| k.starts_with(c)))
+                        || globbed(keep, k)
                 })
         };
         (resource.iter().filter(|(k, _)| keeps(k)).cloned()).collect()
@@ -695,6 +834,7 @@ pub fn apply(plan: &Plan, mut span: Span) -> Span {
     }
     if let Some(keep) = &plan.drop_content {
         span.status_message.clear();
+        known_names(&mut span.attributes, keep);
         if !globbed(keep, "name") {
             known_name(&mut span.name, &span.attributes);
             for e in &mut span.events {
@@ -806,6 +946,7 @@ pub fn apply_log(plan: &Plan, mut log: Log) -> Log {
     log.scope.attributes.retain(keep);
     if let Some(keep) = &plan.drop_content {
         log.body = Value::Empty;
+        known_names(&mut log.attributes, keep);
         if !globbed(keep, "name") {
             known_name(&mut log.event_name, &log.attributes);
         }
@@ -1352,41 +1493,26 @@ mod props {
     /// free metadata) in every convention, and keeps what says which call it was.
     #[test]
     fn content_drop_covers_every_convention() {
-        let gone = [
+        // (each known field of content, from the SDKs' sources and docs)
+        let content = [
             "gen_ai.prompt.0.content",
             "gen_ai.completion.1.role",
             "gen_ai.tool.call.arguments",
             "gen_ai.tool.call.result",
             "gen_ai.retrieval.documents",
-            "gen_ai.request.stop_sequences",
             "llm.prompts.0.prompt.text",
             "llm.tools.0.tool.json_schema",
             "tool.parameters",
-            "tag.tags",
-            "metadata",
             "ai.toolCall.args",
             "ai.toolCall.result",
-            "ai.telemetry.metadata.note",
             "langfuse.trace.input",
-            "langfuse.trace.tags",
             "langfuse.observation.status_message",
             "traceloop.entity.input",
-            "traceloop.association.properties.note",
             "tool_arguments",
             "tool_response",
-            "logfire.msg",
-            "file_path",
             "error",
             "exception.message",
             "exception.stacktrace",
-            "url.full",
-            "http.request.header.cookie",
-            "db.query.text",
-            "process.command_line",
-            // (a known name is not a prefix)
-            "gen_ai.system.note",
-            "services",
-            // (each known field of content, from the SDKs' sources and docs)
             "gen_ai.input.messages",
             "gen_ai.output.messages",
             "gen_ai.system_instructions",
@@ -1470,6 +1596,24 @@ mod props {
             "response_text",
             "reasoning",
             "reason",
+            // (and one nobody has listed)
+            "acme.tool.result",
+        ];
+        let unknown = [
+            "gen_ai.request.stop_sequences",
+            "tag.tags",
+            "metadata",
+            "ai.telemetry.metadata.note",
+            "langfuse.trace.tags",
+            "traceloop.association.properties.note",
+            "logfire.msg",
+            "file_path",
+            "url.full",
+            "http.request.header.cookie",
+            "db.query.text",
+            "process.command_line",
+            "gen_ai.system.note",
+            "services",
         ];
         let kept = [
             "gen_ai.request.model",
@@ -1493,39 +1637,19 @@ mod props {
             "function_name",
             "event.name",
         ];
-        let sp = span(
-            (gone.iter().chain(&kept))
-                .map(|k| (k.to_string(), s("text")))
-                .collect(),
-            vec![],
+        let left = |names: &[&str], v: Value| {
+            let named = names.iter().map(|k| (k.to_string(), v.clone())).collect();
+            let drop = plan(serde_json::json!({"redact": {"content": "drop"}}));
+            let out = apply(&drop, span(named, vec![])).attributes;
+            out.into_iter().map(|(k, _)| k).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            left(&[&content[..], &unknown, &kept].concat(), s("text")),
+            kept
         );
-        let out = apply(
-            &plan(serde_json::json!({"redact": {"content": "drop"}})),
-            sp,
-        );
-        let left: Vec<&str> = out.attributes.iter().map(|(k, _)| k.as_str()).collect();
-        assert_eq!(left, kept);
-    }
-
-    /// Why: a tool may return a bare number or a yes, which its SDK sends as it is, while a token
-    /// count, a cost and a duration are what a destination without content is for.
-    #[test]
-    fn content_drop_keeps_a_number_unless_its_name_says_it_was_said() {
-        let gone = [
-            "output.value",
-            "input.value",
-            "gen_ai.tool.call.result",
-            "gen_ai.tool.call.arguments.pin",
-            "gen_ai.prompt.0.content",
-            "ai.toolCall.args",
-            "ai.toolCall.result",
-            "traceloop.entity.output",
-            "langfuse.observation.output",
-            "content",
-            "message",
-            "body",
-        ];
-        let kept = [
+        // (a tool may return a bare number or a yes, while counts, costs and times are what a
+        // destination without content is for)
+        let numbers = [
             "gen_ai.usage.input_tokens",
             "gen_ai.usage.output_tokens",
             "llm.token_count.prompt",
@@ -1538,18 +1662,7 @@ mod props {
             "app.retries",
         ];
         for v in [Value::Int(184250), Value::Double(0.5), Value::Bool(true)] {
-            let sp = span(
-                (gone.iter().chain(&kept))
-                    .map(|k| (k.to_string(), v.clone()))
-                    .collect(),
-                vec![],
-            );
-            let out = apply(
-                &plan(serde_json::json!({"redact": {"content": "drop"}})),
-                sp,
-            );
-            let left: Vec<&str> = out.attributes.iter().map(|(k, _)| k.as_str()).collect();
-            assert_eq!(left, kept);
+            assert_eq!(left(&[&content[..], &numbers].concat(), v), numbers);
         }
     }
 
@@ -1617,6 +1730,39 @@ mod props {
         );
     }
 
+    /// Why: Langfuse's trace takes the root span's name and OpenLLMetry's entity its task's, so what
+    /// is masked in one place must not arrive in, or be let through by, the other.
+    #[test]
+    fn content_drop_keeps_of_an_attribute_that_is_a_name_what_is_known() {
+        let named = |redact: serde_json::Value, name: &str| {
+            let names = NAMES.map(|k| (k.to_string(), s(name)));
+            let model = ("gen_ai.request.model".to_string(), s("gpt-4o"));
+            let mut sp = span([&names[..], &[model]].concat(), vec![]);
+            sp.name = name.into();
+            let lg = Log {
+                attributes: sp.attributes.clone(),
+                ..Log::default()
+            };
+            let p = plan(serde_json::json!({ "redact": redact }));
+            let out = apply(&p, sp);
+            assert_eq!(apply_log(&p, lg).attributes, out.attributes);
+            assert_eq!(apply(&p, out.clone()), out);
+            let of = |(_, v): &(String, Value)| normalize::text(v).unwrap();
+            let mut all: Vec<_> = out.attributes[..NAMES.len()].iter().map(of).collect();
+            all.push(out.name);
+            all.dedup();
+            all.join(", ")
+        };
+        let drop = serde_json::json!({"content": "drop"});
+        assert_eq!(named(drop.clone(), "Write to Jane"), "Write [REDACTED]");
+        for name in ["chat gpt-4o", "joke_creation.task"] {
+            assert_eq!(named(drop.clone(), name), name);
+        }
+        let keep =
+            serde_json::json!({"content": "drop", "keep": ["*name", "traceloop.entity.path"]});
+        assert_eq!(named(keep, "Write to Jane"), "Write to Jane");
+    }
+
     /// Why: a resource describes a deployment, so it stays, but `claude -p "..."` puts a prompt
     /// in the command line that OpenTelemetry's process detector reports.
     #[test]
@@ -1630,6 +1776,8 @@ mod props {
             "process.title",
             "process.runtime.name",
             "container.command_line",
+            "gen_ai.prompt",
+            "input.value",
         ]
         .map(|k| (k.to_string(), s("text")))
         .to_vec();
