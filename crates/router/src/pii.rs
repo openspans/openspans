@@ -103,19 +103,19 @@ const API_KEY: &str = concat!(
     start!(),
     r"(?:sk-ant-[A-Za-z0-9_-]{20,}|sk-(?:proj-)?[A-Za-z0-9_-]{20,}|A[KS]IA[0-9A-Z]{16}",
     r"|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}|glpat-[A-Za-z0-9_.-]{20,}",
-    r"|xox[abceoprs]-[A-Za-z0-9.-]{10,}|xapp-[A-Za-z0-9-]{10,}",
+    r"|xox[abcdeoprs]-[A-Za-z0-9.%-]{10,}|xapp-[A-Za-z0-9-]{10,}",
     r"|hooks\.slack\.com/(?:services|workflows|triggers)/[A-Za-z0-9/_-]{20,}",
     r"|AIza[0-9A-Za-z_-]{35}|GOCSPX-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9]{30,}|gsk_[A-Za-z0-9]{32,}",
     r"|npm_[A-Za-z0-9]{36,}|pypi-[A-Za-z0-9_-]{50,}|[rs]k_(?:live|test)_[A-Za-z0-9]{16,}",
     r"|whsec_[A-Za-z0-9+/=]{24,}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}",
     r"|xai-[A-Za-z0-9]{40,}|pplx-[A-Za-z0-9]{40,}|r8_[A-Za-z0-9]{32,}|tvly-[A-Za-z0-9-]{20,}",
     r"|lsv2_[a-z]{2}_[A-Za-z0-9_]{32,}|dapi[0-9a-f]{32}(?:-[0-9]+)?|sb_secret_[A-Za-z0-9_-]{20,}",
-    r"|sbp_[0-9a-f]{40}|shp(?:at|ca|pa|ss)_[0-9a-fA-F]{32}|do[opr]_v1_[0-9a-f]{64}",
-    r"|dckr_[po]at_[A-Za-z0-9_-]{20,}|lin_api_[A-Za-z0-9]{32,}|ntn_[A-Za-z0-9]{40,}",
-    r"|ATATT3[A-Za-z0-9_=-]{50,}|hv[sb]\.[A-Za-z0-9_-]{24,}|dp\.(?:pt|st|ct|sa|scim|audit)\.[A-Za-z0-9.]{40,}",
-    r"|glsa_[A-Za-z0-9]{32}_[0-9a-fA-F]{8}|NRAK-[A-Z0-9]{27}|sntry[su]_[A-Za-z0-9_=+/-]{40,}",
-    r"|fm[12]_[A-Za-z0-9+/=]{20,}|AGE-SECRET-KEY-1[0-9A-Z]{50,}|[0-9]{8,10}:AA[A-Za-z0-9_-]{32,}",
-    r"|discord(?:app)?\.com/api/webhooks/[0-9]+/[A-Za-z0-9_-]{20,})",
+    r"|sbp_[0-9a-f]{40}|shp(?:at|ca|pa|ss|ua|tka)_[0-9a-fA-F]{32}|do[opr]_v1_[0-9a-f]{64}",
+    r"|dckr_[po]at_[A-Za-z0-9_-]{20,}|lin_(?:api|oauth)_[A-Za-z0-9]{32,}|ntn_[A-Za-z0-9]{40,}",
+    r"|AT(?:AT|CT)T3[A-Za-z0-9_=-]{50,}|hv[sbr]\.[A-Za-z0-9_-]{24,}|dp\.(?:pt|st|ct|sa|scim|audit)\.[A-Za-z0-9._-]{40,}",
+    r"|glsa_[A-Za-z0-9]{32}_[0-9a-fA-F]{8}|glc_[A-Za-z0-9+/=]{32,}|NR(?:AK|II|JS)-[A-Za-z0-9_-]{19,}|sntry[su]_[A-Za-z0-9_=+/-]{40,}",
+    r"|fm(?:[12]|1[ar])_[A-Za-z0-9+/=]{20,}|AGE-SECRET-KEY-1[0-9A-Z]{50,}|(?:bot)?[0-9]{8,10}:AA[A-Za-z0-9_-]{32,}",
+    r"|discord(?:app)?\.com/api/(?:v[0-9]+/)?webhooks/[0-9]+/[A-Za-z0-9_-]{20,})",
 );
 static API_KEY_NEEDS: LazyLock<AhoCorasick> = LazyLock::new(|| {
     AhoCorasick::new([
@@ -132,6 +132,7 @@ static API_KEY_NEEDS: LazyLock<AhoCorasick> = LazyLock::new(|| {
         "xoxa-",
         "xoxb-",
         "xoxc-",
+        "xoxd-",
         "xoxe-",
         "xoxo-",
         "xoxp-",
@@ -161,33 +162,43 @@ static API_KEY_NEEDS: LazyLock<AhoCorasick> = LazyLock::new(|| {
         "shpca_",
         "shppa_",
         "shpss_",
+        "shpua_",
+        "shptka_",
         "_v1_",
         "dckr_",
         "lin_api_",
+        "lin_oauth_",
         "ntn_",
         "ATATT3",
+        "ATCTT3",
         "hvs.",
         "hvb.",
+        "hvr.",
         "dp.",
         "glsa_",
+        "glc_",
         "NRAK-",
+        "NRII-",
+        "NRJS-",
         "sntrys_",
         "sntryu_",
         "fm1_",
         "fm2_",
+        "fm1r_",
+        "fm1a_",
         "AGE-SECRET-KEY-",
         ":AA",
-        "/api/webhooks/",
+        "/webhooks/",
     ])
     .expect("built-in")
 });
 
 /// A PEM private key, or as much of one as is there: a tool may have cut it before its END line.
-/// (The body stops at any `--`, so a BEGIN with no END is never scanned past the next line of
+/// (The `-?` is a diff's own. The body stops at any `--`, so a BEGIN with no END is never scanned past the next line of
 /// dashes, and text with many of them is still read once.)
 const PRIVATE_KEY: &str = concat!(
     r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----(?:",
-    r"(?:[^-]|-[^-])*-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----",
+    r"(?:[^-]|-[^-])*-?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----",
     r"|(?:(?:\s|\\+[nrt])*(?:Proc-Type|DEK-Info|Version|Comment):[^\n\\]*)*",
     r"(?:(?:\s|\\+[nrt])*[A-Za-z0-9+/=]{20,})+(?:(?:\s|\\+[nrt])*[A-Za-z0-9+/=]+)?)",
 );
@@ -233,14 +244,17 @@ macro_rules! quoted {
 /// (`password=[REDACTED]!rest`): the rest is still its own.
 const SECRET: &str = concat!(
     r"\[[A-Z0-9_]+:[0-9a-f]{16}\]|(?i:",
-    // <password>...</password>
+    // <password>...</password> (no more than a tag's attributes before the `>`: else any `password`
+    // in code or prose is one, and the text after each is read to its end)
     names!(),
-    r"(?:[ \t][^<>]{0,80})?>([^<]+)</|",
-    // password=..., "password": "...", password: ["..."], password: ${NAME:-...}, and
-    // {"name": "password", "value": "..."}
+    r#"(?:[ \t]+[a-z0-9_:.-]+=(?:\\*"[^"<>\\]*\\*"|'[^'<>]*'))*[ \t]*>([^<>"]+)</|"#,
+    // password=..., "password": "...", password: ["..."], password: ${NAME:-...}, **password:** `...`,
+    // and {"name": "password", "value": "..."}, with a field or two between
     r#"(?:"#,
     names!(),
-    r#"(?:["'\\]*[ \t]*(?::=|=>|[:=])|["'\\]*[ \t]*,?"#,
+    r#"(?:["'\\*`]*[ \t]*(?::=|=>|[:=])\**|["'\\]*[ \t]*(?:,"#,
+    ws!(),
+    r#"["'\\]*[a-z_]{1,20}["'\\]*[ \t]*:[ \t]*["'\\]*[^\s"'\\,;{}]{0,40}["'\\]*[ \t]*){0,2},?"#,
     ws!(),
     r#"["'\\]*value["'\\]*[ \t]*[:=])"#,
     // (and what signs a link)
@@ -251,7 +265,7 @@ const SECRET: &str = concat!(
     quoted!(),
     r#")|\$\{(?:[a-z0-9_.]+(?::?-|:=)|(?-i:[A-Z][A-Z0-9_]*):)([^\s"'\\{}]+)\}"#,
     r#"|(\[[a-z0-9_]+(?::[0-9a-f]{16})?\][^\s"'`,;.:&\\{}()\[\]<>][^\s"'`;&\\{}<>]*)"#,
-    r#"|([^\s"'`,;&\\{}\[\]()<>][^\s"'`;&\\{}<>]{5,}))"#,
+    r#"|`?([^\s"'`,;&\\{}\[\]()<>][^\s"'`;&\\{}<>]{5,}))"#,
     // --password ..., and "--password", "..."
     r"|--[a-z0-9-]*(?:",
     names!(),
@@ -265,22 +279,26 @@ const SECRET: &str = concat!(
     r"(?:",
     quoted!(),
     r")",
-    // Authorization: Bearer ... (the scheme is not the secret), and an AWS request's signature
+    // Authorization: Bearer ... (the scheme is not the secret, but a word that only may be one goes
+    // too), and an AWS request's signature
     r#"|authorization["'\\]*[ \t]*[:=][ \t]*(?:\["#,
     ws!(),
-    r#"(?:\\*["'])+|(?:\\*["'])*)(?:(?:bearer|basic|token|digest|api[_-]?key|key|bot|ssws|splunk|geniekey|negotiate|ntlm|hmac|aws4-hmac-sha256)[ \t]+)?([^\s"'\\]{6,})"#,
+    r#"(?:\\*["'])+|(?:\\*["'`])*)(?:"#,
+    r#"(?:bearer|basic|token|digest|api[_-]?key|key|bot|ssws|splunk|geniekey|negotiate|ntlm|hmac|aws4-hmac-sha256)[ \t]+([^\s"'`\\]{6,})"#,
+    r#"|([a-z_-]+(?:key|token|auth)(?:lite)?[ \t]+[^\s"'`\\]{6,})|([^\s"'`\\]{6,}))"#,
     r"|signature=([0-9a-f]{64})",
     r"|bearer[ \t]+([a-z0-9._~+/=-]{16,})",
     r#"|cookie["'\\]*[ \t]*:[ \t]*(?:\["#,
     ws!(),
     r#"(?:\\*["'])+|(?:\\*["'])*)([^\s"'\\=]+=[^\r\n"'\\]+)"#,
     // .netrc, and Docker's and npm's `auth`
-    r"|[ \tn]login",
+    r"|machine(?:\s|\\+[nrt])+[^\s\\]+(?:\s|\\+[nrt])+login",
     r#"(?:\s|\\+[nrt])+[^\s\\]+(?:\s|\\+[nrt])+password(?:\s|\\+[nrt])+([^\s"'\\]+)"#,
     r#"|["'_]auth["'\\]*[ \t]*[:=][ \t]*(?:\\*["'])*([a-z0-9+/]{10,}={1,2}|[a-z0-9+]{20,})"#,
     r#"|:_auth=([^\s"'\\]+)"#,
     // mysql -uroot -p..., sshpass -p ...
-    r#"|mysql[a-z]*(?:[ \t]+-[uh][ \t]*[^\s"'\\-][^\s"'\\]*){0,3}[ \t]+(?-i:-p)(?:'([^'\\]+)'|([^\s"'\\]+))"#,
+    r#"|mysql[a-z]*(?:[ \t]+--?[^\s"'\\;|&]+(?:[ \t]+[^\s"'\\;|&-][^\s"'\\;|&]*)?){0,8}?[ \t]+"#,
+    r#"(?-i:-p)(?:'([^'\\]+)'|\\*"([^"\\]+)|([^\s"'\\]+))"#,
     r#"|sshpass[ \t]+-p[ \t]*(?:'([^'\\]+)|\\*"([^"\\]+)|([^\s"'\\]+))"#,
     // -u user:..., and "-u", "user:..."
     r#"|(?:^|[ \t"'])(?:-u|--user)(?:[ =]|\\*["'][ \t]*,"#,
@@ -360,8 +378,9 @@ const URL_PASSWORD: &str = r#"://[^\s/:@"'<>\\]*:([^\s/"'<>\\]+)@"#;
 
 /// The account's name in a home folder's path (and in the folder Claude Code names after one).
 /// (What is hidden already is matched whole, brackets and all, so that it is known for that.)
-/// (A Windows name may have spaces in it: then the next `\` says where it ends.)
-const HOME_PATH: &str = r#"\\(?i:users)\\+([^\s/\\"'`<>|:;,()\[\]{}$*-][^\s/\\"'`<>|:;,()\[\]{}$*]*(?: [^\s/\\"'`<>|:;,()\[\]{}$*]+){1,3})\\|(?:/home/|/Users/|\\(?i:users)\\+|(?:/-(?:home|Users)|[A-Z]--Users)-)(\[[A-Z0-9_]+(?::[0-9a-f]{16})?\]|[^\s/\\"'`<>|:;,()\[\]{}$*-][^\s/\\"'`<>|:;,()\[\]{}$*]*)"#;
+/// (A Windows name may have spaces in it: then the next `\` says where it ends. One of its own
+/// backslashes is 1, 2, 4 or 8 in JSON of some depth; one more is the escape after it.)
+const HOME_PATH: &str = r#"\\(?i:users)(?:\\{8}|\\{4}|\\{1,2})([^\s/\\"'`<>|:;,()\[\]{}$*-][^\s/\\"'`<>|:;,()\[\]{}$*]*(?: [^\s/\\"'`<>|:;,()\[\]{}$*]+){1,3})\\|(?:/home/|/Users/|\\(?i:users)(?:\\{8}|\\{4}|\\{1,2})|(?:/-(?:home|Users)|[A-Z]--Users)-)(\[[A-Z0-9_]+(?::[0-9a-f]{16})?\]|[^\s/\\"'`<>|:;,()\[\]{}$*-][^\s/\\"'`<>|:;,()\[\]{}$*]*)"#;
 
 /// What redaction itself writes.
 fn placeholder(s: &str) -> bool {
@@ -373,6 +392,13 @@ fn placeholder(s: &str) -> bool {
                     && hash.len() == 16
                     && hash.bytes().all(|b| b.is_ascii_hexdigit())
             })
+}
+
+/// Whether `s` has in it what redaction wrote, with its brackets or, whole, without.
+fn has_label(s: &str) -> bool {
+    placeholder(&format!("[{s}]"))
+        || (s.split('[').skip(1).filter_map(|p| p.split_once(']')))
+            .any(|(label, _)| placeholder(&format!("[{label}]")))
 }
 
 /// Whether `m` is the hash inside a label redaction wrote (16 digits may well pass for a card).
@@ -387,6 +413,7 @@ fn is_label_hash(text: &str, m: &Range<usize>) -> bool {
 /// Whether `m` is what follows the point of a number (`0.4111111111111111`).
 fn is_fraction(text: &str, m: &Range<usize>) -> bool {
     (text[..m.start].strip_suffix('.')).is_some_and(|t| t.ends_with(|c: char| c.is_ascii_digit()))
+        && text[m.clone()].bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Accounts that are a machine's, a tool's or everyone's: nobody's name.
@@ -419,12 +446,12 @@ fn is_escape_at(text: &str, m: &Range<usize>) -> bool {
 }
 
 /// A whole value that says where to find a secret (`${DB_PASSWORD}`, `<your-key>`) or what type it
-/// is, not one. (`${NAME:-default}` holds one.)
+/// is, not one, or a pair of ports (`docker run -p3306:3306`). (`${NAME:-default}` holds one.)
 static REFERENCE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"^(?:\$\{(?:[A-Za-z_][A-Za-z0-9_.]*|(?:env|file|secret|vault):[^{}:]*)\}",
         r"|\$\{\{[^{}]*\}\}|\{\{[^{}]*\}\}|<[^<>]*>|\$[A-Z_]+|\$\([^()]*\)",
-        r"|(?i:string|boolean|number|integer|undefined|required|optional|none|null|true|false))$",
+        r"|(?i:string|boolean|number|integer|undefined|required|optional|none|null|true|false)|[0-9]+:[0-9]+)$",
     ))
     .expect("built-in")
 });
@@ -482,9 +509,11 @@ fn has_digit(t: &str) -> bool {
     t.bytes().any(|b| b.is_ascii_digit())
 }
 
+/// (Only an airline's card, of 15 digits, starts with a 1; a time in milliseconds or less does.)
 fn luhn(s: &str) -> bool {
     let d: Vec<u32> = s.chars().filter_map(|c| c.to_digit(10)).collect();
-    if !(13..=19).contains(&d.len()) || d.iter().all(|x| *x == 0) {
+    let time = d.first() == Some(&1) && d.len() != 15;
+    if !(13..=19).contains(&d.len()) || time || d.iter().all(|x| *x == 0) {
         return false;
     }
     let sum: u32 = (d.iter().rev().enumerate())
@@ -727,7 +756,23 @@ impl Pattern {
         if quoted && ended {
             return None;
         }
-        (!not_a_secrets_name(text, from) && (quoted || !is_code(text, &value))).then_some(value)
+        let v = text[value.clone()].trim_end_matches([',', ')', ']', ' ']);
+        let name = name.trim_end_matches(|c: char| c.is_whitespace() || "\"'`*,:=>[\\".contains(c));
+        // (`"Bearer " + token`; `api_key=api_key` and `password: req.body.password`: a variable)
+        let scheme = (name.len().checked_sub(13)).and_then(|i| name.get(i..));
+        let scheme = scheme.is_some_and(|n| n.eq_ignore_ascii_case("authorization"))
+            && ["bearer", "basic", "digest"]
+                .iter()
+                .any(|w| v.eq_ignore_ascii_case(w));
+        let ident = |c: char| c.is_ascii_alphabetic() || c == '_';
+        let variable = !quoted
+            && (v == name && !text[..from].ends_with(ident)
+                || v.contains('.')
+                    && name.contains(|c: char| c.is_ascii_lowercase())
+                    && v.chars().all(|c| ident(c) || c == '.')
+                    && self.names(v));
+        let code = !quoted && is_code(text, &value);
+        (!scheme && !variable && !code && !not_a_secrets_name(text, from)).then_some(value)
     }
 
     /// When the pattern runs, of a plan's: a key known by its shape keeps its own label, then what
@@ -738,6 +783,11 @@ impl Pattern {
             "API_KEY" | "JWT" | "PRIVATE_KEY" => 0,
             _ => 2,
         }
+    }
+
+    /// Whether what it finds is looked for in the rest of the record.
+    pub fn finds_secrets(&self) -> bool {
+        self.part && self.label != "HOME_PATH"
     }
 
     pub fn is_match(&self, text: &str) -> bool {
@@ -772,14 +822,33 @@ impl Pattern {
         }
     }
 
-    /// Whether `found` is worth looking for elsewhere: a secret, and one that can be nothing else
-    /// (`postgres` is a password too, and a word).
-    fn repeats(&self, found: &str) -> bool {
-        self.part
-            && self.label != "HOME_PATH"
-            && (8..=256).contains(&found.len())
-            && has_digit(found)
-            && found.bytes().any(|b| b.is_ascii_alphabetic())
+    /// Tells `note` what of `found` to look for elsewhere, and what is put in its place: the
+    /// secrets in it, less what they were found with, that can be nothing else (`postgres` is a
+    /// password too, and a word).
+    fn note(&self, found: &str, with: With, key: Option<&[u8]>, note: &mut dyn FnMut(&str, &str)) {
+        if !self.finds_secrets() {
+            return;
+        }
+        let known = |s: &str| {
+            (8..=256).contains(&s.len())
+                && has_digit(s)
+                && s.bytes().any(|b| b.is_ascii_alphabetic())
+                && !has_label(s)
+        };
+        for s in secrets(found).filter(|s| known(s) && !self.allowed(s)) {
+            let hidden = self.hidden(s, with, key);
+            note(s, &hidden);
+            // (in JSON, and out of it, one with a quote or a backslash is spelled another way)
+            if s.contains(['"', '\\']) {
+                let json = serde_json::Value::from(s).to_string();
+                note(&json[1..json.len() - 1], &hidden);
+                if let Ok(s) = serde_json::from_str::<String>(&format!("\"{s}\""))
+                    && known(&s)
+                {
+                    note(&s, &hidden);
+                }
+            }
+        }
     }
 
     /// The whole of `text`, a value under a name this pattern `names`, hidden. `note` as in
@@ -794,11 +863,8 @@ impl Pattern {
         if text.is_empty() || placeholder(text) || !is_secret(text) || self.allowed(text) {
             return Cow::Borrowed(text);
         }
-        let hidden = self.hidden(text, with, key);
-        if self.repeats(text) {
-            note(text, &hidden);
-        }
-        Cow::Owned(hidden)
+        self.note(text, with, key, note);
+        Cow::Owned(self.hidden(text, with, key))
     }
 
     /// `text` with each match (that is valid, and that no `allow` regex matches) hidden;
@@ -827,12 +893,18 @@ impl Pattern {
             if self.allowed(found) {
                 continue;
             }
-            let new = self.hidden(found, with, key);
-            if self.repeats(found) {
-                note(found, &new);
+            // (a call in code: `token = f(1)`)
+            if !found.contains('(') || text[..m.start].ends_with(['"', '\'']) {
+                self.note(found, with, key, note);
             }
+            let quote = number_quote(text, &m).unwrap_or_default();
             out.push_str(&text[last..m.start]);
-            out.push_str(&new);
+            if !quote.is_empty() && out.ends_with('-') {
+                out.pop();
+            }
+            out.push_str(quote);
+            out.push_str(&self.hidden(found, with, key));
+            out.push_str(quote);
             last = m.end;
             hidden = true;
         }
@@ -844,6 +916,74 @@ impl Pattern {
     }
 }
 
+/// The names of cookies that let someone in; the others (a path, a theme) are no secrets.
+static SESSION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new("(?i)sid$|sess|auth|token|key|pass|jwt|csrf|xsrf|secret").expect("built-in")
+});
+
+/// The secrets in `found`, a value that may hold more: without the quotes and punctuation around
+/// it, the scheme before it (`Bearer ...`), what follows a comma, or its names (`sid=...; a=b`).
+fn secrets(found: &str) -> impl Iterator<Item = &str> {
+    let scheme = (found.split_once(' '))
+        .map(|(_, s)| s)
+        .filter(|s| !s.trim().contains(' '));
+    let cookies = (found.split(';').filter_map(|s| s.split_once('=')))
+        .filter(|(name, _)| SESSION.is_match(name.trim()))
+        .map(|(_, v)| v);
+    ([Some(found), scheme, found.split(',').next()]
+        .into_iter()
+        .flatten())
+    .chain(cookies)
+    .map(|s| {
+        let mut s = s;
+        // (a backslash only with its quote: it may start the secret, as `\\u00fc`)
+        loop {
+            s = s.trim_start_matches(|c: char| c.is_whitespace() || "\"'`([{*".contains(c));
+            match s.strip_prefix("\\\"") {
+                Some(rest) => s = rest,
+                None => break,
+            }
+        }
+        s.trim_end_matches(|c: char| c.is_whitespace() || "\"'`.,;:!?)]}*\\".contains(c))
+    })
+}
+
+/// The quotes a match needs in its place: JSON holds a number without any, and a label is none.
+/// They are escaped as the text's own are.
+fn number_quote<'t>(text: &'t str, m: &Range<usize>) -> Option<&'t str> {
+    let number = |s| serde_json::from_str::<serde_json::Number>(s).is_ok();
+    if !text[m.end..].trim_start().starts_with([',', '}', ']']) || !number(&text[m.clone()]) {
+        return None;
+    }
+    let before = &text[..m.start];
+    let before = before.strip_suffix('-').unwrap_or(before).trim_end();
+    let first = (text.bytes().take(256)).find(|b| !b.is_ascii_whitespace());
+    let near = match before.as_bytes().last()? {
+        b':' => before[..before.len() - 1].trim_end(),
+        // (in a list: the last quote before it says how, if it ends a string and does not start the
+        // one the number is in. One that is far away is not looked for.)
+        b'[' | b',' if matches!(first, Some(b'{' | b'[')) => {
+            let from =
+                (before.len().saturating_sub(256)..).find(|i| before.is_char_boundary(*i))?;
+            let list = |s: &str| !s.contains(|c: char| c.is_alphabetic());
+            match before[from..].rfind('"').map(|i| from + i) {
+                Some(i)
+                    if before[i + 1..]
+                        .trim_start()
+                        .starts_with([',', ':', ']', '}']) =>
+                {
+                    &before[..=i]
+                }
+                None if list(&before[from..]) => return Some("\""),
+                _ => return None,
+            }
+        }
+        _ => return None,
+    };
+    let slashes = near.strip_suffix('"')?.trim_end_matches('\\').len();
+    Some(&near[slashes..])
+}
+
 /// How often the built-ins run over one text before it is given up on and masked whole.
 const MAX_PASSES: usize = 8;
 
@@ -851,9 +991,11 @@ const MAX_PASSES: usize = 8;
 /// it may now pass for a card), so the built-ins run again until none finds more.
 /// ponytail: an operator's own regexes run once, as they may match what hiding writes (`[0-9]+` and
 /// a hash) and never settle; to run them again, skip what lies inside a label.
-/// `note` as in `Pattern::hide_noting`.
+/// The first `done` patterns ran over `t` already and found all they could. `note` as in
+/// `Pattern::hide_noting`.
 pub fn redact(
     patterns: &[Pattern],
+    done: usize,
     t: &mut String,
     with: With,
     key: Option<&[u8]>,
@@ -862,7 +1004,8 @@ pub fn redact(
     for pass in 0..MAX_PASSES {
         let mut hidden = false;
         // (every built-in has a `needs`, and no custom pattern does)
-        for p in patterns.iter().filter(|p| pass == 0 || p.needs.is_some()) {
+        let run = patterns.iter().skip(if pass == 0 { done } else { 0 });
+        for p in run.filter(|p| pass == 0 || p.needs.is_some()) {
             if let Cow::Owned(new) = p.hide_noting(t, with, key, note) {
                 *t = new;
                 hidden = true;
