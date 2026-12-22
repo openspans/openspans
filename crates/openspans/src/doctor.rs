@@ -9,7 +9,7 @@ use router::pii::{BUILTINS, Pattern, With};
 use router::sink::{Batch, SendFuture, SendOutcome, Sink};
 use router::transform::{self, Plan};
 use router::{Config, Router};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -97,10 +97,13 @@ fn patterns() -> Vec<(&'static str, Pattern)> {
         .collect()
 }
 
-/// A name from a span, fit to print: what the PII patterns match is hidden, and control
-/// characters (a terminal would obey them) are gone.
+/// A name from a span, fit to print: what the PII patterns match is hidden, and the characters a
+/// terminal would obey (controls, line breaks, a change of direction) are gone.
 fn safe(patterns: &[(&str, Pattern)], name: &str) -> String {
-    let mut name = name.replace(char::is_control, "?");
+    let obeyed = |c: char| {
+        c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    let mut name = name.replace(obeyed, "?");
     for (_, p) in patterns {
         name = p.hide(&name, With::Mask, None).into_owned();
     }
@@ -244,6 +247,18 @@ fn attributes(span: &Span) -> impl Iterator<Item = (usize, &str, &Value)> {
         .flat_map(|(list, kv)| kv.iter().map(move |(k, v)| (list, k.as_str(), v)))
 }
 
+/// A span's text outside its attributes.
+fn texts(span: &Span) -> impl Iterator<Item = (&'static str, &String)> {
+    [
+        ("span name", &span.name),
+        ("status message", &span.status_message),
+        ("trace state", &span.trace_state),
+        ("scope name", &span.scope.name),
+    ]
+    .into_iter()
+    .chain(span.events.iter().map(|e| ("event name", &e.name)))
+}
+
 fn matches(p: &Pattern, v: &Value) -> bool {
     match v {
         Value::Str(s) => p.is_match(s),
@@ -271,11 +286,11 @@ fn content(patterns: &[(&'static str, Pattern)], spans: &[Span]) {
     for span in spans {
         // (what is gone after the redaction itself has run is what it removes)
         let after = transform::apply(&drop, span.clone());
-        let kept: HashSet<_> = attributes(&after).map(|(list, k, _)| (list, k)).collect();
+        let kept: HashMap<_, _> = attributes(&after).map(|(l, k, v)| ((l, k), v)).collect();
         let mut here: BTreeMap<(bool, String), BTreeSet<&str>> = BTreeMap::new();
-        let mut add = |removed: bool, key: &str, value: Option<&Value>| {
+        let mut add = |removed: bool, key: &str, value: &Value| {
             let found = (patterns.iter())
-                .filter(|(_, p)| p.is_match(key) || value.is_some_and(|v| matches(p, v)))
+                .filter(|(_, p)| p.is_match(key) || matches(p, value))
                 .map(|(name, _)| *name);
             let grouped: Vec<&str> = (key.split('.'))
                 .map(|part| match part.parse::<u32>() {
@@ -287,18 +302,12 @@ fn content(patterns: &[(&'static str, Pattern)], spans: &[Span]) {
             here.entry((removed, name)).or_default().extend(found);
         };
         for (list, key, value) in attributes(span) {
-            add(!kept.contains(&(list, key)), key, Some(value));
+            add(kept.get(&(list, key)) != Some(&value), key, value);
         }
-        if !span.status_message.is_empty() {
-            let message = Value::Str(span.status_message.clone());
-            add(
-                after.status_message.is_empty(),
-                "status message",
-                Some(&message),
-            );
+        let said = texts(span).zip(texts(&after));
+        for ((what, text), (_, left)) in said.filter(|((_, text), _)| !text.is_empty()) {
+            add(text != left, what, &Value::Str(text.clone()));
         }
-        let name = Value::Str(span.name.clone());
-        add(after.name != span.name, "span name", Some(&name));
         for (field, found) in here {
             let total = fields.entry(field).or_default();
             total.spans += 1;

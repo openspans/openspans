@@ -82,10 +82,13 @@ fn no_value_is_ever_printed() {
     let kv = |k: &str, v: &str| serde_json::json!({"key": k, "value": s(v)});
     let export = serde_json::json!({"resourceSpans": [{
         "resource": {"attributes": [kv("service.name", &format!("bot-{email}"))]},
-        "scopeSpans": [{"spans": [{
+        "scopeSpans": [{"scope": {"name": email}, "spans": [{
             "traceId": "0102030405060708090a0b0c0d0e0f10", "spanId": "0102030405060708",
-            "name": format!("ask {email}\u{1b}[2J"),
+            "name": format!("ask {email}\u{1b}[2J\u{202e}"),
+            "traceState": format!("k={email}"),
+            "events": [{"name": "123-45-6789"}, {"name": format!("mail {email}")}],
             "attributes": [
+                kv("traceloop.entity.name", &format!("ask {email}")),
                 kv("llm.input_messages.0.message.content", &format!("{prompt} {email}")),
                 kv("llm.input_messages.1.message.content", &format!("pay with {card}")),
                 kv("llm.model_name", &format!("ft:{key}")),
@@ -107,10 +110,21 @@ fn no_value_is_ever_printed() {
             "user.id 1 span email in 1",
         ],
     );
+    let (removed, kept) = report.split_once("Personal data").unwrap();
+    has(removed, &["event name 1 span email in 1"]);
+    has(removed, &["traceloop.entity.name 1 span email in 1"]);
+    has(
+        kept,
+        &[
+            "event name 1 span ssn in 1",
+            "scope name 1 span email in 1",
+            "trace state 1 span email in 1",
+        ],
+    );
     for secret in [email, card, key].into_iter().chain(prompt.split(' ')) {
         assert!(!report.contains(secret), "{secret:?} is in:\n{report}");
     }
-    assert!(!report.contains(['\u{1b}', '@']), "{report}");
+    assert!(!report.contains(['\u{1b}', '\u{202e}', '@']), "{report}");
 }
 
 /// `doctor` receiving, once it has said how to reach it.
