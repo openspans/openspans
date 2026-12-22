@@ -516,8 +516,16 @@ async fn a_mapped_trace_keeps_its_tool_calls() {
         ("gen_ai.operation.name".into(), s("invoke_agent")),
         ("input.value".into(), s(state)),
     ];
+    // (an id that reads as a number, in the message event older SDKs send)
+    trace.push(llm(2, "gpt-4o", "production", "hi"));
+    trace[6].attributes = vec![("gen_ai.operation.name".into(), s("chat"))];
+    trace[6].events = vec![otlp::Event {
+        name: "gen_ai.tool.message".into(),
+        attributes: vec![("id".into(), s("0e0")), ("content".into(), s("late"))],
+        ..Default::default()
+    }];
     router.send(&trace).await;
-    wait_until("both", || oi.received() == 6 && lf.received() == 6).await;
+    wait_until("both", || oi.received() == 7 && lf.received() == 7).await;
     // (each text with the tool span's or the model call's attribute that must hold it)
     let held = |d: &Destination, k: &str, text: &str| {
         let spans = d.spans.lock().unwrap();
@@ -550,6 +558,8 @@ async fn a_mapped_trace_keeps_its_tool_calls() {
     held(&lf, "langfuse.observation.input", args);
     held(&lf, "langfuse.observation.output", result);
     held(&lf, "input.value", state);
+    held(&oi, "llm.input_messages.0.message.tool_call_id", "0e0");
+    held(&lf, "langfuse.observation.input", r#""tool_call_id":"0e0""#);
 }
 
 /// `genai_only` and a spent budget drop spans, and every drop is counted (`filtered`).

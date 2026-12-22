@@ -72,6 +72,57 @@ async fn a_span_redacted_for_one_destination_reaches_another_whole() {
     assert_eq!(b.notes(), ["write to me@example.com"]);
 }
 
+/// A password an agent read, and then repeats where nothing says it is one, is gone from all of the
+/// span a shared tool gets, by one label it can be joined on. The team's own copy is whole.
+#[tokio::test]
+async fn a_password_an_agent_repeats_is_hidden_in_the_whole_span() {
+    let (own, vendor) = (
+        Destination::start(Answer::Ok).await,
+        Destination::start(Answer::Ok).await,
+    );
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "destinations:\n{}{}transforms:\n  safe: {{redact: {{patterns: [secret, credit_card], with: hash, key: k}}}}\nrouting:\n  routes:\n    - {{name: x, to: [vendor], transforms: [safe]}}\n    - {{name: y, to: [own]}}\n",
+            dest("own", &own, ""),
+            dest("vendor", &vendor, "")
+        ))
+    })
+    .await;
+    let mut s = span(
+        1,
+        "I will log in with hunter2x-Q, card 4111111111111111 12/27",
+    );
+    s.name = "psql hunter2x-Q".into();
+    let read =
+        r#"{"env":[{"name":"DB_PASSWORD","value":"hunter2x-Q"}],"score":0.4111111111111111}"#;
+    s.attributes
+        .push(("tool.result".into(), otlp::Value::Str(read.into())));
+    router.send(&[s.clone()]).await;
+    wait_until("both destinations", || {
+        own.received() == 1 && vendor.received() == 1
+    })
+    .await;
+    assert_eq!(own.spans.lock().unwrap()[0].attributes, s.attributes);
+    let got = vendor.spans.lock().unwrap()[0].clone();
+    let all = format!("{got:?}");
+    assert!(!all.contains("hunter2x") && !all.contains(" 4111"), "{all}");
+    let label = got
+        .name
+        .strip_prefix("psql ")
+        .expect("the name")
+        .to_string();
+    assert!(label.starts_with("[SECRET:"), "{label}");
+    assert_eq!(
+        all.matches(&label).count(),
+        3,
+        "one label everywhere: {all}"
+    );
+    assert!(
+        all.contains("] 12/27") && all.contains("0.4111111111111111"),
+        "{all}"
+    );
+}
+
 /// A dead destination, and one that never answers, fill only their own queues: ingest stays fast,
 /// the live destination gets everything, and the drops are counted.
 #[tokio::test]

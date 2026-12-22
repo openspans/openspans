@@ -9,6 +9,7 @@
 //! everything that can add text, and encryption last, so ciphertext is never scanned.
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
+use aho_corasick::{AhoCorasick, MatchKind};
 use anyhow::{Context, Result, bail, ensure};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -16,6 +17,7 @@ use otlp::{Log, Span, Value};
 use regex::Regex;
 use serde::Deserialize;
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -756,23 +758,78 @@ fn walk(v: &mut Value, f: &mut dyn FnMut(&mut String)) {
     }
 }
 
-/// Hides what a plan's patterns find, by what a value looks like and by the name it is under.
-struct Hider<'a>(&'a Plan);
+/// The most secrets of one span or log record that are looked for in the rest of it.
+/// ponytail: past this many, each is still hidden where its name is; raise it if a real record
+/// holds more.
+const MAX_REPEATS: usize = 1000;
 
-impl Hider<'_> {
+/// Hides what a plan's patterns find in one span or log record, by what a value looks like and by
+/// the name it is under; and, on a second pass, what the first found, wherever else it is.
+struct Hider<'a> {
+    plan: &'a Plan,
+    /// Each secret found, and what was put in its place.
+    found: RefCell<BTreeMap<String, String>>,
+    again: Option<(AhoCorasick, Vec<String>)>,
+}
+
+impl<'a> Hider<'a> {
+    fn of(plan: &'a Plan) -> Self {
+        Hider {
+            plan,
+            found: RefCell::default(),
+            again: None,
+        }
+    }
+
+    fn note(&self, secret: &str, hidden: &str) {
+        let mut found = self.found.borrow_mut();
+        if found.len() < MAX_REPEATS && !found.contains_key(secret) {
+            found.insert(secret.into(), hidden.into());
+        }
+    }
+
+    /// Whether a second pass is due: once, after a first that found secrets.
+    fn again(&mut self) -> bool {
+        let found = self.found.take();
+        if found.is_empty() || self.again.is_some() {
+            return false;
+        }
+        let (secrets, hidden): (Vec<_>, Vec<_>) = found.into_iter().unzip();
+        // (the longest first, where one starts another)
+        let all = AhoCorasick::builder()
+            .match_kind(MatchKind::LeftmostLongest)
+            .build(secrets)
+            .expect("bounded: MAX_REPEATS short strings");
+        self.again = Some((all, hidden));
+        true
+    }
+
     fn text(&self, t: &mut String) {
-        redact(&self.0.patterns, t, self.0.with, self.0.hash_key.as_deref());
+        if let Some((all, hidden)) = &self.again {
+            if !all.is_match(t.as_str()) {
+                return;
+            }
+            // (and on to the patterns: what was beside a secret may only now stand alone)
+            *t = all.replace_all(t, hidden);
+        }
+        redact(
+            &self.plan.patterns,
+            t,
+            self.plan.with,
+            self.plan.hash_key.as_deref(),
+            &mut |secret, hidden| self.note(secret, hidden),
+        );
     }
 
     /// The pattern that says a value under the name `k` is a secret.
     fn names(&self, k: &str) -> Option<&Pattern> {
-        self.0.patterns.iter().find(|p| p.names(k))
+        self.plan.patterns.iter().find(|p| p.names(k))
     }
 
     /// Renames `k` as the plan asks. Its old name may be all that says `v` is a secret, so `v` is
     /// hidden first.
     fn rename(&self, k: &mut String, v: &mut Value) {
-        if let Some(to) = self.0.rename.get(k.as_str()) {
+        if let Some(to) = self.plan.rename.get(k.as_str()) {
             if let Some(p) = self.names(k) {
                 self.value(v, Some(p));
             }
@@ -792,7 +849,12 @@ impl Hider<'_> {
     fn value(&self, v: &mut Value, named: Option<&Pattern>) {
         let hide = |s: &mut String| {
             if let Some(p) = named
-                && let Cow::Owned(new) = p.hide_all(s, self.0.with, self.0.hash_key.as_deref())
+                && let Cow::Owned(new) = p.hide_all(
+                    s,
+                    self.plan.with,
+                    self.plan.hash_key.as_deref(),
+                    &mut |secret, hidden| self.note(secret, hidden),
+                )
             {
                 *s = new;
             }
@@ -813,14 +875,24 @@ impl Hider<'_> {
                 let mut flag = None;
                 for v in a {
                     let next = match &*v {
-                        Value::Str(s) => self.0.patterns.iter().find(|p| p.flags(s)),
+                        Value::Str(s) => self.plan.patterns.iter().find(|p| p.flags(s)),
                         _ => None,
                     };
                     self.value(v, named.or(flag));
                     flag = next;
                 }
             }
-            Value::Map(m) => m.iter_mut().for_each(|(k, v)| self.entry(k, v, named)),
+            Value::Map(m) => {
+                // (`{name: DB_PASSWORD, value: ...}`)
+                let setting = m.iter().find_map(|(k, v)| match v {
+                    Value::Str(n) if k == "name" || k == "key" => self.names(n),
+                    _ => None,
+                });
+                for (k, v) in m {
+                    let setting = setting.filter(|_| k == "value");
+                    self.entry(k, v, named.or(setting));
+                }
+            }
             // (a password of digits; a flag or a count is not one)
             Value::Int(n) if named.is_some() && n.unsigned_abs() > 999 => {
                 let mut t = n.to_string();
@@ -908,7 +980,8 @@ pub fn apply(plan: &Plan, mut span: Span) -> Span {
         .chain(span.events.iter_mut().flat_map(|e| e.attributes.iter_mut()))
         .chain(span.links.iter_mut().flat_map(|l| l.attributes.iter_mut()))
         .chain(span.scope.attributes.iter_mut());
-    kvs.for_each(|(k, v)| Hider(plan).rename(k, v));
+    let mut hider = Hider::of(plan);
+    kvs.for_each(|(k, v)| hider.rename(k, v));
     for (k, v) in &plan.set {
         span.attributes.retain(|(n, _)| n != k);
         span.attributes.push((k.clone(), v.clone()));
@@ -928,8 +1001,8 @@ pub fn apply(plan: &Plan, mut span: Span) -> Span {
         let names: Vec<&str> = plan.routes.iter().map(String::as_str).collect();
         add("router.route", Value::Str(names.join(",")));
     }
-    if !plan.patterns.is_empty() {
-        let hider = Hider(plan);
+    let mut pass = !plan.patterns.is_empty();
+    while pass {
         let hide = |t: &mut String| hider.text(t);
         let kvs = (span.attributes.iter_mut().chain(resource.iter_mut()))
             .chain(span.scope.attributes.iter_mut())
@@ -944,6 +1017,7 @@ pub fn apply(plan: &Plan, mut span: Span) -> Span {
         for e in &mut span.events {
             hide(&mut e.name);
         }
+        pass = hider.again();
     }
     if let Some(max) = plan.truncate {
         let kvs = (span.attributes.iter_mut())
@@ -998,9 +1072,10 @@ pub fn apply_log(plan: &Plan, mut log: Log) -> Log {
         }
     }
     let mut resource = plan.resource(&log.resource);
+    let mut hider = Hider::of(plan);
     (log.attributes.iter_mut())
         .chain(log.scope.attributes.iter_mut())
-        .for_each(|(k, v)| Hider(plan).rename(k, v));
+        .for_each(|(k, v)| hider.rename(k, v));
     for (k, v) in &plan.set {
         log.attributes.retain(|(n, _)| n != k);
         log.attributes.push((k.clone(), v.clone()));
@@ -1011,8 +1086,8 @@ pub fn apply_log(plan: &Plan, mut log: Log) -> Log {
         log.attributes
             .push(("router.tenant".into(), Value::Str(t.clone())));
     }
-    if !plan.patterns.is_empty() {
-        let hider = Hider(plan);
+    let mut pass = !plan.patterns.is_empty();
+    while pass {
         let hide = |t: &mut String| hider.text(t);
         hide(&mut log.scope.name);
         hide(&mut log.scope.version);
@@ -1024,6 +1099,7 @@ pub fn apply_log(plan: &Plan, mut log: Log) -> Log {
         hider.value(&mut log.body, None);
         hide(&mut log.event_name);
         hide(&mut log.severity_text);
+        pass = hider.again();
     }
     if let Some(max) = plan.truncate {
         for (_, v) in log

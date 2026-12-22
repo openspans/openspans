@@ -1,6 +1,7 @@
 //! The patterns redaction looks for: built-ins that validate what they find (a card passes
 //! Luhn, an IBAN mod 97, an IP address parses), and an operator's own named regexes. Each
 //! pattern is compiled once, at load, alone.
+use aho_corasick::AhoCorasick;
 use anyhow::{Context, Result, bail};
 use hmac::{Hmac, Mac};
 use regex::Regex;
@@ -106,33 +107,80 @@ const API_KEY: &str = concat!(
     r"|hooks\.slack\.com/(?:services|workflows|triggers)/[A-Za-z0-9/_-]{20,}",
     r"|AIza[0-9A-Za-z_-]{35}|GOCSPX-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9]{30,}|gsk_[A-Za-z0-9]{32,}",
     r"|npm_[A-Za-z0-9]{36,}|pypi-[A-Za-z0-9_-]{50,}|[rs]k_(?:live|test)_[A-Za-z0-9]{16,}",
-    r"|whsec_[A-Za-z0-9+/=]{24,}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,})",
+    r"|whsec_[A-Za-z0-9+/=]{24,}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}",
+    r"|xai-[A-Za-z0-9]{40,}|pplx-[A-Za-z0-9]{40,}|r8_[A-Za-z0-9]{32,}|tvly-[A-Za-z0-9-]{20,}",
+    r"|lsv2_[a-z]{2}_[A-Za-z0-9_]{32,}|dapi[0-9a-f]{32}(?:-[0-9]+)?|sb_secret_[A-Za-z0-9_-]{20,}",
+    r"|sbp_[0-9a-f]{40}|shp(?:at|ca|pa|ss)_[0-9a-fA-F]{32}|do[opr]_v1_[0-9a-f]{64}",
+    r"|dckr_[po]at_[A-Za-z0-9_-]{20,}|lin_api_[A-Za-z0-9]{32,}|ntn_[A-Za-z0-9]{40,}",
+    r"|ATATT3[A-Za-z0-9_=-]{50,}|hv[sb]\.[A-Za-z0-9_-]{24,}|dp\.(?:pt|st|ct|sa|scim|audit)\.[A-Za-z0-9.]{40,}",
+    r"|glsa_[A-Za-z0-9]{32}_[0-9a-fA-F]{8}|NRAK-[A-Z0-9]{27}|sntry[su]_[A-Za-z0-9_=+/-]{40,}",
+    r"|fm[12]_[A-Za-z0-9+/=]{20,}|AGE-SECRET-KEY-1[0-9A-Z]{50,}|[0-9]{8,10}:AA[A-Za-z0-9_-]{32,}",
+    r"|discord(?:app)?\.com/api/webhooks/[0-9]+/[A-Za-z0-9_-]{20,})",
 );
-const API_KEY_NEEDS: [&str; 23] = [
-    "sk-",
-    "AKIA",
-    "ASIA",
-    "ghp_",
-    "gho_",
-    "ghu_",
-    "ghs_",
-    "ghr_",
-    "github_pat_",
-    "glpat-",
-    "xox",
-    "xapp-",
-    "hooks.",
-    "AIza",
-    "GOCSPX-",
-    "hf_",
-    "gsk_",
-    "npm_",
-    "pypi-",
-    "k_live_",
-    "k_test_",
-    "whsec_",
-    "SG.",
-];
+static API_KEY_NEEDS: LazyLock<AhoCorasick> = LazyLock::new(|| {
+    AhoCorasick::new([
+        "sk-",
+        "AKIA",
+        "ASIA",
+        "ghp_",
+        "gho_",
+        "ghu_",
+        "ghs_",
+        "ghr_",
+        "github_pat_",
+        "glpat-",
+        "xoxa-",
+        "xoxb-",
+        "xoxc-",
+        "xoxe-",
+        "xoxo-",
+        "xoxp-",
+        "xoxr-",
+        "xoxs-",
+        "xapp-",
+        "hooks.slack",
+        "AIza",
+        "GOCSPX-",
+        "hf_",
+        "gsk_",
+        "npm_",
+        "pypi-",
+        "k_live_",
+        "k_test_",
+        "whsec_",
+        "SG.",
+        "xai-",
+        "pplx-",
+        "r8_",
+        "tvly-",
+        "lsv2_",
+        "dapi",
+        "sb_secret_",
+        "sbp_",
+        "shpat_",
+        "shpca_",
+        "shppa_",
+        "shpss_",
+        "_v1_",
+        "dckr_",
+        "lin_api_",
+        "ntn_",
+        "ATATT3",
+        "hvs.",
+        "hvb.",
+        "dp.",
+        "glsa_",
+        "NRAK-",
+        "sntrys_",
+        "sntryu_",
+        "fm1_",
+        "fm2_",
+        "AGE-SECRET-KEY-",
+        ":AA",
+        "/api/webhooks/",
+    ])
+    .expect("built-in")
+});
 
 /// A PEM private key, or as much of one as is there: a tool may have cut it before its END line.
 /// (The body stops at any `--`, so a BEGIN with no END is never scanned past the next line of
@@ -148,7 +196,12 @@ const PRIVATE_KEY: &str = concat!(
 /// or writes (`{"token": " the"}`), so it needs one of these before it, or a `=` after it.
 macro_rules! names {
     () => {
-        r"(?:password|passwd|passphrase|[_-]pass|secret(?:[_-]?access)?(?:[_-]?key)?|api[_-]?key|access[_-]?key|private[_-]?key|(?:[_-]|access|api|auth|bearer|bot|client|id|refresh|session|user)token)(?:_?[0-9]+)?"
+        concat!(
+            r"(?:password|passwd|passphrase|[_-]pass|(?:[_-]|;[ ]?)pwd",
+            r"|secret(?:[_-]?access)?(?:[_-]?key(?:[_-]?base)?)?",
+            r"|(?:api|access|private|account|signing|encryption|master|auth|app|service[_-]?role)[_-]?key",
+            r"|(?:[_-]|access|api|auth|bearer|bot|client|id|refresh|session|user)token)(?:_?[0-9]+)?"
+        )
     };
 }
 
@@ -180,10 +233,19 @@ macro_rules! quoted {
 /// (`password=[REDACTED]!rest`): the rest is still its own.
 const SECRET: &str = concat!(
     r"\[[A-Z0-9_]+:[0-9a-f]{16}\]|(?i:",
-    // password=..., "password": "...", password: ["..."], password: ${NAME:-...}
+    // <password>...</password>
+    names!(),
+    r"(?:[ \t][^<>]{0,80})?>([^<]+)</|",
+    // password=..., "password": "...", password: ["..."], password: ${NAME:-...}, and
+    // {"name": "password", "value": "..."}
     r#"(?:"#,
     names!(),
-    r#"["'\\]*[ \t]*(?::=|=>|[:=])|token=)[ \t]*(?:(?:\["#,
+    r#"(?:["'\\]*[ \t]*(?::=|=>|[:=])|["'\\]*[ \t]*,?"#,
+    ws!(),
+    r#"["'\\]*value["'\\]*[ \t]*[:=])"#,
+    // (and what signs a link)
+    r"|token=|x-(?:amz|goog)-(?:signature|credential|security-token)=|(?:[?&;]|\\u0026)sig=)",
+    r"[ \t]*(?:(?:\[",
     ws!(),
     r")?(?:",
     quoted!(),
@@ -212,6 +274,14 @@ const SECRET: &str = concat!(
     r#"|cookie["'\\]*[ \t]*:[ \t]*(?:\["#,
     ws!(),
     r#"(?:\\*["'])+|(?:\\*["'])*)([^\s"'\\=]+=[^\r\n"'\\]+)"#,
+    // .netrc, and Docker's and npm's `auth`
+    r"|[ \tn]login",
+    r#"(?:\s|\\+[nrt])+[^\s\\]+(?:\s|\\+[nrt])+password(?:\s|\\+[nrt])+([^\s"'\\]+)"#,
+    r#"|["'_]auth["'\\]*[ \t]*[:=][ \t]*(?:\\*["'])*([a-z0-9+/]{10,}={1,2}|[a-z0-9+]{20,})"#,
+    r#"|:_auth=([^\s"'\\]+)"#,
+    // mysql -uroot -p..., sshpass -p ...
+    r#"|mysql[a-z]*(?:[ \t]+-[uh][ \t]*[^\s"'\\-][^\s"'\\]*){0,3}[ \t]+(?-i:-p)(?:'([^'\\]+)'|([^\s"'\\]+))"#,
+    r#"|sshpass[ \t]+-p[ \t]*(?:'([^'\\]+)|\\*"([^"\\]+)|([^\s"'\\]+))"#,
     // -u user:..., and "-u", "user:..."
     r#"|(?:^|[ \t"'])(?:-u|--user)(?:[ =]|\\*["'][ \t]*,"#,
     ws!(),
@@ -314,6 +384,29 @@ fn is_label_hash(text: &str, m: &Range<usize>) -> bool {
             .is_some_and(|t| t.ends_with('[') && placeholder(&text[t.len() - 1..=m.end]))
 }
 
+/// Whether `m` is what follows the point of a number (`0.4111111111111111`).
+fn is_fraction(text: &str, m: &Range<usize>) -> bool {
+    (text[..m.start].strip_suffix('.')).is_some_and(|t| t.ends_with(|c: char| c.is_ascii_digit()))
+}
+
+/// Accounts that are a machine's, a tool's or everyone's: nobody's name.
+const NO_ONE: [&str; 14] = [
+    "runner",
+    "root",
+    "ubuntu",
+    "debian",
+    "ec2-user",
+    "vscode",
+    "codespace",
+    "node",
+    "circleci",
+    "jenkins",
+    "www-data",
+    "linuxbrew",
+    "Shared",
+    "Public",
+];
+
 /// Whether what is before the `@` in `m` is only an escape's letter: `\n@app.route` is a decorator
 /// on its own line, not an address of `n`.
 fn is_escape_at(text: &str, m: &Range<usize>) -> bool {
@@ -391,7 +484,7 @@ fn has_digit(t: &str) -> bool {
 
 fn luhn(s: &str) -> bool {
     let d: Vec<u32> = s.chars().filter_map(|c| c.to_digit(10)).collect();
-    if !(13..=19).contains(&d.len()) {
+    if !(13..=19).contains(&d.len()) || d.iter().all(|x| *x == 0) {
         return false;
     }
     let sum: u32 = (d.iter().rev().enumerate())
@@ -402,6 +495,29 @@ fn luhn(s: &str) -> bool {
         })
         .sum();
     sum.is_multiple_of(10)
+}
+
+/// Where the card is in `s`, digits in groups: all of it, or the groups a card is written in
+/// beside others (`4111111111111111 12`, an expiry date).
+fn card(s: &str) -> Option<Range<usize>> {
+    if luhn(s) {
+        return Some(0..s.len());
+    }
+    let mut at = 0;
+    let groups: Vec<Range<usize>> = (s.split([' ', '-']))
+        .map(|g| {
+            at += g.len() + 1;
+            at - 1 - g.len()..at - 1
+        })
+        .collect();
+    (0..groups.len()).find_map(|i| {
+        [&[4, 4, 4, 4][..], &[4, 6, 5], &[groups[i].len()]]
+            .into_iter()
+            .filter_map(|shape| groups.get(i..i + shape.len()).map(|g| (shape, g)))
+            .filter(|(shape, g)| g.iter().map(Range::len).eq(shape.iter().copied()))
+            .map(|(_, g)| g[0].start..g[g.len() - 1].end)
+            .find(|r| luhn(&s[r.clone()]))
+    })
 }
 
 fn iban(s: &str) -> bool {
@@ -472,15 +588,11 @@ impl Pattern {
                 Some(ip),
                 Some(|t| t.contains(['.', ':'])),
             ),
-            "api_key" => (
-                API_KEY,
-                None,
-                Some(|t| API_KEY_NEEDS.iter().any(|p| t.contains(p))),
-            ),
+            "api_key" => (API_KEY, None, Some(|t| API_KEY_NEEDS.is_match(t))),
             "jwt" => (
                 concat!(
                     start!(),
-                    r"eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*"
+                    r"eyJ[A-Za-z0-9_-]{5,}\.(?:[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*|eyJ[A-Za-z0-9_-]+)"
                 ),
                 None,
                 Some(|t| t.contains("eyJ")),
@@ -489,12 +601,12 @@ impl Pattern {
             "secret" => (
                 SECRET,
                 Some(is_secret),
-                Some(|t| t.contains(['=', ':', ' ', ','])),
+                Some(|t| t.contains(['=', ':', ' ', ',', '>'])),
             ),
             "url_password" => (URL_PASSWORD, Some(is_secret), Some(|t| t.contains("://"))),
             "home_path" => (
                 HOME_PATH,
-                None,
+                Some(|t| !NO_ONE.contains(&t)),
                 Some(|t| t.contains("home") || t.contains("sers")),
             ),
             _ => return None,
@@ -546,7 +658,13 @@ impl Pattern {
         let whole = (!self.part).then(|| {
             (self.re.find_iter(text)).map(|m| {
                 let escape = if self.builtin { lead(m.as_str()) } else { 0 };
-                m.start() + escape..m.end()
+                let start = m.start() + escape;
+                let card = (self.builtin && self.label == "CREDIT_CARD")
+                    .then(|| card(&text[start..m.end()]));
+                match card.flatten() {
+                    Some(c) => start + c.start..start + c.end,
+                    None => start..m.end(),
+                }
             })
         });
         // (what is no secret may have one in it: the search goes on from where its value starts, as
@@ -574,6 +692,7 @@ impl Pattern {
             .chain(part.into_iter().flatten())
             .filter(|m| self.valid.is_none_or(|v| v(&text[m.clone()])))
             .filter(|m| !self.part || !placeholder(&text[m.clone()]))
+            .filter(|m| !self.builtin || self.label != "CREDIT_CARD" || !is_fraction(text, m))
             .filter(|m| !is_label_hash(text, m) && !(self.builtin && is_escape_at(text, m)))
     }
 
@@ -653,17 +772,50 @@ impl Pattern {
         }
     }
 
-    /// The whole of `text`, a value under a name this pattern `names`, hidden.
-    pub fn hide_all<'t>(&self, text: &'t str, with: With, key: Option<&[u8]>) -> Cow<'t, str> {
+    /// Whether `found` is worth looking for elsewhere: a secret, and one that can be nothing else
+    /// (`postgres` is a password too, and a word).
+    fn repeats(&self, found: &str) -> bool {
+        self.part
+            && self.label != "HOME_PATH"
+            && (8..=256).contains(&found.len())
+            && has_digit(found)
+            && found.bytes().any(|b| b.is_ascii_alphabetic())
+    }
+
+    /// The whole of `text`, a value under a name this pattern `names`, hidden. `note` as in
+    /// `hide_noting`.
+    pub fn hide_all<'t>(
+        &self,
+        text: &'t str,
+        with: With,
+        key: Option<&[u8]>,
+        note: &mut dyn FnMut(&str, &str),
+    ) -> Cow<'t, str> {
         if text.is_empty() || placeholder(text) || !is_secret(text) || self.allowed(text) {
             return Cow::Borrowed(text);
         }
-        Cow::Owned(self.hidden(text, with, key))
+        let hidden = self.hidden(text, with, key);
+        if self.repeats(text) {
+            note(text, &hidden);
+        }
+        Cow::Owned(hidden)
     }
 
     /// `text` with each match (that is valid, and that no `allow` regex matches) hidden;
     /// borrowed when nothing was hidden.
     pub fn hide<'t>(&self, text: &'t str, with: With, key: Option<&[u8]>) -> Cow<'t, str> {
+        self.hide_noting(text, with, key, &mut |_, _| {})
+    }
+
+    /// As `hide`; `note` is told each secret found that may be repeated where nothing says it is
+    /// one, and what was put in its place.
+    pub fn hide_noting<'t>(
+        &self,
+        text: &'t str,
+        with: With,
+        key: Option<&[u8]>,
+        note: &mut dyn FnMut(&str, &str),
+    ) -> Cow<'t, str> {
         if !self.needs.is_none_or(|n| n(text)) {
             return Cow::Borrowed(text);
         }
@@ -671,11 +823,16 @@ impl Pattern {
         let mut last = 0;
         let mut hidden = false;
         for m in self.find(text) {
-            if self.allowed(&text[m.clone()]) {
+            let found = &text[m.clone()];
+            if self.allowed(found) {
                 continue;
             }
+            let new = self.hidden(found, with, key);
+            if self.repeats(found) {
+                note(found, &new);
+            }
             out.push_str(&text[last..m.start]);
-            out.push_str(&self.hidden(&text[m.clone()], with, key));
+            out.push_str(&new);
             last = m.end;
             hidden = true;
         }
@@ -694,12 +851,19 @@ const MAX_PASSES: usize = 8;
 /// it may now pass for a card), so the built-ins run again until none finds more.
 /// ponytail: an operator's own regexes run once, as they may match what hiding writes (`[0-9]+` and
 /// a hash) and never settle; to run them again, skip what lies inside a label.
-pub fn redact(patterns: &[Pattern], t: &mut String, with: With, key: Option<&[u8]>) {
+/// `note` as in `Pattern::hide_noting`.
+pub fn redact(
+    patterns: &[Pattern],
+    t: &mut String,
+    with: With,
+    key: Option<&[u8]>,
+    note: &mut dyn FnMut(&str, &str),
+) {
     for pass in 0..MAX_PASSES {
         let mut hidden = false;
         // (every built-in has a `needs`, and no custom pattern does)
         for p in patterns.iter().filter(|p| pass == 0 || p.needs.is_some()) {
-            if let Cow::Owned(new) = p.hide(t, with, key) {
+            if let Cow::Owned(new) = p.hide_noting(t, with, key, note) {
                 *t = new;
                 hidden = true;
             }

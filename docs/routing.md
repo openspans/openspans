@@ -285,16 +285,16 @@ make it a destination of its own.
 |---|---|---|
 | `email` | `local@domain.tld` | |
 | `phone` | `+` and international digits; `(415) 555-2671`; `415-555-2671` | |
-| `credit_card` | 13 to 19 digits, spaces or dashes allowed | Luhn |
+| `credit_card` | 13 to 19 digits, spaces or dashes allowed, other digits beside it too | Luhn; not after a decimal point |
 | `ssn` | `123-45-6789` | no `000`, `666`, `9xx` area, no `00` group, no `0000` serial |
 | `iban` | country, two digits, up to 30 characters | mod 97 |
 | `ip` | IPv4 and IPv6 | parses as an address |
-| `api_key` | `sk-…`, `sk-ant-…`, `sk-proj-…`, `AKIA…`, `ASIA…`, `ghp_…` (also `gho_`, `ghu_`, `ghs_`, `ghr_`), `github_pat_…`, GitLab `glpat-…`, Slack `xox?-…`, `xapp-…` and webhook URLs, Google `AIza…` and `GOCSPX-…`, Hugging Face `hf_…`, Groq `gsk_…`, `npm_…`, `pypi-…`, Stripe `sk_live_…`, `rk_…` and `whsec_…`, SendGrid `SG.…` | |
-| `jwt` | `eyJ….….…` | |
+| `api_key` | `sk-…`, `sk-ant-…`, `sk-proj-…`, `AKIA…`, `ASIA…`, `ghp_…` (also `gho_`, `ghu_`, `ghs_`, `ghr_`), `github_pat_…`, GitLab `glpat-…`, Slack `xox?-…`, `xapp-…` and webhook URLs, Google `AIza…` and `GOCSPX-…`, Hugging Face `hf_…`, Groq `gsk_…`, `npm_…`, `pypi-…`, Stripe `sk_live_…`, `rk_…` and `whsec_…`, SendGrid `SG.…`; and those of xAI, Perplexity, Replicate, Tavily, LangSmith, Databricks, Supabase, Shopify, DigitalOcean, Docker, Linear, Notion, Atlassian, Vault, Doppler, Grafana, New Relic, Sentry, Fly.io, age, Telegram and Discord webhooks | |
+| `jwt` | `eyJ….….…`, or `eyJ….eyJ…` cut short | |
 | `private_key` | a PEM private key, whole, or what is there of one a tool cut short | |
-| `secret` | a value known by what is before it: a name (`DB_PASSWORD=…`, `"apiKey": "…"`, `client_secret: …`), a flag (`--password …`, `["--password", "…"]`), a header (`Authorization`, `Cookie`, `Bearer …`), `-u user:…`; and the whole value of an attribute or map entry with such a name (`db.password`, `http.request.header.authorization`) | not a reference, a type or code (below) |
+| `secret` | a value known by what is before it: a name (`DB_PASSWORD=…`, `"apiKey": "…"`, `client_secret: …`), a flag (`--password …`, `["--password", "…"]`), a header (`Authorization`, `Cookie`, `Bearer …`), `-u user:…`, `mysql -p…`, `sshpass -p …`; a name beside its value (`{"name": "DB_PASSWORD", "value": "…"}`, `<password>…</password>`); `.netrc`, npm's and Docker's `auth`; what signs a link (`X-Amz-Signature`, `sig=`); and the whole value of an attribute or map entry with such a name (`db.password`, `http.request.header.authorization`) | not a reference, a type or code (below) |
 | `url_password` | the password in `scheme://user:password@host` | not a reference |
-| `home_path` | the account name in `/home/…`, `/Users/…`, `C:\Users\…` | |
+| `home_path` | the account name in `/home/…`, `/Users/…`, `C:\Users\…` | not `runner`, `root`, `ubuntu`, `Shared` and other names that are nobody's |
 
 `secret`, `url_password` and `home_path` hide the value only: `DB_PASSWORD=[REDACTED]`,
 `postgres://app:[REDACTED]@db/app`, `/home/[REDACTED]/app`. With `remove` they write `[REDACTED]`
@@ -308,6 +308,12 @@ What is not a secret stays: a reference (`${DB_PASSWORD}`, `$TOKEN`, `<your-key>
 but not the default in `${PW:-hunter2}`), a type or a call in code (`password: string`,
 `os.getenv("X")`), and a name about a model's tokens (`eos_token`, `time_to_first_token`,
 `input_cost_per_token`).
+
+A secret that `secret` or `url_password` found is then hidden **everywhere in the same span or log
+record**, with the same label, so a password read from a file is also gone from the sentence that
+repeats it. That is for values of 8 to 256 characters with a letter and a digit (`postgres` is a
+password too, and a word), and for the first 1,000 of a record. The router keeps nothing between
+records, so another span that repeats it bare still holds it.
 
 Text that is JSON in a string is read as it is, at any depth, and is still JSON afterwards. The
 patterns run in a set order, whatever order they are written in: `private_key`, `api_key` and `jwt`,
