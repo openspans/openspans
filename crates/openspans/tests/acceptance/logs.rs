@@ -231,7 +231,8 @@ async fn content_drop_removes_content_attributes_from_log_records() {
 }
 
 /// What Claude Code logs (a tool's output as JSON in a string, a tool's arguments as attributes)
-/// reaches a shared tool without the credentials it read, while the team's own copy is whole.
+/// reaches a shared tool without the credentials it read and with the code around them as it was,
+/// while the team's own copy is whole.
 #[tokio::test]
 async fn an_agents_log_reaches_a_vendor_without_the_credentials_it_read() {
     let (own, vendor) = (
@@ -240,14 +241,14 @@ async fn an_agents_log_reaches_a_vendor_without_the_credentials_it_read() {
     );
     let router = Router::spawn(|p| {
         p.config(&format!(
-            "transforms:\n  safe: {{redact: {{patterns: [api_key, private_key, secret, url_password, home_path]}}, rename: {{http.request.header.x-api-key: key}}}}\ndestinations:\n  own: {{url: {}, allow_private: true, logs: true}}\n  vendor: {{url: {}, allow_private: true, logs: true}}\nrouting:\n  routes:\n    - {{name: own, when: {{}}, to: [own]}}\n    - {{name: vendor, when: {{}}, to: [vendor], transforms: [safe]}}\n",
+            "transforms:\n  safe: {{redact: {{patterns: [api_key, private_key, secret, url_password, home_path, ip, phone]}}, rename: {{http.request.header.x-api-key: key}}}}\ndestinations:\n  own: {{url: {}, allow_private: true, logs: true}}\n  vendor: {{url: {}, allow_private: true, logs: true}}\nrouting:\n  routes:\n    - {{name: own, when: {{}}, to: [own]}}\n    - {{name: vendor, when: {{}}, to: [vendor], transforms: [safe]}}\n",
             own.url(),
             vendor.url()
         ))
     })
     .await;
     let mut l = log(
-        r#"{"cwd":"/home/pnair/app","command":["mysql","--password","hunter2x"],"stdout":"DB_PASSWORD=hunter2x\nglpat-Zz09Zz09Zz09Zz09Zz09\nDATABASE_URL=postgres://app:Tr0ub4dor@db/app","input_cost_per_token":0.000003}"#,
+        r#"{"cwd":"/home/pnair/app","command":["mysql","--password","hunter2x"],"stdout":"DB_PASSWORD=hunter2x\nglpat-Zz09Zz09Zz09Zz09Zz09\nDATABASE_URL=postgres://app:Tr0ub4dor@db/app\n@@ -656,7 +656,18 @@ StatusCode::FORBIDDEN from 2001:db8::1","input_cost_per_token":0.000003}"#,
     );
     l.attributes = vec![
         ("db.password".into(), Value::Str("plain words".into())),
@@ -275,7 +276,7 @@ async fn an_agents_log_reaches_a_vendor_without_the_credentials_it_read() {
     assert_eq!(
         got.body,
         Value::Str(
-            r#"{"cwd":"/home/[REDACTED]/app","command":["mysql","--password","[REDACTED]"],"stdout":"DB_PASSWORD=[REDACTED]\n[REDACTED]\nDATABASE_URL=postgres://app:[REDACTED]@db/app","input_cost_per_token":0.000003}"#
+            r#"{"cwd":"/home/[REDACTED]/app","command":["mysql","--password","[REDACTED]"],"stdout":"DB_PASSWORD=[REDACTED]\n[REDACTED]\nDATABASE_URL=postgres://app:[REDACTED]@db/app\n@@ -656,7 +656,18 @@ StatusCode::FORBIDDEN from [REDACTED]","input_cost_per_token":0.000003}"#
                 .into()
         )
     );

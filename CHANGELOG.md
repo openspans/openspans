@@ -47,6 +47,10 @@ versions follow [Semantic Versioning](https://semver.org/).
   `Authorization` scheme of a vendor's own (`DeepL-Auth-Key …`).
 - `secret` leaves a variable named like a secret (`api_key=api_key`, `req.body.password`), and `home_path`
   no longer breaks JSON after a bare `C:\Users\`.
+- `ip` took paths in code for IPv6 addresses (`StatusCode::FORBIDDEN` became
+  `StatusCo[REDACTED]ORBIDDEN`), and `phone` took a diff's line numbers (`@@ -656,7 +656,18 @@`) and
+  sizes (`+1000k`) for phone numbers. An address now stands on its own, and a phone number has 7
+  digits or more.
 - A redaction label whose hash is all digits could pass for a card number and be hashed again by
   `credit_card`, which broke joins on it.
 

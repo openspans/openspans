@@ -284,11 +284,11 @@ make it a destination of its own.
 | Name | Finds | Check |
 |---|---|---|
 | `email` | `local@domain.tld` | |
-| `phone` | `+` and international digits; `(415) 555-2671`; `415-555-2671` | |
+| `phone` | `+` and international digits; `(415) 555-2671`; `415-555-2671` | at least 7 digits |
 | `credit_card` | 13 to 19 digits, spaces or dashes allowed, other digits beside it too | Luhn; not after a decimal point; not a time in milliseconds or less (starts with 1, unless it has 15 digits) |
 | `ssn` | `123-45-6789` | no `000`, `666`, `9xx` area, no `00` group, no `0000` serial |
 | `iban` | country, two digits, up to 30 characters | mod 97 |
-| `ip` | IPv4 and IPv6 | parses as an address |
+| `ip` | IPv4 and IPv6 | parses as an address; not part of a longer word (`StatusCode::FORBIDDEN`) |
 | `api_key` | `sk-…`, `sk-ant-…`, `sk-proj-…`, `AKIA…`, `ASIA…`, `ghp_…` (also `gho_`, `ghu_`, `ghs_`, `ghr_`), `github_pat_…`, GitLab `glpat-…`, Slack `xox?-…`, `xapp-…` and webhook URLs, Google `AIza…` and `GOCSPX-…`, Hugging Face `hf_…`, Groq `gsk_…`, `npm_…`, `pypi-…`, Stripe `sk_live_…`, `rk_…` and `whsec_…`, SendGrid `SG.…`; and those of xAI, Perplexity, Replicate, Tavily, LangSmith, Databricks, Supabase, Shopify, DigitalOcean, Docker, Linear, Notion, Atlassian, Vault, Doppler, Grafana, New Relic, Sentry, Fly.io, age, Telegram and Discord webhooks | |
 | `jwt` | `eyJ….….…`, or `eyJ….eyJ…` cut short | |
 | `private_key` | a PEM private key, whole, or what is there of one a tool cut short | |
