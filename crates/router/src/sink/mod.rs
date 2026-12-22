@@ -596,39 +596,38 @@ impl DestinationConfig {
     }
 }
 
+/// The destinations `failover` and `dead_letter` lead to from `name`, one after another.
+pub fn behind(all: &BTreeMap<String, DestinationConfig>, name: &str) -> BTreeSet<String> {
+    let mut seen = BTreeSet::new();
+    let mut todo = vec![name];
+    while let Some(d) = todo.pop().and_then(|n| all.get(n)) {
+        let next = d.failover.iter().chain(&d.dead_letter);
+        todo.extend(
+            next.filter(|n| seen.insert((*n).clone()))
+                .map(String::as_str),
+        );
+    }
+    seen
+}
+
 /// What does not hold across destinations: `failover` and `dead_letter` name other destinations,
 /// and following them never comes back to where it began.
 pub fn check_links(all: &BTreeMap<String, DestinationConfig>) -> Result<()> {
-    let next = |d: &DestinationConfig| -> Vec<String> {
-        d.failover
-            .iter()
-            .cloned()
-            .chain(d.dead_letter.clone())
-            .collect()
-    };
     for (name, d) in all {
-        for to in next(d) {
+        for to in d.failover.iter().chain(&d.dead_letter) {
             ensure!(
-                to != *name,
+                to != name,
                 "destinations.{name}: failover or dead_letter names itself"
             );
             ensure!(
-                all.contains_key(&to),
+                all.contains_key(to),
                 "destinations.{name}: failover or dead_letter names {to:?}, which is no destination"
             );
         }
-        // (a walk that meets `name` again is a loop: spans would go round it)
-        let mut seen = BTreeSet::new();
-        let mut todo = next(d);
-        while let Some(n) = todo.pop() {
-            ensure!(
-                n != *name,
-                "destinations.{name}: failover or dead_letter lead back to it"
-            );
-            if seen.insert(n.clone()) {
-                todo.extend(all.get(&n).map(next).unwrap_or_default());
-            }
-        }
+        ensure!(
+            !behind(all, name).contains(name),
+            "destinations.{name}: failover or dead_letter lead back to it"
+        );
     }
     Ok(())
 }
