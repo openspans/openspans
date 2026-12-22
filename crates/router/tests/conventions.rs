@@ -4,8 +4,15 @@
 use otlp::Span;
 use router::cost::Prices;
 use router::map::Mapping;
-use router::normalize::{Convention, GenAi, Msg, input_messages, output_messages};
+use router::normalize::{Convention, GenAi, Msg, ToolCall, input_messages, output_messages};
 use router::transform::{Content, Plan, Redact, TransformConfig, apply};
+
+const MAPS: [Mapping; 4] = [
+    Mapping::Genai137,
+    Mapping::GenaiLegacy,
+    Mapping::OpenInference,
+    Mapping::Langfuse,
+];
 
 /// Every span of a captured export.
 fn export(name: &str) -> Vec<Span> {
@@ -28,13 +35,6 @@ fn fixture(name: &str) -> Span {
         .unwrap()
 }
 
-fn m(role: &str, text: &str) -> Msg {
-    Msg {
-        role: role.into(),
-        text: text.into(),
-    }
-}
-
 struct Want {
     file: &'static str,
     convention: Convention,
@@ -48,9 +48,9 @@ struct Want {
 }
 
 fn wants() -> Vec<Want> {
-    let q = m("user", "Where is my order?");
-    let a = m("assistant", "It ships today.");
-    let sys = m("system", "Be brief.");
+    let q = Msg::new("user", "Where is my order?");
+    let a = Msg::new("assistant", "It ships today.");
+    let sys = Msg::new("system", "Be brief.");
     vec![
         Want {
             file: "genai_1_37",
@@ -200,12 +200,7 @@ fn every_mapping_keeps_what_it_claims_of_every_convention() {
     for w in wants() {
         let sp = fixture(w.file);
         let before = GenAi::of(&sp, None);
-        for map in [
-            Mapping::Genai137,
-            Mapping::GenaiLegacy,
-            Mapping::OpenInference,
-            Mapping::Langfuse,
-        ] {
+        for map in MAPS {
             let out = map.apply(sp.clone()).unwrap();
             let after = GenAi::of(&out, None);
             let at = format!("{} -> {map:?}", w.file);
@@ -234,6 +229,64 @@ fn every_mapping_keeps_what_it_claims_of_every_convention() {
         }
         assert!(Mapping::GenaiOnly.apply(sp.clone()).is_some());
         assert_eq!(Mapping::None.apply(sp.clone()), Some(sp));
+    }
+}
+
+/// The same conversation with two tool calls, captured from each SDK.
+const TOOL_TRACES: [&str; 5] = [
+    "genai_1_37_tool_calls",
+    "openinference_tool_calls",
+    "openllmetry_tool_calls",
+    "pydantic_ai_tool_calls",
+    "vercel_ai_tool_calls",
+];
+
+/// Why: an agent's trace is its tool calls. Whichever SDK wrote it and whichever dialect it
+/// leaves in, no span loses a tool's name, arguments, call id or result.
+#[test]
+fn no_mapping_loses_a_tool_call() {
+    let facts = [
+        "order_status",
+        "delivery_date",
+        "call_1",
+        "call_2",
+        "A-17",
+        "weekday",
+        "packed",
+        "Friday",
+        "lookup_order",
+        "ORD-7731",
+        "ORD-0000",
+    ];
+    // (and three where the tool then fails)
+    let failing = [
+        "openinference_tools",
+        "pydantic_ai_tools",
+        "vercel_ai_tools",
+    ];
+    for file in TOOL_TRACES.into_iter().chain(failing) {
+        for sp in export(file) {
+            let before = format!("{sp:?}");
+            for map in MAPS {
+                let after = format!("{:?}", map.apply(sp.clone()).unwrap());
+                for f in facts.iter().filter(|f| before.contains(**f)) {
+                    assert!(after.contains(f), "{file} {} -> {map:?}: {f}", sp.name);
+                }
+            }
+        }
+    }
+}
+
+/// Why: OpenInference keeps the whole request beside its messages. What else is in it (the tools
+/// the model was offered) is nowhere in the messages a mapping writes, so the request stays.
+#[test]
+fn a_request_that_holds_more_than_messages_stays() {
+    for sp in export("openinference_tool_calls") {
+        let request = sp.attributes.iter().find(|(k, _)| k == "input.value");
+        for map in MAPS {
+            let out = map.apply(sp.clone()).unwrap();
+            assert!(out.attributes.contains(request.unwrap()), "{map:?}");
+        }
     }
 }
 
@@ -270,6 +323,230 @@ fn content_drop_leaves_nothing_said_in_any_convention_s_export() {
             for said in said {
                 assert!(!out.contains(said), "{name}: {said:?} left in {out}");
             }
+        }
+    }
+}
+
+/// Why: tool calls and their results are read from the shape each SDK really writes.
+#[test]
+fn a_tool_call_reads_the_same_from_every_sdk() {
+    let call = |id: &str, name: &str, args: &str| ToolCall {
+        id: Some(id.into()),
+        name: name.into(),
+        args: Some(args.into()),
+    };
+    let asked = Msg {
+        calls: vec![
+            call("call_1", "order_status", r#"{"order_id":"A-17"}"#),
+            call(
+                "call_2",
+                "delivery_date",
+                r#"{"format":"weekday","order_id":"A-17"}"#,
+            ),
+        ],
+        ..Msg::new("assistant", "")
+    };
+    let result = |id: &str, text: &str| Msg {
+        answers: Some(id.into()),
+        ..Msg::new("tool", text)
+    };
+    // (the order of an object's keys and its spaces are each SDK's own)
+    let tidy = |t: &str| match serde_json::from_str::<serde_json::Value>(t) {
+        Ok(j) => j.to_string(),
+        Err(_) => t.into(),
+    };
+    let read = |msgs: Vec<Msg>| -> Vec<Msg> {
+        let tidied = |mut m: Msg| {
+            m.text = tidy(&m.text);
+            for c in &mut m.calls {
+                c.args = c.args.as_deref().map(tidy);
+            }
+            m
+        };
+        msgs.into_iter().map(tidied).collect()
+    };
+    for file in TOOL_TRACES {
+        let spans = export(file);
+        let asks = |s: &Span| output_messages(s).iter().any(|m| !m.calls.is_empty());
+        let ask = spans.iter().find(|s| asks(s)).expect(file);
+        assert_eq!(read(output_messages(ask)), vec![asked.clone()], "{file}");
+        let answers = |s: &Span| input_messages(s).iter().any(|m| m.answers.is_some());
+        let answer = spans.iter().find(|s| answers(s)).expect(file);
+        // (Vercel's SDK wraps a result in its type, and it is kept as it is)
+        let (packed, friday) = match file {
+            "vercel_ai_tool_calls" => (
+                r#"{"type":"json","value":{"carrier":"DHL","status":"packed"}}"#,
+                r#"{"type":"text","value":"Friday"}"#,
+            ),
+            _ => (r#"{"carrier":"DHL","status":"packed"}"#, "Friday"),
+        };
+        let want = [
+            Msg::new("system", "Be brief."),
+            Msg::new("user", "Where is my order?"),
+            asked.clone(),
+            result("call_1", packed),
+            result("call_2", friday),
+        ];
+        assert_eq!(read(input_messages(answer)), want, "{file}");
+        let said = [Msg::new("assistant", "It ships today.")];
+        assert_eq!(output_messages(answer), said, "{file}");
+    }
+}
+
+/// Why: a backend shows a tool call only under the names it reads: each dialect gets the calls
+/// a model made, their results, and a tool span's arguments and result in its own place.
+#[test]
+fn each_dialect_has_its_own_place_for_a_tool_call() {
+    let spans = export("vercel_ai_tool_calls");
+    let [_, ask, tool, answer, _] = &spans[..] else {
+        panic!("{} spans", spans.len());
+    };
+    const ARGS: &str = r#"{"order_id":"A-17"}"#;
+    const RESULT: &str = r#"{"status":"packed","carrier":"DHL"}"#;
+    const SENT: &str = r#"{"type":"json","value":{"carrier":"DHL","status":"packed"}}"#;
+    const CHAT: &str = r#"{"content":"","role":"assistant","tool_calls":[{"function":{"arguments":"{\"order_id\":\"A-17\"}","name":"order_status"},"id":"call_1","type":"function"},{"function":{"arguments":"{\"order_id\":\"A-17\",\"format\":\"weekday\"}","name":"delivery_date"},"id":"call_2","type":"function"}]}"#;
+    let list = format!("[{CHAT}]");
+    type Golden<'a> = (Mapping, &'a Span, &'a [(&'a str, &'a str)]);
+    let golden: [Golden; 12] = [
+        (
+            Mapping::Genai137,
+            ask,
+            &[(
+                "gen_ai.output.messages",
+                r#"[{"parts":[{"arguments":"{\"order_id\":\"A-17\"}","id":"call_1","name":"order_status","type":"tool_call"},{"arguments":"{\"order_id\":\"A-17\",\"format\":\"weekday\"}","id":"call_2","name":"delivery_date","type":"tool_call"}],"role":"assistant"}]"#,
+            )],
+        ),
+        (
+            Mapping::Genai137,
+            answer,
+            &[(
+                "gen_ai.input.messages",
+                r#"{"parts":[{"id":"call_2","response":"{\"type\":\"text\",\"value\":\"Friday\"}","type":"tool_call_response"}],"role":"tool"}]"#,
+            )],
+        ),
+        (
+            Mapping::Genai137,
+            tool,
+            &[
+                ("gen_ai.tool.call.arguments", ARGS),
+                ("gen_ai.tool.call.result", RESULT),
+            ],
+        ),
+        (
+            Mapping::GenaiLegacy,
+            ask,
+            &[
+                ("gen_ai.completion.0.tool_calls.0.id", "call_1"),
+                ("gen_ai.completion.0.tool_calls.0.name", "order_status"),
+                ("gen_ai.completion.0.tool_calls.0.arguments", ARGS),
+                ("gen_ai.completion.0.tool_calls.1.id", "call_2"),
+                ("gen_ai.choice message", CHAT),
+            ],
+        ),
+        (
+            Mapping::GenaiLegacy,
+            answer,
+            &[
+                ("gen_ai.prompt.2.tool_calls.1.name", "delivery_date"),
+                (
+                    "gen_ai.assistant.message tool_calls",
+                    r#""name":"delivery_date"},"id":"call_2","type":"function"}]"#,
+                ),
+                ("gen_ai.prompt.3.role", "tool"),
+                ("gen_ai.prompt.3.tool_call_id", "call_1"),
+                ("gen_ai.prompt.3.content", SENT),
+                ("gen_ai.tool.message id", "call_1"),
+                ("gen_ai.tool.message content", SENT),
+            ],
+        ),
+        // (semconv 1.36 names no place for them, so they stay under the SDK's names)
+        (
+            Mapping::GenaiLegacy,
+            tool,
+            &[("ai.toolCall.args", ARGS), ("ai.toolCall.result", RESULT)],
+        ),
+        (
+            Mapping::OpenInference,
+            ask,
+            &[
+                (
+                    "llm.output_messages.0.message.tool_calls.0.tool_call.id",
+                    "call_1",
+                ),
+                (
+                    "llm.output_messages.0.message.tool_calls.0.tool_call.function.name",
+                    "order_status",
+                ),
+                (
+                    "llm.output_messages.0.message.tool_calls.0.tool_call.function.arguments",
+                    ARGS,
+                ),
+                (
+                    "llm.output_messages.0.message.tool_calls.1.tool_call.id",
+                    "call_2",
+                ),
+                ("output.value", CHAT),
+                ("output.mime_type", "application/json"),
+            ],
+        ),
+        (
+            Mapping::OpenInference,
+            answer,
+            &[
+                ("llm.input_messages.3.message.role", "tool"),
+                ("llm.input_messages.3.message.tool_call_id", "call_1"),
+                ("llm.input_messages.3.message.content", SENT),
+                ("input.value", "Where is my order?"),
+                ("input.mime_type", "text/plain"),
+            ],
+        ),
+        (
+            Mapping::OpenInference,
+            tool,
+            &[
+                ("input.value", ARGS),
+                ("input.mime_type", "application/json"),
+                ("output.value", RESULT),
+            ],
+        ),
+        (
+            Mapping::Langfuse,
+            ask,
+            &[("langfuse.observation.output", &list)],
+        ),
+        (
+            Mapping::Langfuse,
+            answer,
+            &[(
+                "langfuse.observation.input",
+                r#"{"content":"{\"type\":\"text\",\"value\":\"Friday\"}","role":"tool","tool_call_id":"call_2"}]"#,
+            )],
+        ),
+        (
+            Mapping::Langfuse,
+            tool,
+            &[
+                ("langfuse.observation.input", ARGS),
+                ("langfuse.observation.output", RESULT),
+            ],
+        ),
+    ];
+    for (map, span, want) in golden {
+        let out = map.apply(span.clone()).unwrap();
+        let left = |k: &str| out.attributes.iter().any(|(n, _)| n == k);
+        assert!(!left("ai.response.toolCalls"), "{map:?}");
+        let of_event = |e: &otlp::Event, k: &str| {
+            let name = k.strip_prefix(e.name.as_str())?.strip_prefix(' ')?;
+            e.attributes.iter().find(|(n, _)| n == name).cloned()
+        };
+        for (k, text) in want {
+            let got = (out.attributes.iter().find(|(n, _)| n == k).cloned())
+                .or_else(|| out.events.iter().find_map(|e| of_event(e, k)));
+            let Some((_, otlp::Value::Str(got))) = got else {
+                panic!("{map:?}: no {k}");
+            };
+            // (a long list is told by its last message)
+            assert!(got.ends_with(text), "{map:?} {k}: {got}");
         }
     }
 }
@@ -324,12 +601,7 @@ fn pi_golden_trace_fills_the_view() {
 fn pi_trace_survives_every_mapping() {
     for sp in pi_trace() {
         let before = GenAi::of(&sp, None);
-        for map in [
-            Mapping::Genai137,
-            Mapping::GenaiLegacy,
-            Mapping::OpenInference,
-            Mapping::Langfuse,
-        ] {
+        for map in MAPS {
             let out = map.apply(sp.clone()).unwrap();
             let after = GenAi::of(&out, None);
             let at = format!("{} -> {map:?}", sp.name);

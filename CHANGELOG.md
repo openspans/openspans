@@ -29,6 +29,14 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `map:` keeps tool calls. A mapping used to delete the tool calls and tool results of a trace that
+  was not already in the destination's dialect; now it writes their ids, names, arguments and
+  results in that dialect. A tool span's arguments and result become its input and output in
+  `openinference` and `langfuse`, and a message's other parts go along as JSON.
+- `map:` removes only what it wrote again. An input that holds more than its messages (an agent's
+  state, a whole request) stays, and so does a second list that says something the first does not.
+- `genai.has_content` is true for an input or output that is data (a structured answer), and false
+  for a span whose SDK sent its messages without their content.
 - Cost: cached input tokens are priced at cache rates instead of as fresh input, and a model the
   price table does not list has no cost instead of an older model's (`gpt-5.9` was billed as
   `gpt-5`) or, unless `routing.prices` has it, the requested model's. Built-in names now match

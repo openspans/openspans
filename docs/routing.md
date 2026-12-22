@@ -112,7 +112,8 @@ tokens cannot be told apart: its `genai.input_tokens` and cost are too low.
 The Vercel AI SDK v5's `ai.usage.cachedInputTokens` is not read: whether its input count includes
 it depends on the provider.
 
-Details: `error` is the span's status or an `error.type`; `error_code` is `error.code`, else an
+Details: `has_content` is whether the span's input or output holds anything that was said, as messages
+or as data; `error` is the span's status or an `error.type`; `error_code` is `error.code`, else an
 HTTP status of 400 or more; `cost_usd` is the cost the span states (`gen_ai.usage.cost`,
 `llm.cost.total`, Langfuse's `cost_details`, `cost_usd` on a `claude_code.llm_request` span),
 else tokens times the price table (below), else absent. `conversation_id` is
@@ -303,14 +304,37 @@ dialect keeps its own message content.
 | `map` | For | Writes |
 |---|---|---|
 | `none` (default, unless a preset sets one) | any OTLP backend | the span as received |
-| `genai_1_37` | newer GenAI readers, Raindrop (the `raindrop` preset's default) | `gen_ai.input.messages`, `gen_ai.output.messages` (JSON, `parts`), `gen_ai.operation.name`, `gen_ai.provider.name` and its name before 1.37, `gen_ai.system` (Raindrop reads it), models, tokens (cached ones as `gen_ai.usage.cache_read.input_tokens` and `cache_creation.input_tokens`), `gen_ai.usage.cost`, `gen_ai.conversation.id`, agent and tool names |
+| `genai_1_37` | newer GenAI readers, Raindrop (the `raindrop` preset's default) | `gen_ai.input.messages`, `gen_ai.output.messages` (JSON, `parts`), `gen_ai.operation.name`, `gen_ai.provider.name` and its name before 1.37, `gen_ai.system` (Raindrop reads it), models, tokens (cached ones as `gen_ai.usage.cache_read.input_tokens` and `cache_creation.input_tokens`), `gen_ai.usage.cost`, `gen_ai.conversation.id`, agent and tool names, a tool span's `gen_ai.tool.call.arguments` and `.result` |
 | `genai_legacy` | older readers | `gen_ai.prompt.N.*`, `gen_ai.completion.N.*`, the `gen_ai.*.message` and `gen_ai.choice` events, `gen_ai.system`, token counts under both names, cached ones as `gen_ai.usage.cache_read_input_tokens` and `cache_creation_input_tokens` |
 | `openinference` | Phoenix, Arize | `openinference.span.kind`, `llm.model_name`, `llm.provider`, `llm.token_count.*`, `llm.input_messages.N.*`, `llm.output_messages.N.*`, `input.value`, `output.value`, `session.id`, `tag.tags` |
 | `langfuse` | Langfuse | `langfuse.observation.type` (generation, span, tool, agent, embedding), `.model.name`, `.usage_details` (cached tokens as `input_cache_read` and `input_cache_creation`, not in `input`), `.cost_details`, `.input`, `.output`, `.level` and `.status_message` on errors, `langfuse.session.id`, `langfuse.user.id`, `langfuse.trace.name` (root spans), `langfuse.trace.tags` |
 | `genai_only` | Datadog LLM Observability, Braintrust | keeps spans that are part of an LLM call or an agent's work (an operation, model, provider, agent or tool name) and drops the rest, counted as `filtered`. Spans that are children of a kept span are not kept until `trace_scope: trace` exists |
 
-For the message fields, each mapping claims the role and text of every message, the models, token
-counts (cached ones included) and operation (Langfuse has no provider field), and the conversation
-id: they survive a mapping from any source shape (property-tested). It does not model tool-call
-structure, images or other message parts: those are in the source shapes and are dropped when a
-mapping rewrites a side that was not already in the destination's dialect.
+Each mapping keeps the models, token counts (cached ones included), operation, provider (Langfuse
+has no field for it) and conversation id, and of every message its role, text, tool calls (id, name,
+arguments) and tool results. This is tested on tool-calling traces captured from OpenTelemetry's OpenAI
+instrumentation, OpenInference, OpenLLMetry, Pydantic AI and the Vercel AI SDK. In `openinference`
+and `langfuse`, a tool span's arguments and result become its input and output.
+
+An input or output is read as messages only if it is plain text or has a message's `role`, a known
+part `type`, or a `messages` or `prompt` wrapper. Any other value is data: it moves whole or stays
+where it was.
+
+A mapping writes the messages of the first source that has any, and removes only the sources that
+say nothing more. These stay where they were:
+
+- A second list of messages that says something the first does not.
+- A wrapper with other keys beside its messages: an agent's state (LangGraph), or the whole request
+  OpenInference puts in `input.value`. It stays whole, so its messages are in the span twice.
+
+What a dialect has no field for:
+
+- A message's other parts (an image, reasoning) go along as the source's JSON: among the parts of
+  `genai_1_37`, in the content for `genai_legacy` and `langfuse`, under `message.contents` for
+  `openinference`. So do Bedrock's `toolUse` and `toolResult` and Gemini's `functionCall` and
+  `functionResponse`: they arrive as JSON parts, not as tool calls.
+- A tool span's arguments and result stay under their source's names in `genai_legacy`, which has
+  none for them.
+- Other fields of a message, a call or a result, such as `name`, `finish_reason` and Anthropic's
+  `is_error`, are dropped when a mapping rewrites a side that was not already in the
+  destination's dialect.
