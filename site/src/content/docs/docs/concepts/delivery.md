@@ -100,6 +100,9 @@ breaker (0) or opens it again.
   spent). A `file`, `stdout` or `webhook` destination makes sense. They are counted `dead_lettered`
   here.
 
+Both take the spans as this destination would have sent them: with the transforms of the routes to
+this destination, not of their own. What a failover must not see, drop here too.
+
 `failover` and `dead_letter` may not form a loop; the config is refused at load if they do.
 
 ## Tuning

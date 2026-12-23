@@ -202,7 +202,7 @@ const PAGES = [
   [
     'reference/cli',
     'CLI',
-    'The openspans subcommands: run, check, test, presets and version, and the quick start without a file.',
+    'The openspans subcommands: run, check, test, doctor, presets and version, and the quick start without a file.',
     'operations.md',
     ['CLI'],
   ],

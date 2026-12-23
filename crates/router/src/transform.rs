@@ -9,19 +9,22 @@
 //! everything that can add text, and encryption last, so ciphertext is never scanned.
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
+use aho_corasick::{AhoCorasick, MatchKind};
 use anyhow::{Context, Result, bail, ensure};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use otlp::{Log, Span, Value};
 use regex::Regex;
 use serde::Deserialize;
+use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use crate::config::Secret;
 use crate::cost::Prices;
 use crate::normalize::{self, GenAi};
-use crate::pii::{Allow, Pattern, PatternSpec};
+use crate::pii::{Allow, Pattern, PatternSpec, redact};
 use crate::rules::glob;
 
 pub use crate::pii::{MASK, With};
@@ -97,17 +100,18 @@ pub struct Enrich {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Redact {
-    /// `drop`: the messages in and out, system instructions, tools' definitions, arguments
-    /// and results, and error text (exception message and stack trace, the status message)
-    /// go, from the span and its events (`CONTENT`).
+    /// `drop`: only known metadata (`METADATA`) and numbers not named as content (`CONTENT`, `SAID`) stay.
     #[serde(default)]
     pub content: Content,
+    /// With `content: drop`, attributes (names or globs) that stay too; `name`: names, whole.
+    #[serde(default)]
+    pub keep: Vec<String>,
     /// Attributes that go (names or globs), from the span, its events, its links and its resource.
     #[serde(default)]
     pub attributes: Vec<String>,
     /// What is hidden in every string the span holds: a built-in (`email`, `phone`,
-    /// `credit_card`, `ssn`, `iban`, `ip`, `api_key`, `jwt`), a regular expression, or
-    /// `{name, pattern}`.
+    /// `credit_card`, `ssn`, `iban`, `ip`, `api_key`, `jwt`, `private_key`, `secret`,
+    /// `url_password`, `home_path`), a regular expression, or `{name, pattern}`.
     #[serde(default)]
     pub patterns: Vec<PatternSpec>,
     /// Regular expressions: what one matches is never hidden.
@@ -129,12 +133,211 @@ pub enum Content {
     Drop,
 }
 
+/// Attributes whose text names or classifies a call: a model, an id, a finish reason, a host. One
+/// ending in `.` is every name under it. A field that could hold what a user, a model or a tool
+/// said (a URL, a path, an error's message, free tags and metadata), or a bare word that an
+/// application could use for that (`outcome`, `decision`, `source`), does not belong here.
+const METADATA: &[&str] = &[
+    // OpenTelemetry, and what the router itself adds
+    "router.",
+    "service.",
+    "telemetry.",
+    "deployment.",
+    "host.",
+    "os.",
+    "cloud.",
+    "k8s.",
+    "container.id",
+    "container.name",
+    "otel.scope.name",
+    "otel.scope.version",
+    "error.type",
+    "exception.type",
+    "session.id",
+    "user.id",
+    "enduser.id",
+    "server.address",
+    "network.protocol.name",
+    "network.protocol.version",
+    "net.peer.name",
+    "http.request.method",
+    "http.method",
+    "http.route",
+    "http.host",
+    "http.request.body.size",
+    "http.response.body.size",
+    "url.domain",
+    "db.system.name",
+    "db.system",
+    "db.namespace",
+    "db.name",
+    "db.operation.name",
+    "db.operation",
+    "db.collection.name",
+    "rpc.system.name",
+    "rpc.system",
+    "rpc.service",
+    "rpc.method",
+    "mcp.method.name",
+    "mcp.protocol.version",
+    "mcp.session.id",
+    // GenAI semconv
+    "gen_ai.operation.name",
+    "gen_ai.provider.name",
+    "gen_ai.system",
+    "gen_ai.request.model",
+    "gen_ai.request.reasoning.level",
+    "gen_ai.response.model",
+    "gen_ai.response.id",
+    "gen_ai.response.finish_reasons",
+    "gen_ai.output.type",
+    "gen_ai.conversation.id",
+    "gen_ai.data_source.id",
+    "gen_ai.workflow.name",
+    "gen_ai.agent.id",
+    "gen_ai.agent.name",
+    "gen_ai.agent.version",
+    "gen_ai.tool.name",
+    "gen_ai.tool.type",
+    "gen_ai.tool.call.id",
+    "finish_reason",
+    "openai.request.service_tier",
+    "openai.response.service_tier",
+    // OpenInference
+    "openinference.span.kind",
+    "llm.provider",
+    "llm.system",
+    "llm.model_name",
+    "llm.prompt_template.version",
+    "llm.request.model_name",
+    "llm.response.model_name",
+    "llm.finish_reason",
+    "llm.token_count.",
+    "llm.cost.",
+    "embedding.model_name",
+    "reranker.model_name",
+    "input.mime_type",
+    "output.mime_type",
+    "agent.name",
+    "tool.name",
+    "tool.id",
+    "graph.node.id",
+    "graph.node.name",
+    "graph.node.parent_id",
+    "prompt.id",
+    // OpenLLMetry
+    "llm.request.type",
+    "llm.request.model",
+    "llm.response.model",
+    "llm.response.finish_reason",
+    "llm.response.stop_reason",
+    "gen_ai.response.finish_reason",
+    "gen_ai.response.stop_reason",
+    "traceloop.span.kind",
+    "traceloop.workflow.name",
+    "traceloop.entity.name",
+    "traceloop.entity.path",
+    // Langfuse
+    "langfuse.environment",
+    "langfuse.release",
+    "langfuse.version",
+    "langfuse.session.id",
+    "langfuse.user.id",
+    "langfuse.trace.name",
+    "langfuse.observation.type",
+    "langfuse.observation.level",
+    "langfuse.observation.model.name",
+    "langfuse.observation.usage_details",
+    "langfuse.observation.cost_details",
+    "langfuse.observation.completion_start_time",
+    // LangSmith and Weave
+    "langsmith.span.kind",
+    "langsmith.span.id",
+    "langsmith.span.parent_id",
+    "langsmith.span.dotted_order",
+    "langsmith.trace.id",
+    "langsmith.trace.session_id",
+    "langsmith.trace.session_name",
+    "wandb.thread_id",
+    // Vercel AI SDK
+    "operation.name",
+    "ai.operationId",
+    "ai.model.id",
+    "ai.model.provider",
+    "ai.response.id",
+    "ai.response.model",
+    "ai.response.finishReason",
+    "ai.response.timestamp",
+    "ai.toolCall.id",
+    "ai.toolCall.name",
+    "ai.telemetry.functionId",
+    "ai.telemetry.metadata.sessionId",
+    "ai.telemetry.metadata.userId",
+    // Pydantic AI and Logfire
+    "agent_name",
+    "model_name",
+    "gen_ai.agent.call.id",
+    "logfire.span_type",
+    "logfire.pending_parent_id",
+    // Pi
+    "provider",
+    "model",
+    "stop",
+    "tool.call_id",
+    // Claude Code
+    "span.type",
+    "event.name",
+    "event.timestamp",
+    "anthropic.provider",
+    "canonical_model",
+    "stop_reason",
+    "effort",
+    "speed",
+    // (on a tool's result Claude Code sends the flag and the number as text)
+    "success",
+    "duration_ms",
+    "tool_name",
+    "function_name",
+    "tool_use_id",
+    "agent_id",
+    "parent_agent_id",
+    "query_source",
+    "skill.name",
+    "plugin.name",
+    "mcp_server.name",
+    "mcp_tool.name",
+    "request_id",
+    "client_request_id",
+    "message.uuid",
+    "organization.id",
+    "user.account_id",
+    "user.account_uuid",
+    "error_type",
+    "error_class",
+    "app.version",
+    // LiteLLM and Kong (json_logs)
+    "litellm.call_type",
+    "litellm.model_group",
+    "litellm.team",
+    "kong.service",
+    "kong.route",
+];
+
+/// The metadata that is a name some SDKs write a task into: kept as far as a span's own name is.
+const NAMES: [&str; 4] = [
+    "langfuse.trace.name",
+    "traceloop.workflow.name",
+    "traceloop.entity.name",
+    "traceloop.entity.path",
+];
+
 /// The attributes that hold a call's content, across the conventions (GenAI semconv's
 /// opt-in ones and their older shapes, OpenInference, OpenLLMetry, Langfuse, the Vercel AI
 /// SDK, Pydantic AI, Logfire, Strands, Claude Code): messages, instructions, tools'
 /// definitions, arguments and results, retrieved documents, and the error text that can quote
-/// them. Matched by name or as a prefix followed by `.`, on spans, events and log records.
-pub const CONTENT: &[&str] = &[
+/// them. Matched by name or as a prefix followed by `.`. Under these not even a number or a flag
+/// stays (text needs no list: only `METADATA` does), nor anything on a resource.
+const CONTENT: &[&str] = &[
     "gen_ai.input.messages",
     "gen_ai.output.messages",
     "gen_ai.system_instructions",
@@ -227,13 +430,12 @@ pub const CONTENT: &[&str] = &[
     "exception.stacktrace",
 ];
 
-/// More content, as an event's or a log record's attributes only, where these generic names
-/// hold the record's text (the GenAI message events, Claude Code's and Gemini CLI's events).
-pub const EVENT_CONTENT: &[&str] = &[
+/// Words that say the same as the last part of any name: what an event's or a log record's text is
+/// called, and a tool's result in an SDK nobody has listed.
+const SAID: &[&str] = &[
     "content",
     "message",
     "body",
-    "gen_ai.event.content",
     "prompt",
     "prompt_text",
     "response",
@@ -246,30 +448,66 @@ pub const EVENT_CONTENT: &[&str] = &[
     "response_text",
     "reasoning",
     "reason",
+    "input",
+    "completion",
+    "arguments",
+    "args",
+    "parameters",
+    "result",
 ];
 
-pub fn is_content(k: &str) -> bool {
+fn is_content(k: &str) -> bool {
     CONTENT
         .iter()
         .any(|c| k == *c || k.strip_prefix(c).is_some_and(|r| r.starts_with('.')))
 }
 
-/// Where an attribute is, for what of it stays.
-#[derive(Clone, Copy, PartialEq)]
-enum At {
-    /// A span's, its scope's or a link's.
-    Span,
-    /// An event's or a log record's: its generic names (`EVENT_CONTENT`) are content too.
-    Record,
-    /// The resource's: `include_only` never takes its `service.*` and `router.*`.
-    Resource,
+fn is_metadata(k: &str) -> bool {
+    (METADATA.iter()).any(|m| k == *m || (m.ends_with('.') && k.starts_with(m)))
 }
+
+/// `name` with content dropped: its first word (`chat`, `ai.toolCall`), and the rest only where an
+/// attribute that stays says the same (`chat gpt-4o`). Some SDKs write a task or a log message there.
+fn known_name(name: &mut String, attributes: &[(String, Value)]) {
+    let says =
+        |k: &str, v: &Value, t: &str| matches!(v, Value::Str(s) if s == t) && !NAMES.contains(&k);
+    let known = |t: &str| t.is_empty() || attributes.iter().any(|(k, v)| says(k, v, t));
+    let (first, rest) = name.split_once(' ').unwrap_or((name, ""));
+    let plain = |c: char| c.is_ascii_alphanumeric() || "._-:/[]{}".contains(c);
+    let word = first.chars().all(plain);
+    if !known(name) && !(word && known(rest)) {
+        *name = if word {
+            format!("{first} {MASK}")
+        } else {
+            MASK.into()
+        };
+    }
+}
+
+/// As `known_name`, for the attributes that are `NAMES`, but those in `keep`.
+fn known_names(attributes: &mut [(String, Value)], keep: &BTreeSet<String>) {
+    for i in 0..attributes.len() {
+        let (k, v) = &mut attributes[i];
+        if let Value::Str(name) = v
+            && NAMES.contains(&k.as_str())
+            && !globbed(keep, k)
+        {
+            let mut name = std::mem::take(name);
+            known_name(&mut name, attributes);
+            attributes[i].1 = Value::Str(name);
+        }
+    }
+}
+
+/// Resource attributes (by prefix) that repeat a command line, which can hold a prompt.
+const COMMAND_LINE: [&str; 3] = ["process.command", "process.title", "container.command"];
 
 /// A destination's whole transform of a span: what every transform that applies asks, the
 /// strictest of each.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Plan {
-    pub drop_content: bool,
+    /// Content goes, with the attributes (names or globs) that stay all the same.
+    pub drop_content: Option<BTreeSet<String>>,
     pub attributes: BTreeSet<String>,
     pub patterns: Vec<Pattern>,
     pub with: With,
@@ -309,16 +547,6 @@ fn key_bytes(k: &Secret) -> Result<[u8; 32]> {
 }
 
 impl Plan {
-    /// Whether attribute `k`, found `at`, stays.
-    fn keeps(&self, k: &str, at: At) -> bool {
-        let content = is_content(k) || (at == At::Record && EVENT_CONTENT.contains(&k));
-        let gone = globbed(&self.attributes, k)
-            || (self.drop_content && content)
-            || (self.user_identity && (k.starts_with("user.") || k.starts_with("enduser.")));
-        let named = at == At::Resource && (k.starts_with("service.") || k.starts_with("router."));
-        !gone && (named || self.include_only.as_ref().is_none_or(|i| globbed(i, k)))
-    }
-
     /// What one transform asks; an error for what would not hold.
     pub fn of(t: &TransformConfig) -> Result<Plan> {
         let r = &t.redact;
@@ -329,16 +557,21 @@ impl Plan {
                     .with_context(|| format!("redact.allow {a:?}"))
             })
             .collect::<Result<Vec<_>>>()?;
-        let patterns = (r.patterns.iter())
+        let mut patterns = (r.patterns.iter())
             .map(|p| {
                 let mut p = Pattern::from_spec(p).context("redact.patterns")?;
                 p.allow = allow.clone();
                 Ok(p)
             })
             .collect::<Result<Vec<_>>>()?;
+        patterns.sort_by_key(Pattern::order);
         if r.with == With::Hash && !patterns.is_empty() && r.key.is_none() {
             bail!("redact: `with: hash` needs `key`");
         }
+        ensure!(
+            r.keep.is_empty() || r.content == Content::Drop,
+            "redact.keep: only with `content: drop` (`include_only` keeps nothing else)"
+        );
         let mut set = BTreeMap::new();
         for (k, v) in &t.set {
             set.insert(
@@ -360,7 +593,7 @@ impl Plan {
             None => None,
         };
         Ok(Plan {
-            drop_content: r.content == Content::Drop,
+            drop_content: (r.content == Content::Drop).then(|| r.keep.iter().cloned().collect()),
             attributes: r.attributes.iter().chain(&t.delete).cloned().collect(),
             with: r.with,
             hash_key: (r.with == With::Hash && !patterns.is_empty())
@@ -402,7 +635,7 @@ impl Plan {
     /// Whether this plan changes nothing: no transform, only the route and price metadata that
     /// compiling routes attaches.
     pub fn is_identity(&self) -> bool {
-        !self.drop_content
+        self.drop_content.is_none()
             && self.attributes.is_empty()
             && self.patterns.is_empty()
             && self.hash_key.is_none()
@@ -447,16 +680,14 @@ impl Plan {
                 self.patterns.push(p);
             }
         }
+        self.patterns.sort_by_key(Pattern::order);
         if let (Some(a), Some(b)) = (&self.enc_key, &other.enc_key) {
             ensure!(a == b, "two transforms encrypt with different keys");
         }
         self.enc_key = self.enc_key.or(other.enc_key);
-        self.drop_content |= other.drop_content;
+        self.drop_content = narrower(self.drop_content.take(), other.drop_content);
         self.attributes.extend(other.attributes);
-        self.include_only = match (self.include_only.take(), other.include_only) {
-            (Some(a), Some(b)) => Some(a.intersection(&b).cloned().collect()),
-            (a, b) => a.or(b),
-        };
+        self.include_only = narrower(self.include_only.take(), other.include_only);
         self.truncate = match (self.truncate, other.truncate) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
@@ -471,6 +702,50 @@ impl Plan {
         self.routes.extend(other.routes);
         self.prices = self.prices.take().or(other.prices);
         Ok(())
+    }
+
+    /// Whether `k` is deleted wherever it is, by name or as the user's identity.
+    fn deletes(&self, k: &str) -> bool {
+        globbed(&self.attributes, k)
+            || (self.user_identity && (k.starts_with("user.") || k.starts_with("enduser.")))
+    }
+
+    /// Whether an attribute of a span, event, link, scope or log stays.
+    fn keeps(&self, k: &str, v: &Value) -> bool {
+        !self.deletes(k)
+            && self.include_only.as_ref().is_none_or(|i| globbed(i, k))
+            && self.drop_content.as_ref().is_none_or(|keep| {
+                let number = matches!(v, Value::Int(_) | Value::Double(_) | Value::Bool(_));
+                let said = k.rsplit('.').next().is_some_and(|w| SAID.contains(&w));
+                (number && !said && !is_content(k)) || is_metadata(k) || globbed(keep, k)
+            })
+    }
+
+    /// What stays of a resource. Whoever deploys the source sets it, not the call.
+    fn resource(&self, resource: &[(String, Value)], hider: &Hider) -> Vec<(String, Value)> {
+        let keeps = |k: &str| {
+            !self.deletes(k)
+                && self.include_only.as_ref().is_none_or(|i| {
+                    k.starts_with("service.") || k.starts_with("router.") || globbed(i, k)
+                })
+                && self.drop_content.as_ref().is_none_or(|keep| {
+                    !(is_content(k) || COMMAND_LINE.iter().any(|c| k.starts_with(c)))
+                        || globbed(keep, k)
+                })
+        };
+        (resource.iter().cloned())
+            .filter_map(|(mut k, mut v)| {
+                (keeps(&k) || hider.gone(&mut k, &mut v)).then_some((k, v))
+            })
+            .collect()
+    }
+}
+
+/// Two allowlists as one: what both allow, or the only one there is.
+fn narrower(a: Option<BTreeSet<String>>, b: Option<BTreeSet<String>>) -> Option<BTreeSet<String>> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.intersection(&b).cloned().collect()),
+        (a, b) => a.or(b),
     }
 }
 
@@ -487,25 +762,214 @@ fn walk(v: &mut Value, f: &mut dyn FnMut(&mut String)) {
     }
 }
 
-/// As `walk`, for redaction: map keys are hidden too, and bytes are read as text (lossy) and
-/// become text if anything in them is hidden.
-fn walk_hide(v: &mut Value, f: &mut dyn FnMut(&mut String)) {
-    match v {
-        Value::Str(s) => f(s),
-        Value::Bytes(b) => {
-            let mut t = String::from_utf8_lossy(b).into_owned();
-            let before = t.clone();
-            f(&mut t);
-            if t != before {
-                *v = Value::Str(t);
-            }
+/// The most secrets of one span or log record that are looked for in the rest of it.
+/// ponytail: past this many, each is still hidden where its name is; raise it if a real record
+/// holds more.
+const MAX_REPEATS: usize = 1000;
+
+/// Hides what a plan's patterns find in one span or log record, by what a value looks like and by
+/// the name it is under. Where a pattern knows a secret by its name there are two passes: the first
+/// finds those, the second hides them wherever else they are, whole, before the other patterns can
+/// take a piece of one.
+struct Hider<'a> {
+    plan: &'a Plan,
+    /// How many of the patterns the first pass runs (`Pattern::order` puts them first).
+    first: usize,
+    second: bool,
+    /// Names the operator or the resource gave (a service, a tenant), which are no secrets.
+    names: Vec<&'a str>,
+    /// Each secret found, and what is put in its place.
+    found: RefCell<BTreeMap<String, String>>,
+    again: Option<(AhoCorasick, Vec<String>)>,
+}
+
+impl<'a> Hider<'a> {
+    fn of(plan: &'a Plan, resource: &'a [(String, Value)]) -> Self {
+        let first = plan.patterns.iter().take_while(|p| p.order() < 2).count();
+        let first = if plan.patterns.iter().any(Pattern::finds_secrets) {
+            first
+        } else {
+            0
+        };
+        const SERVICE: [&str; 4] = [
+            "service.name",
+            "service.namespace",
+            "service.version",
+            "service.instance.id",
+        ];
+        let service = (resource.iter()).filter(|(k, _)| SERVICE.contains(&k.as_str()));
+        let given = (service.map(|(_, v)| v)).chain(plan.set.values());
+        let given = given.filter_map(|v| match v {
+            Value::Str(s) => Some(s.as_str()),
+            _ => None,
+        });
+        Hider {
+            plan,
+            first,
+            second: first == 0,
+            names: (given.chain(plan.tenant.as_deref()))
+                .chain(plan.routes.iter().map(String::as_str))
+                .collect(),
+            found: RefCell::default(),
+            again: None,
         }
-        Value::Array(a) => a.iter_mut().for_each(|v| walk_hide(v, f)),
-        Value::Map(m) => m.iter_mut().for_each(|(k, v)| {
-            f(k);
-            walk_hide(v, f)
-        }),
-        _ => {}
+    }
+
+    fn note(&self, secret: &str, hidden: &str) {
+        let mut found = self.found.borrow_mut();
+        if found.len() < MAX_REPEATS && !found.contains_key(secret) && !self.names.contains(&secret)
+        {
+            found.insert(secret.into(), hidden.into());
+        }
+    }
+
+    /// Whether the second pass is due: after a first, if it has anything left to do.
+    fn again(&mut self) -> bool {
+        if self.second {
+            return false;
+        }
+        self.second = true;
+        let (secrets, hidden): (Vec<_>, Vec<_>) = self.found.take().into_iter().unzip();
+        // (the longest first, where one starts another)
+        self.again = (!secrets.is_empty()).then(|| {
+            let all = AhoCorasick::builder()
+                .match_kind(MatchKind::LeftmostLongest)
+                .build(secrets)
+                .expect("bounded: MAX_REPEATS short strings");
+            (all, hidden)
+        });
+        self.again.is_some() || self.first < self.plan.patterns.len()
+    }
+
+    fn text(&self, t: &mut String) {
+        let (mut patterns, mut done) = (&self.plan.patterns[..], self.first);
+        if !self.second {
+            (patterns, done) = (&patterns[..self.first], 0);
+        } else if let Some((all, hidden)) = &self.again
+            && all.is_match(t.as_str())
+        {
+            let mut new = String::new();
+            all.replace_all_with(t, &mut new, |m, found, new| {
+                // (in JSON of any depth, the backslashes before a match belong to its first letter:
+                // to the `\\` it starts with, or to a line break that ends in its `n`)
+                if t[..m.start()].ends_with('\\') {
+                    if found.starts_with('\\') {
+                        new.truncate(new.trim_end_matches('\\').len());
+                    } else if found.starts_with(['n', 'r', 't', 'b', 'f']) {
+                        new.push_str(&found[..1]);
+                    }
+                }
+                new.push_str(&hidden[m.pattern()]);
+                true
+            });
+            *t = new;
+            // (what was beside a secret may only now stand alone)
+            done = 0;
+        }
+        redact(
+            patterns,
+            done,
+            t,
+            self.plan.with,
+            self.plan.hash_key.as_deref(),
+            &mut |secret, hidden| self.note(secret, hidden),
+        );
+    }
+
+    /// Looks for secrets in an attribute that is on its way out: they may be repeated in what stays.
+    /// (Not in what `content: drop` takes, which is most of a record and has little left to repeat
+    /// it.) Always false: it does not stay.
+    fn gone(&self, k: &mut String, v: &mut Value) -> bool {
+        if self.first > 0 && self.plan.drop_content.is_none() {
+            self.entry(k, v, None);
+        }
+        false
+    }
+
+    /// The pattern that says a value under the name `k` is a secret.
+    fn names(&self, k: &str) -> Option<&Pattern> {
+        self.plan.patterns.iter().find(|p| p.names(k))
+    }
+
+    /// Renames `k` as the plan asks. Its old name may be all that says `v` is a secret, so `v` is
+    /// hidden first.
+    fn rename(&self, k: &mut String, v: &mut Value) {
+        if let Some(to) = self.plan.rename.get(k.as_str()) {
+            if let Some(p) = self.names(k) {
+                self.value(v, Some(p));
+            }
+            *k = to.clone();
+        }
+    }
+
+    /// An attribute, or a map's entry: its name is text too, and may say its value is a secret.
+    fn entry(&self, k: &mut String, v: &mut Value, named: Option<&Pattern>) {
+        let named = named.or_else(|| self.names(k));
+        self.text(k);
+        self.value(v, named);
+    }
+
+    /// As `walk`, with map keys, and bytes read as text (lossy): they become text if anything in
+    /// them is hidden. `named` is the pattern that names what `v` is under.
+    fn value(&self, v: &mut Value, named: Option<&Pattern>) {
+        let hide = |s: &mut String| {
+            if let Some(p) = named
+                && let Cow::Owned(new) = p.hide_all(
+                    s,
+                    self.plan.with,
+                    self.plan.hash_key.as_deref(),
+                    &mut |secret, hidden| self.note(secret, hidden),
+                )
+            {
+                *s = new;
+            }
+            self.text(s);
+        };
+        match v {
+            Value::Str(s) => hide(s),
+            Value::Bytes(b) => {
+                let mut t = String::from_utf8_lossy(b).into_owned();
+                let before = t.clone();
+                hide(&mut t);
+                if t != before {
+                    *v = Value::Str(t);
+                }
+            }
+            // (`["--password", "..."]`)
+            Value::Array(a) => {
+                let mut flag = None;
+                for v in a {
+                    let next = match &*v {
+                        Value::Str(s) => self.plan.patterns.iter().find(|p| p.flags(s)),
+                        _ => None,
+                    };
+                    self.value(v, named.or(flag));
+                    flag = next;
+                }
+            }
+            Value::Map(m) => {
+                // (`{name: DB_PASSWORD, value: ...}`)
+                let setting = m.iter().find_map(|(k, v)| match v {
+                    Value::Str(n) if ["name", "key"].iter().any(|w| k.eq_ignore_ascii_case(w)) => {
+                        self.names(n)
+                    }
+                    _ => None,
+                });
+                for (k, v) in m {
+                    let setting = setting.filter(|_| k.eq_ignore_ascii_case("value"));
+                    self.entry(k, v, named.or(setting));
+                }
+            }
+            // (a password of digits; a flag or a count is not one)
+            Value::Int(n) if named.is_some() && n.unsigned_abs() > 999 => {
+                let mut t = n.to_string();
+                hide(&mut t);
+                if t != n.to_string() {
+                    *v = Value::Str(t);
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -557,34 +1021,38 @@ pub fn decrypt(key: &[u8; 32], enc: &str) -> Option<String> {
 /// `span` transformed by `plan`.
 pub fn apply(plan: &Plan, mut span: Span) -> Span {
     let view = plan.cost.then(|| GenAi::of(&span, plan.prices.as_deref()));
-    span.attributes.retain(|(k, _)| plan.keeps(k, At::Span));
-    span.scope
-        .attributes
-        .retain(|(k, _)| plan.keeps(k, At::Span));
-    if plan.drop_content {
-        span.status_message.clear();
-    }
+    let given = span.resource.clone();
+    let mut hider = Hider::of(plan, &given);
+    let keep = |(k, v): &mut (String, Value)| plan.keeps(k, v) || hider.gone(k, v);
+    span.attributes.retain_mut(keep);
+    span.scope.attributes.retain_mut(keep);
     for e in &mut span.events {
-        e.attributes.retain(|(k, _)| plan.keeps(k, At::Record));
+        e.attributes.retain_mut(keep);
     }
     for l in &mut span.links {
-        l.attributes.retain(|(k, _)| plan.keeps(k, At::Span));
+        l.attributes.retain_mut(keep);
     }
-    let mut resource: Vec<(String, Value)> = span.resource.iter().cloned().collect();
-    resource.retain(|(k, _)| plan.keeps(k, At::Resource));
+    if let Some(keep) = &plan.drop_content {
+        span.status_message.clear();
+        known_names(&mut span.attributes, keep);
+        if !globbed(keep, "name") {
+            known_name(&mut span.name, &span.attributes);
+            for e in &mut span.events {
+                known_name(&mut e.name, &span.attributes);
+            }
+        }
+    }
+    let mut resource = plan.resource(&span.resource, &hider);
     let kvs = span
         .attributes
         .iter_mut()
         .chain(span.events.iter_mut().flat_map(|e| e.attributes.iter_mut()))
         .chain(span.links.iter_mut().flat_map(|l| l.attributes.iter_mut()))
         .chain(span.scope.attributes.iter_mut());
-    for (k, _) in kvs {
-        if let Some(to) = plan.rename.get(k.as_str()) {
-            *k = to.clone();
-        }
-    }
+    kvs.for_each(|(k, v)| hider.rename(k, v));
     for (k, v) in &plan.set {
-        span.attributes.retain(|(n, _)| n != k);
+        span.attributes
+            .retain_mut(|(n, v)| n != k || hider.gone(n, v));
         span.attributes.push((k.clone(), v.clone()));
     }
     let mut add = |k: &str, v: Value| {
@@ -602,23 +1070,14 @@ pub fn apply(plan: &Plan, mut span: Span) -> Span {
         let names: Vec<&str> = plan.routes.iter().map(String::as_str).collect();
         add("router.route", Value::Str(names.join(",")));
     }
-    if !plan.patterns.is_empty() {
-        let key = plan.hash_key.as_deref();
-        let mut hide = |t: &mut String| {
-            for p in &plan.patterns {
-                if let std::borrow::Cow::Owned(new) = p.hide(t, plan.with, key) {
-                    *t = new;
-                }
-            }
-        };
+    let mut pass = !plan.patterns.is_empty();
+    while pass {
+        let hide = |t: &mut String| hider.text(t);
         let kvs = (span.attributes.iter_mut().chain(resource.iter_mut()))
             .chain(span.scope.attributes.iter_mut())
             .chain(span.events.iter_mut().flat_map(|e| e.attributes.iter_mut()))
             .chain(span.links.iter_mut().flat_map(|l| l.attributes.iter_mut()));
-        kvs.for_each(|(k, v)| {
-            hide(k);
-            walk_hide(v, &mut hide)
-        });
+        kvs.for_each(|(k, v)| hider.entry(k, v, None));
         hide(&mut span.name);
         hide(&mut span.status_message);
         hide(&mut span.trace_state);
@@ -627,6 +1086,7 @@ pub fn apply(plan: &Plan, mut span: Span) -> Span {
         for e in &mut span.events {
             hide(&mut e.name);
         }
+        pass = hider.again();
     }
     if let Some(max) = plan.truncate {
         let kvs = (span.attributes.iter_mut())
@@ -670,26 +1130,25 @@ pub fn apply_log(plan: &Plan, mut log: Log) -> Log {
     if plan.is_identity() {
         return log;
     }
-    if plan.drop_content {
+    let given = log.resource.clone();
+    let mut hider = Hider::of(plan, &given);
+    let keep = |(k, v): &mut (String, Value)| plan.keeps(k, v) || hider.gone(k, v);
+    log.attributes.retain_mut(keep);
+    log.scope.attributes.retain_mut(keep);
+    if let Some(keep) = &plan.drop_content {
         log.body = Value::Empty;
-    }
-    log.attributes.retain(|(k, _)| plan.keeps(k, At::Record));
-    log.scope
-        .attributes
-        .retain(|(k, _)| plan.keeps(k, At::Span));
-    let mut resource: Vec<(String, Value)> = log.resource.iter().cloned().collect();
-    resource.retain(|(k, _)| plan.keeps(k, At::Resource));
-    for (k, _) in log
-        .attributes
-        .iter_mut()
-        .chain(log.scope.attributes.iter_mut())
-    {
-        if let Some(to) = plan.rename.get(k.as_str()) {
-            *k = to.clone();
+        known_names(&mut log.attributes, keep);
+        if !globbed(keep, "name") {
+            known_name(&mut log.event_name, &log.attributes);
         }
     }
+    let mut resource = plan.resource(&log.resource, &hider);
+    (log.attributes.iter_mut())
+        .chain(log.scope.attributes.iter_mut())
+        .for_each(|(k, v)| hider.rename(k, v));
     for (k, v) in &plan.set {
-        log.attributes.retain(|(n, _)| n != k);
+        log.attributes
+            .retain_mut(|(n, v)| n != k || hider.gone(n, v));
         log.attributes.push((k.clone(), v.clone()));
     }
     if let Some(t) = &plan.tenant
@@ -698,26 +1157,20 @@ pub fn apply_log(plan: &Plan, mut log: Log) -> Log {
         log.attributes
             .push(("router.tenant".into(), Value::Str(t.clone())));
     }
-    if !plan.patterns.is_empty() {
-        let key = plan.hash_key.as_deref();
-        let mut hide = |t: &mut String| {
-            for p in &plan.patterns {
-                if let std::borrow::Cow::Owned(new) = p.hide(t, plan.with, key) {
-                    *t = new;
-                }
-            }
-        };
+    let mut pass = !plan.patterns.is_empty();
+    while pass {
+        let hide = |t: &mut String| hider.text(t);
         hide(&mut log.scope.name);
         hide(&mut log.scope.version);
         let kvs = (log.attributes.iter_mut().chain(resource.iter_mut()))
             .chain(log.scope.attributes.iter_mut());
         for (k, v) in kvs {
-            hide(k);
-            walk_hide(v, &mut hide);
+            hider.entry(k, v, None);
         }
-        walk_hide(&mut log.body, &mut hide);
+        hider.value(&mut log.body, None);
         hide(&mut log.event_name);
         hide(&mut log.severity_text);
+        pass = hider.again();
     }
     if let Some(max) = plan.truncate {
         for (_, v) in log
@@ -792,7 +1245,13 @@ mod props {
             "4111[ -]?1111[ -]?1111[ -]?1111",
             "[a-z ]{0,4}[a-z]{1,4}@x\\.org[a-z ]{0,4}",
             "ssn 123-45-6789 ip 10\\.0\\.0\\.[0-9]",
+            "4{13,24}::[a-f]",
             "key sk-ant-api03-abcdefghijklmnopqrstuvwxyz and eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.sig-nature",
+            "[a-z ]{0,4}password[:=] ?[a-z0-9@.]{1,9}[a-z ]{0,8}",
+            r#"\{"(api_key|note)":"[a-z0-9 ]{1,9}"\}"#,
+            "(pg|https)://[a-z]{0,3}:[a-z:@]{1,6}@db/x",
+            "(/home/|/Users/)[a-z.]{1,6}(/| )[a-z]{0,4}",
+            "-----BEGIN PRIVATE KEY-----\n[A-Za-z0-9+/]{24}(\n-----END PRIVATE KEY-----)?",
         ]
     }
 
@@ -827,16 +1286,16 @@ mod props {
         out
     }
 
-    const ALL: [&str; 8] = [
-        "email",
-        "phone",
-        "credit_card",
-        "ssn",
-        "iban",
-        "ip",
-        "api_key",
-        "jwt",
-    ];
+    use crate::pii::BUILTINS as ALL;
+
+    /// Why: `secret` hides the whole value of an attribute by its name. A name known to be
+    /// metadata must not read as one, or a model or a token count reaches nobody.
+    #[test]
+    fn no_known_metadata_is_named_like_a_secret() {
+        let secret = Pattern::from_spec(&PatternSpec::Plain("secret".into())).unwrap();
+        let named: Vec<_> = METADATA.iter().filter(|k| secret.names(k)).collect();
+        assert!(named.is_empty(), "{named:?}");
+    }
 
     /// Why: a schema URL names a schema, it is not content: truncation and PII redaction must
     /// leave both schema URLs of a span and of a log as they came.
@@ -899,7 +1358,7 @@ mod props {
                 ..Default::default()
             };
             sp.events = vec![otlp::Event { time_ns: 1, name: "gen_ai.choice".into(),
-                attributes: vec![kv("message", &texts[1]), kv("index", "0")] }];
+                attributes: vec![kv("message", &texts[1]), ("index".into(), Value::Int(0))] }];
             sp.links = vec![otlp::Link { attributes: vec![kv("user.email", &texts[2])], ..Default::default() }];
             let with = ["mask", "hash", "remove"][with];
             let p = plan(serde_json::json!({
@@ -920,7 +1379,7 @@ mod props {
             prop_assert_eq!(content, !drop_content);
             prop_assert_eq!(keys(&out.events[0].attributes).contains(&"message".into()), !drop_content);
             prop_assert!(keys(&out.events[0].attributes).contains(&"index".into()));
-            prop_assert!(keys(&out.attributes).contains(&"note".into()) && keys(&out.attributes).contains(&"n".into()));
+            prop_assert_eq!(keys(&out.attributes).contains(&"note".into()), !drop_content);
             prop_assert_eq!(&out.attributes.iter().find(|(k, _)| k == "n").unwrap().1, &Value::Int(4111));
             if with == "hash" {
                 prop_assert_eq!(&apply(&p, sp.clone()), &out, "a hash is stable");
@@ -932,37 +1391,46 @@ mod props {
             }
         }
 
-        /// Why (the privacy mode promise): with content drop, text under any content key, at any
-        /// depth, on the span, its scope, events or resource, or quoted by an exception or the
-        /// status, is in no string a destination receives; what is not content stays, and
-        /// dropping again changes nothing.
+        /// Why: `content: drop` is total: text under a name nobody has heard of goes, whatever
+        /// its type and wherever on a span or a log it is, a number or a flag stays, and
+        /// dropping again changes nothing. `keep` is the only way through.
         #[test]
-        fn content_drop_leaves_no_content_behind(
-            i in 0..CONTENT.len(),
-            suffix in "(\\.[0-9a-z_]{1,6}){0,2}",
-            t in "[A-Z]{6,12}",
+        fn an_unknown_text_never_survives_a_content_drop(
+            name in "[a-z]{1,8}([._][a-z]{1,8}){0,3}",
+            said in "[A-Z]{12}",
+            shape in 0..4usize,
+            n in any::<i64>(),
         ) {
-            let kv = |k: &str| (k.to_string(), s(&t));
-            let k = format!("{}{suffix}", CONTENT[i]);
-            let mut sp = span(vec![kv(&k), ("note".into(), s("kept"))], vec![kv(&k)]);
-            sp.status_message = t.clone();
-            sp.scope.attributes = vec![kv(&k)];
-            let errors = [k.as_str(), "exception.message", "exception.stacktrace"];
-            sp.events = vec![otlp::Event { time_ns: 1, name: "exception".into(),
-                attributes: errors.iter().chain(EVENT_CONTENT).map(|k| kv(k)).collect() }];
-            let p = plan(serde_json::json!({"redact": {"content": "drop"}}));
-            let out = apply(&p, sp);
-            prop_assert!(strings(&out).iter().all(|x| !x.contains(&t)), "{out:?}");
-            prop_assert_eq!(&out.attributes, &vec![("note".to_string(), s("kept"))]);
-            prop_assert_eq!(&apply(&p, out.clone()), &out);
-            // a log record's attributes are its content, as an event's are
-            let mut attributes: Vec<_> = errors.iter().chain(EVENT_CONTENT).map(|k| kv(k)).collect();
-            attributes.push(("note".into(), s("kept")));
-            let lg = Log { body: s(&t), attributes, resource: vec![kv(&k)].into(),
-                scope: otlp::Scope { attributes: vec![kv(&k)], ..Default::default() }, ..Log::default() };
-            let out = apply_log(&p, lg);
-            prop_assert!(!format!("{out:?}").contains(&t), "{out:?}");
-            prop_assert_eq!(&out.attributes, &vec![("note".to_string(), s("kept"))]);
+            prop_assume!(!is_metadata(&name));
+            let v = match shape {
+                0 => s(&said),
+                1 => Value::Bytes(said.clone().into_bytes()),
+                2 => Value::Array(vec![Value::Int(1), s(&said)]),
+                _ => Value::Map(vec![(said.clone(), s(&said))]),
+            };
+            let kept: Vec<(String, Value)> = vec![
+                ("n".into(), Value::Int(n)),
+                ("d".into(), Value::Double(0.5)),
+                ("b".into(), Value::Bool(true)),
+                ("gen_ai.request.model".into(), s("gpt-4o")),
+            ];
+            let with = |kv: &[(String, Value)]| [vec![(name.clone(), v.clone())], kv.to_vec()].concat();
+            let all = |attributes: Vec<(String, Value)>, status: &str, body: Value| {
+                let scope = otlp::Scope { attributes: attributes.clone(), ..Default::default() };
+                let mut sp = span(attributes.clone(), vec![]);
+                sp.status_message = status.into();
+                sp.scope = scope.clone();
+                sp.events = vec![otlp::Event { attributes: attributes.clone(), ..Default::default() }];
+                sp.links = vec![otlp::Link { attributes: attributes.clone(), ..Default::default() }];
+                (sp, Log { attributes, body, scope, ..Log::default() })
+            };
+            let (sp, lg) = all(with(&kept), &said, v.clone());
+            let drop = plan(serde_json::json!({"redact": {"content": "drop"}}));
+            let out = (apply(&drop, sp.clone()), apply_log(&drop, lg.clone()));
+            prop_assert_eq!(&out, &all(kept.clone(), "", Value::Empty));
+            prop_assert_eq!(&(apply(&drop, out.0.clone()), apply_log(&drop, out.1.clone())), &out);
+            let keep = plan(serde_json::json!({"redact": {"content": "drop", "keep": [name]}}));
+            prop_assert_eq!((apply(&keep, sp), apply_log(&keep, lg)), all(with(&kept), "", Value::Empty));
         }
 
         /// Why: truncation is a cap that keeps text valid, says what it cut, and cutting again
@@ -1090,6 +1558,45 @@ mod props {
         assert!(!format!("{:?}", out.scope.attributes).contains("a@b.io"));
     }
 
+    /// Why (found by the `redact` fuzz target): hiding one match can expose another. Here taking the
+    /// address out joins up a phone number, after `phone` had its turn. It must not reach the
+    /// destination, and redacting twice must change nothing, whatever hides it.
+    #[test]
+    fn a_match_another_pattern_exposes_is_hidden_too() {
+        for with in ["mask", "hash", "remove"] {
+            let p = plan(serde_json::json!({
+                "redact": {"patterns": crate::pii::BUILTINS, "with": with, "key": "k"}}));
+            for t in ["(415)10.0.0.1 555-2671", "444444444444444444444::b@\n'z@5"] {
+                let out = apply(&p, span(vec![("a".into(), s(t))], vec![]));
+                assert_ne!(out.attributes[0].1, s("(415) 555-2671"), "{with}");
+                assert_eq!(apply(&p, out.clone()), out, "{with}: idempotent");
+            }
+        }
+    }
+
+    /// Why: text nested so that each removal joins up the next match must neither leave one
+    /// behind nor cost a pass per level (a megabyte of it would hold a core for minutes). And a
+    /// custom pattern that matches a hash label must not hash its own labels over and over.
+    #[test]
+    fn exposing_match_after_match_is_bounded() {
+        let mut t = String::from("x");
+        for _ in 0..5_000 {
+            t = format!("(a@b{t}.io415) 555-2671");
+        }
+        let p = plan(
+            serde_json::json!({"redact": {"patterns": crate::pii::BUILTINS, "with": "remove"}}),
+        );
+        let out = apply(&p, span(vec![("a".into(), s(&t))], vec![]));
+        assert_eq!(out.attributes[0].1, s(crate::pii::MASK));
+
+        let p = plan(
+            serde_json::json!({"redact": {"patterns": ["[0-9]+"], "with": "hash", "key": "k"}}),
+        );
+        let out = apply(&p, span(vec![("a".into(), s("id 42"))], vec![]));
+        let once = format!("id [HASH:{}]", crate::pii::hashed(b"k", "42"));
+        assert_eq!(out.attributes[0].1, s(&once));
+    }
+
     /// Why (review of #979): the patterns are checked one by one at start, so they are applied
     /// one by one: joined, two that each fit regex's size limit can overflow it, and the worker
     /// panicked at its first span.
@@ -1207,51 +1714,54 @@ mod props {
         );
     }
 
-    /// Why: content drop covers every convention's prompts, completions, tool content and error
-    /// text (the privacy mode promise), on spans, their events and log records, and keeps what
-    /// is not content (model, tokens, mime types, tool names, error types). The names are
-    /// copied here by hand, not read from `CONTENT`, so a key taken out of the list fails.
+    /// Why: content drop covers what the captured fixtures do not hold (tools, retrieval, errors,
+    /// free metadata) in every convention, and keeps what says which call it was.
     #[test]
     fn content_drop_covers_every_convention() {
-        let anywhere = [
-            // GenAI semconv, and its older shapes
+        // (each known field of content, from the SDKs' sources and docs)
+        let content = [
+            "gen_ai.prompt.0.content",
+            "gen_ai.completion.1.role",
+            "gen_ai.tool.call.arguments",
+            "gen_ai.tool.call.result",
+            "gen_ai.retrieval.documents",
+            "llm.prompts.0.prompt.text",
+            "llm.tools.0.tool.json_schema",
+            "tool.parameters",
+            "ai.toolCall.args",
+            "ai.toolCall.result",
+            "langfuse.trace.input",
+            "langfuse.observation.status_message",
+            "traceloop.entity.input",
+            "tool_arguments",
+            "tool_response",
+            "error",
+            "exception.message",
+            "exception.stacktrace",
             "gen_ai.input.messages",
             "gen_ai.output.messages",
             "gen_ai.system_instructions",
             "gen_ai.tool.definitions",
             "gen_ai.tool.description",
-            "gen_ai.tool.call.arguments",
-            "gen_ai.tool.call.result",
-            "gen_ai.prompt.0.content",
-            "gen_ai.completion.1.role",
             "gen_ai.retrieval.query.text",
-            "gen_ai.retrieval.documents",
             "gen_ai.evaluation.explanation",
             "error.message",
             "error_message",
-            "exception.message",
-            "exception.stacktrace",
-            // OpenInference
             "input.value",
             "output.value",
             "llm.input_messages.0.message.content",
             "llm.output_messages.0.message.content",
-            "llm.prompts.0.prompt.text",
             "llm.invocation_parameters",
             "llm.function_call",
-            "llm.tools.0.tool.json_schema",
             "llm.prompt_template.template",
             "llm.prompt_template.variables",
             "tool.description",
-            "tool.parameters",
             "retrieval.documents.0.document.content",
             "reranker.query",
             "reranker.input_documents.0.document.content",
             "reranker.output_documents.0.document.content",
             "embedding.embeddings.0.embedding.text",
-            // OpenLLMetry
             "llm.request.functions.0.parameters",
-            "traceloop.entity.input",
             "traceloop.entity.output",
             "traceloop.prompt.template",
             "traceloop.prompt.template_variables.city",
@@ -1268,36 +1778,25 @@ mod props {
             "crewai.task.result",
             "crewai.task.description",
             "crewai.task.expected_output",
-            // Vercel AI SDK
             "ai.prompt",
             "ai.prompt.messages",
             "ai.response.text",
             "ai.response.object",
             "ai.response.toolCalls",
             "ai.response.reasoning",
-            "ai.toolCall.args",
-            "ai.toolCall.result",
             "ai.value",
             "ai.values",
-            // Langfuse
             "langfuse.observation.input",
             "langfuse.observation.output",
-            "langfuse.observation.status_message",
-            "langfuse.trace.input",
             "langfuse.trace.output",
-            // Pydantic AI, Logfire
             "all_messages_events",
             "events",
             "model_request_parameters",
             "pydantic_ai.all_messages",
             "final_result",
-            "tool_arguments",
-            "tool_response",
             "request_data",
             "response_data",
-            // Strands
             "tool.result",
-            // Claude Code
             "user_prompt",
             "new_context",
             "system_reminders",
@@ -1307,9 +1806,6 @@ mod props {
             "tool_input",
             "full_command",
             "bash_command",
-        ];
-        // content only as an event's or a log record's (Claude Code, Gemini CLI)
-        let records = [
             "content",
             "message",
             "body",
@@ -1318,7 +1814,6 @@ mod props {
             "prompt_text",
             "response",
             "tool_parameters",
-            "error",
             "output",
             "diff",
             "function_args",
@@ -1326,67 +1821,247 @@ mod props {
             "response_text",
             "reasoning",
             "reason",
+            // (and one nobody has listed)
+            "acme.tool.result",
         ];
-        let keep = [
+        let unknown = [
+            "gen_ai.request.stop_sequences",
+            "tag.tags",
+            "metadata",
+            "ai.telemetry.metadata.note",
+            "langfuse.trace.tags",
+            "traceloop.association.properties.note",
+            "logfire.msg",
+            "file_path",
+            "url.full",
+            "http.request.header.cookie",
+            "db.query.text",
+            "process.command_line",
+            "gen_ai.system.note",
+            "services",
+        ];
+        let kept = [
             "gen_ai.request.model",
-            "gen_ai.usage.input_tokens",
-            "input.mime_type",
+            "gen_ai.tool.call.id",
             "llm.model_name",
-            "llm.prompt_template.version",
+            "input.mime_type",
             "ai.response.model",
-            "ai.usage.promptTokens",
-            "gen_ai.promptly",
             "ai.toolCall.name",
-            "gen_ai.tool.name",
+            "traceloop.entity.name",
+            "exception.type",
+            "error.type",
+            "service.name",
+            // (LangSmith and Weave nest and group by these)
+            "langsmith.span.kind",
+            "langsmith.span.dotted_order",
+            "langsmith.trace.session_id",
+            "wandb.thread_id",
+            "llm.prompt_template.version",
             "tool.name",
             "tool_name",
             "function_name",
             "event.name",
-            "exception.type",
-            "error.type",
         ];
-        let kvs = |ks: &[&[&str]]| -> Vec<(String, Value)> {
-            ks.concat()
-                .iter()
-                .map(|k| (k.to_string(), s("secret")))
-                .collect()
+        let left = |names: &[&str], v: Value| {
+            let named = names.iter().map(|k| (k.to_string(), v.clone())).collect();
+            let drop = plan(serde_json::json!({"redact": {"content": "drop"}}));
+            let out = apply(&drop, span(named, vec![])).attributes;
+            out.into_iter().map(|(k, _)| k).collect::<Vec<_>>()
         };
-        let p = plan(serde_json::json!({"redact": {"content": "drop"}}));
-        let mut sp = span(kvs(&[&anywhere, &keep]), vec![]);
-        sp.status_code = 2;
-        sp.status_message = "secret".into();
-        sp.events = vec![otlp::Event {
-            time_ns: 1,
-            name: "exception".into(),
-            attributes: kvs(&[&anywhere, &records, &keep]),
-        }];
-        let out = apply(&p, sp);
-        let names = |kv: &[(String, Value)]| kv.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>();
-        assert_eq!(names(&out.attributes), keep);
-        assert_eq!(names(&out.events[0].attributes), keep);
-        assert_eq!((out.status_code, out.status_message.as_str()), (2, ""));
-        let lg = Log {
-            attributes: kvs(&[&anywhere, &records, &keep]),
-            ..Log::default()
-        };
-        assert_eq!(names(&apply_log(&p, lg).attributes), keep);
+        assert_eq!(
+            left(&[&content[..], &unknown, &kept].concat(), s("text")),
+            kept
+        );
+        // (a tool may return a bare number or a yes, while counts, costs and times are what a
+        // destination without content is for)
+        let numbers = [
+            "gen_ai.usage.input_tokens",
+            "gen_ai.usage.output_tokens",
+            "llm.token_count.prompt",
+            "llm.token_count.completion",
+            "llm.token_count.prompt_details.cache_read",
+            "llm.cost.prompt",
+            "ai.usage.promptTokens",
+            "http.response.body.size",
+            "duration_ms",
+            "app.retries",
+        ];
+        for v in [Value::Int(184250), Value::Double(0.5), Value::Bool(true)] {
+            assert_eq!(left(&[&content[..], &numbers].concat(), v), numbers);
+        }
     }
 
-    /// Why: an operator checks what content drop removes in `docs/routing.md`, so its row names
-    /// every key in full; a key added here and not there fails.
+    /// Why: OpenLLMetry names a CrewAI task's span after its description and Logfire's logging
+    /// handler after the message, while `chat gpt-4o` is how a person finds a call in a trace.
     #[test]
-    fn the_routing_docs_name_every_content_key() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/routing.md");
-        let docs = std::fs::read_to_string(path).unwrap();
-        let row = (docs.lines())
-            .find(|l| l.starts_with("| `redact.content: drop`"))
-            .unwrap();
-        for k in CONTENT.iter().chain(EVENT_CONTENT) {
-            assert!(
-                row.contains(&format!("`{k}`")),
-                "docs/routing.md does not name `{k}`"
-            );
+    fn content_drop_keeps_of_a_name_what_is_known() {
+        let kept = |k: &str, v: &str| (k.to_string(), s(v));
+        let attrs = vec![
+            kept("gen_ai.request.model", "gpt-4o"),
+            kept("gen_ai.agent.name", "Support Agent"),
+            kept("http.route", "/orders/{id}"),
+            kept("note", "Jane"),
+        ];
+        let named = |redact: serde_json::Value, name: &str| {
+            let p = plan(serde_json::json!({ "redact": redact }));
+            let mut sp = span(attrs.clone(), vec![]);
+            sp.name = name.into();
+            sp.events = vec![otlp::Event {
+                name: name.into(),
+                ..Default::default()
+            }];
+            let lg = Log {
+                event_name: name.into(),
+                attributes: attrs.clone(),
+                ..Log::default()
+            };
+            let out = apply(&p, sp);
+            assert_eq!(out.events[0].name, out.name);
+            assert_eq!(apply_log(&p, lg).event_name, out.name);
+            assert_eq!(apply(&p, out.clone()), out);
+            out.name
+        };
+        let drop = || serde_json::json!({"content": "drop"});
+        for name in [
+            "",
+            "chat",
+            "chat gpt-4o",
+            "invoke_agent Support Agent",
+            "Support Agent",
+            "GET /orders/{id}",
+            "ai.generateText.doGenerate",
+            "claude_code.tool",
+            "/orders/[id]",
+            "[EMAIL:ab12cd34c6d70877]",
+        ] {
+            assert_eq!(named(drop(), name), name);
         }
+        for (name, left) in [
+            ("Write to jane@x.example.task", "Write [REDACTED]"),
+            ("chat Jane", "chat [REDACTED]"),
+            ("fetch GET https://x.example/?q=Jane", "fetch [REDACTED]"),
+            ("jane@x.example", "[REDACTED]"),
+            ("https://x.example/?q=Jane", "[REDACTED]"),
+            ("Schreib\u{a0}an\u{a0}Jane", "[REDACTED]"),
+            ("\u{7d66}\u{5979}\u{5beb}\u{4fe1}", "[REDACTED]"),
+        ] {
+            assert_eq!(named(drop(), name), left);
+        }
+        let keep = serde_json::json!({"content": "drop", "keep": ["name"]});
+        assert_eq!(named(keep, "Write to Jane"), "Write to Jane");
+        assert_eq!(
+            named(serde_json::json!({}), "Write to Jane"),
+            "Write to Jane"
+        );
+    }
+
+    /// Why: Langfuse's trace takes the root span's name and OpenLLMetry's entity its task's, so what
+    /// is masked in one place must not arrive in, or be let through by, the other.
+    #[test]
+    fn content_drop_keeps_of_an_attribute_that_is_a_name_what_is_known() {
+        let named = |redact: serde_json::Value, name: &str| {
+            let names = NAMES.map(|k| (k.to_string(), s(name)));
+            let model = ("gen_ai.request.model".to_string(), s("gpt-4o"));
+            let mut sp = span([&names[..], &[model]].concat(), vec![]);
+            sp.name = name.into();
+            let lg = Log {
+                attributes: sp.attributes.clone(),
+                ..Log::default()
+            };
+            let p = plan(serde_json::json!({ "redact": redact }));
+            let out = apply(&p, sp);
+            assert_eq!(apply_log(&p, lg).attributes, out.attributes);
+            assert_eq!(apply(&p, out.clone()), out);
+            let of = |(_, v): &(String, Value)| normalize::text(v).unwrap();
+            let mut all: Vec<_> = out.attributes[..NAMES.len()].iter().map(of).collect();
+            all.push(out.name);
+            all.dedup();
+            all.join(", ")
+        };
+        let drop = serde_json::json!({"content": "drop"});
+        assert_eq!(named(drop.clone(), "Write to Jane"), "Write [REDACTED]");
+        for name in ["chat gpt-4o", "joke_creation.task"] {
+            assert_eq!(named(drop.clone(), name), name);
+        }
+        let keep =
+            serde_json::json!({"content": "drop", "keep": ["*name", "traceloop.entity.path"]});
+        assert_eq!(named(keep, "Write to Jane"), "Write to Jane");
+    }
+
+    /// Why: a resource describes a deployment, so it stays, but `claude -p "..."` puts a prompt
+    /// in the command line that OpenTelemetry's process detector reports.
+    #[test]
+    fn content_drop_keeps_the_resource_but_not_a_command_line() {
+        let resource = [
+            "service.name",
+            "team",
+            "process.command",
+            "process.command_args",
+            "process.command_line",
+            "process.title",
+            "process.runtime.name",
+            "container.command_line",
+            "gen_ai.prompt",
+            "input.value",
+        ]
+        .map(|k| (k.to_string(), s("text")))
+        .to_vec();
+        let left = |redact: serde_json::Value| {
+            let p = plan(serde_json::json!({ "redact": redact }));
+            let lg = Log {
+                resource: resource.clone().into(),
+                ..Log::default()
+            };
+            let out = apply(&p, span(vec![], resource.clone())).resource;
+            assert_eq!(out, apply_log(&p, lg).resource);
+            (out.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>()).join(",")
+        };
+        assert_eq!(
+            left(serde_json::json!({"content": "drop"})),
+            "service.name,team,process.runtime.name"
+        );
+        assert_eq!(
+            left(serde_json::json!({"content": "drop", "keep": ["process.title"]})),
+            "service.name,team,process.title,process.runtime.name"
+        );
+    }
+
+    /// Why: what a transform adds is the operator's, not the call's, so it is there after a
+    /// content drop; the cost is worked out from the span as received; and a new name does not
+    /// carry an unknown attribute through, nor `keep` one that `attributes` removes.
+    #[test]
+    fn a_content_drop_comes_before_what_the_transform_adds() {
+        let mut p = plan(serde_json::json!({
+            "redact": {"content": "drop", "keep": ["app.*"], "attributes": ["app.secret"]},
+            "set": {"env": "prod"},
+            "rename": {"note": "gen_ai.request.model", "app.team": "team"},
+            "enrich": {"cost": true, "tenant": "acme"},
+        }));
+        p.prices = Some(Arc::new(Prices::builtin().clone()));
+        let text = |k: &str, v: &str| (k.to_string(), s(v));
+        let out = apply(
+            &p,
+            span(
+                vec![
+                    text("note", "Jane"),
+                    text("app.team", "search"),
+                    text("app.secret", "Jane"),
+                    text("gen_ai.response.model", "gpt-4o"),
+                    text("gen_ai.usage.input_tokens", "1000000"),
+                ],
+                vec![],
+            ),
+        );
+        assert_eq!(
+            out.attributes,
+            [
+                text("team", "search"),
+                text("gen_ai.response.model", "gpt-4o"),
+                text("env", "prod"),
+                ("gen_ai.usage.cost".into(), Value::Double(2.5)),
+                text("router.tenant", "acme"),
+            ]
+        );
     }
 
     /// Why: cost, tenant and route are added where the span says none, and a stated cost stays.
@@ -1435,7 +2110,7 @@ mod props {
     #[test]
     fn log_records_get_the_plans_redaction_and_content_drop() {
         let pl = plan(serde_json::json!({"redact": {
-            "patterns": ["email"], "content": "drop", "attributes": ["user.email"], "with": "hash", "key": "k"
+            "patterns": ["email"], "content": "drop", "keep": ["note", "user.*"], "attributes": ["user.email"], "with": "hash", "key": "k"
         }}));
         let l = Log {
             body: Value::Str("mail me@x.io".into()),
@@ -1493,6 +2168,7 @@ mod props {
             serde_json::json!({"encrypt": {"fields": [], "key": key}}),
             serde_json::json!({"truncate": {"max_bytes": 0}}),
             serde_json::json!({"set": {"a": [1]}}),
+            serde_json::json!({"redact": {"keep": ["a"]}}),
         ] {
             assert!(check("t", &t(bad.clone())).is_err(), "{bad}");
         }
@@ -1569,8 +2245,8 @@ mod props {
         assert_eq!(p.patterns.len(), 1, "the same pattern once");
         p.merge(mask.clone()).unwrap();
         assert_eq!(
-            (p.hash_key.clone(), p.with, p.drop_content),
-            (None, With::Mask, true)
+            (p.hash_key.clone(), p.with, p.drop_content.clone()),
+            (None, With::Mask, Some([].into()))
         );
         p.merge(remove).unwrap();
         assert_eq!(p.with, With::Remove);
@@ -1593,6 +2269,18 @@ mod props {
             (m.include_only, m.truncate),
             (Some(["b".to_string()].into()), Some(4))
         );
+        let drop =
+            |keep: &[&str]| plan(serde_json::json!({"redact": {"content": "drop", "keep": keep}}));
+        let mut m = Plan::default();
+        m.merge(drop(&["a", "b"])).unwrap();
+        m.merge(hash.clone()).unwrap();
+        assert_eq!(
+            m.drop_content,
+            Some(["a".to_string(), "b".to_string()].into()),
+            "one that drops nothing asks nothing"
+        );
+        m.merge(drop(&["b", "c"])).unwrap();
+        assert_eq!(m.drop_content, Some(["b".to_string()].into()), "both do");
         let k = |b: u8| {
             plan(serde_json::json!({"encrypt": {"fields": ["a"], "key": STANDARD.encode([b; 32])}}))
         };

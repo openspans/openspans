@@ -6,6 +6,16 @@ description: See OpenSpans route traces in one command, put it in front of your 
 This page takes you from nothing to a router you configure, in four steps. You need Docker for
 steps 1 and 2; step 3 works with the binary too.
 
+## See what your agent sends
+
+```bash
+npx openspans doctor     # or: uvx openspans doctor
+```
+
+`doctor` receives OTLP on `127.0.0.1:4318` and `:4317`. Point your agent at it, press Ctrl-C, and it
+reports the calls it saw, their cost, and which fields carry prompts or personal data. It never
+prints a value and sends nothing on. See the [CLI reference](/docs/reference/cli/).
+
 ## 1. See it work (Compose demo)
 
 The demo starts OpenSpans with three destinations (Jaeger, Arize Phoenix and an OpenTelemetry
@@ -38,7 +48,7 @@ docker run --rm -p 4318:4318 -p 4317:4317 -p 8888:8888 -p 9464:9464 \
   --add-host=host.docker.internal:host-gateway \
   -e OPENSPANS_DESTINATIONS=collector=http://host.docker.internal:4319 \
   -e OPENSPANS_KEY \
-  get.openspans.com/openspans/openspans:1.0.0
+  get.openspans.com/openspans/openspans:1.2.1
 ```
 
 A base URL such as `http://jaeger:4318` gets `/v1/traces` appended. The key must be at least 16
@@ -91,7 +101,7 @@ In Docker, mount the file at `/etc/openspans/config.yaml`, the default path:
 ```bash
 docker run --rm -p 4318:4318 -p 4317:4317 -p 8888:8888 -p 9464:9464 \
   -v "$PWD/config.yaml:/etc/openspans/config.yaml:ro" \
-  get.openspans.com/openspans/openspans:1.0.0
+  get.openspans.com/openspans/openspans:1.2.1
 ```
 
 :::note
@@ -125,7 +135,7 @@ destinations:
 transforms:
   pii:
     redact:
-      patterns: [email, phone, credit_card, ssn, api_key, jwt]
+      patterns: [email, phone, credit_card, ssn, api_key, jwt, private_key, secret, url_password]
       with: hash                               # stable hashes keep joins working
       key: ${env:PII_KEY}
     user_identity: drop

@@ -1105,8 +1105,11 @@ mod tests {
         let got = r.route(&sp);
         assert_eq!(names(&got), ["a", "b"]);
         let (a, b) = (&got.sends[0].1, &got.sends[1].1);
-        assert!(!a.drop_content && a.patterns.len() == 1);
-        assert!(b.drop_content && b.patterns.len() == 1, "b gets both");
+        assert!(a.drop_content.is_none() && a.patterns.len() == 1);
+        assert!(
+            b.drop_content.is_some() && b.patterns.len() == 1,
+            "b gets both"
+        );
         assert!(!got.unrouted && got.sampled_out.is_empty());
     }
 
@@ -1117,7 +1120,7 @@ mod tests {
             "routes": [{"name": "r", "to": ["a", "b"], "transforms": ["nocontent"]}],
             "default": {"to": ["b", "c"], "transforms": ["pii"]}
         }));
-        let hides = |d| (r.hides(d).drop_content, r.hides(d).patterns.len());
+        let hides = |d| (r.hides(d).drop_content.is_some(), r.hides(d).patterns.len());
         assert_eq!(
             ["a", "b", "c"].map(hides),
             [(true, 0), (true, 1), (false, 1)]

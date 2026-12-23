@@ -13,7 +13,7 @@ received. So the internal copy can stay whole while a third-party tool sees hash
 transforms:
   pii:
     redact:
-      patterns: [email, phone, credit_card, ssn, iban, ip, api_key, jwt]
+      patterns: [email, phone, credit_card, ssn, iban, ip, api_key, jwt, private_key, secret, url_password]
       with: hash
       key: ${secret:pii_key}
     user_identity: drop # removes user.* and enduser.*
@@ -37,15 +37,46 @@ string (a message body) is searched like any string.
 | `remove` | nothing                                                                                                             |
 
 The built-in patterns are `email`, `phone`, `credit_card` (Luhn-checked), `ssn`, `iban` (mod 97),
-`ip`, `api_key` (OpenAI, Anthropic, AWS, GitHub, Slack and Google key shapes) and `jwt`. Add your own
-as a regex or `{ name, pattern }`, and exempt matches with `allow: [regex]`. The full table is in
+`ip`, `api_key` (OpenAI, Anthropic, AWS, GitHub, GitLab, Slack, Google, Stripe, Hugging Face and
+other key shapes), `jwt`, `private_key`, `secret`, `url_password` and `home_path`. Add your own as a regex or `{ name, pattern }`, and exempt matches with `allow: [regex]`. The full table is in
 [Transforms and redaction](/docs/reference/transforms/#pii-patterns).
 
 :::caution[Patterns are a safety net]
 They find what looks like an email or a card number, and miss what is written another way: names,
-postal addresses, a card number spelled out in words. To keep content away from a destination,
+postal addresses, company names you have not listed, a password told in a sentence. To keep content away from a destination,
 drop it.
 :::
+
+## Clean up what a coding agent read
+
+Coding agents record what their tools print: `.env` files, connection strings, headers, paths. These
+patterns are for that:
+
+```yaml
+transforms:
+  agent:
+    redact:
+      patterns:
+        - api_key
+        - private_key # PEM blocks, cut short or whole
+        - secret # DB_PASSWORD=…, "apiKey": "…", --password …, Authorization: …
+        - url_password # postgres://app:…@db
+        - home_path # /home/…, /Users/…
+        - { name: customer, pattern: "(?i)\\b(acme|globex)\\b" } # yours to list
+```
+
+`secret`, `url_password` and `home_path` hide the value and keep what is around it, so a trace still
+reads:
+`DB_PASSWORD=[REDACTED]`, `postgres://app:[REDACTED]@db/app`, `/home/[REDACTED]/app`. `secret` also
+hides the whole value of an attribute whose name says what it is, such as `db.password`.
+
+An agent often reads a password and then repeats it: `I'll log in with hunter2x`. Once `secret` or
+`url_password` has found a value, it is hidden everywhere else in the same span or log record too, if
+it has 8 characters or more with a letter and a digit. Another span that repeats it with nothing to
+say what it is still holds it.
+
+Claude Code sends its content as log records: set `logs: true` on the destination, and the same
+patterns apply to them.
 
 ## Drop prompts and completions
 
@@ -55,23 +86,28 @@ transforms:
     redact: { content: drop }
 ```
 
-This removes the content fields of every convention it knows (GenAI, OpenInference, OpenLLMetry,
-Langfuse, Vercel AI SDK, Pydantic AI, Logfire, Strands, CrewAI, Claude Code, Gemini CLI) from spans,
-their events and log records: messages, instructions, tools' definitions, arguments and results,
-retrieved documents. It also removes error text (exception messages and stack traces, the span's
-status message), since an error often quotes what failed, and blanks log record bodies on a
-`logs: true` destination. Model, token counts, timing, cost, tool names, the status code and the
-error type stay, so the destination can still chart usage, latency and errors, and a chat alert
-still names the error type. The full list is in the
-[transforms reference](/docs/reference/transforms/).
+This keeps only what is known not to be content: numbers and booleans (tokens, cost, timing),
+and the text of known names (model, provider, operation, ids, finish reasons, agent and tool names,
+error type, service and host) in every convention OpenSpans reads. Everything else goes from the
+span, its events, links and scope, whether or not we have heard of the field: prompts, answers, tool
+arguments and results, documents, error messages and stack traces. The status message goes too, and
+so do log record bodies on a `logs: true` destination.
 
-Transforms merge per destination and the strictest wins, so a second route to the same destination
-cannot bring the error messages back. To send them to an error tracker, make it a destination of its
-own.
+Your own string attributes go as well. List the ones the destination needs, by name or glob:
 
-It is a denylist: a field it does not know, a new SDK version's or your own, stays. Remove those by
-name with `redact.attributes: [my.prompt.*]`. Where content must never leave, keep only what you
-list with `include_only`.
+```yaml
+transforms:
+  no-content:
+    redact: { content: drop, keep: [team, app.*] }
+```
+
+[Transforms and redaction](/docs/reference/transforms/#what-content-drop-keeps) says what stays. Of a
+span's or event's name the first word stays, and the rest only where it is metadata too
+(`chat gpt-4o`).
+
+A chat alert still names the error type. Transforms merge per destination and the strictest wins, so
+a second route to the same destination cannot bring the error messages back. To send them to an error
+tracker, make it a destination of its own.
 
 ## Keep only what you list
 
@@ -112,8 +148,8 @@ openspans test --config config.yaml span.json
 - Redaction leaves **no match behind** in any field a destination receives, including the encoded
   body. This is property-tested and has an acceptance scenario.
 - When several routes send one span to one destination, their transforms **merge**, strictest
-  first: content drops if any drops, patterns and attributes are unioned, `remove` beats `mask`
-  beats `hash`, `include_only` is the intersection.
+  first: content drops if any drops, `keep` is what all that drop it list, patterns and attributes
+  are unioned, `remove` beats `mask` beats `hash`, `include_only` is the intersection.
 - Two transforms that hash (or encrypt) with **different keys** for one destination are refused at
   load: pick one key.
 - The order inside one transform is fixed: `include_only`, deletions, `rename`, `set`, enrichment,

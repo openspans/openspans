@@ -5,6 +5,128 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-23
+
+### Fixed
+
+- `ip` took paths in code for IPv6 addresses (`StatusCode::FORBIDDEN` became
+  `StatusCo[REDACTED]ORBIDDEN`), and `phone` took a diff's line numbers (`@@ -656,7 +656,18 @@`) and
+  sizes (`+1000k`) for phone numbers. An address now stands on its own, and a phone number has 7
+  digits or more.
+- `ip` left most of an IPv4 address written as IPv6, as Node's servers log one:
+  `::ffff:203.0.113.9` became `[REDACTED].0.113.9`. It now goes whole.
+- `openspans doctor … | head` ended in a panic (`failed printing to stdout: Broken pipe`), and so did
+  `presets`, `test`, `check` and `version`: a reader that leaves early now ends them quietly, with
+  the exit code they would have had. `run` is unchanged.
+
+## [1.2.0] - 2026-12-23
+
+### Added
+
+- `npx openspans` and `uvx openspans` run it with nothing to install, on Linux and macOS.
+- Redaction patterns for what coding agents leak: `private_key` (PEM blocks, cut short or whole),
+  `secret` (a value after a name such as `DB_PASSWORD=`, a flag, a header or `-u user:`, and the
+  whole value of an attribute named like one, such as `db.password`), `url_password` and
+  `home_path`. The last three hide the value and keep the text around it. **Upgrade note:** these
+  four names used to be read as regexes matching those words; write `{name: x, pattern: secret}`
+  for that.
+- A secret that `secret` or `url_password` finds in one place is hidden everywhere else in the same
+  span or log record, with the same hash: an agent that reads `DB_PASSWORD=…` and then repeats it in a
+  sentence no longer gives it away. Only for values of 8 characters or more with a letter and a digit.
+- `secret` also reads a name before its value (`{"name": "DB_PASSWORD", "value": "…"}`, YAML, XML),
+  `.netrc`, npm's and Docker's `auth`, `mysql -p…`, `sshpass -p …`, signed links (`X-Amz-Signature`,
+  `sig=`) and more names (`Pwd`, `AccountKey`, `ENCRYPTION_KEY`, …).
+- `api_key` also finds xAI, Perplexity, Replicate, Tavily, LangSmith, Databricks, Supabase, Shopify,
+  DigitalOcean, Docker, Linear, Notion, Atlassian, Vault, Doppler, Grafana, New Relic, Sentry, Fly.io,
+  age, Telegram and Discord keys; `jwt` finds a token a tool cut short.
+
+### Fixed
+
+- `map:` keeps a tool call's id as it came. In a message event, one that reads as a number was
+  rewritten (`0e0` became `0.0`), so the result no longer matched its call.
+- The `api_key` pattern also finds GitHub fine-grained, GitLab, Slack app and webhook, Google OAuth,
+  Hugging Face, Groq, npm, PyPI, Stripe, SendGrid and temporary AWS keys. A destination that already
+  uses it has more hidden after the upgrade.
+- Of a transform's patterns, those that know a value by its shape (`private_key`, `api_key`, `jwt`)
+  run first, then those that know it by the text around it, then the rest, whatever order they are
+  written in: `email` can no longer take the middle out of a password and leave its end.
+- `home_path` leaves accounts that are nobody's name (`/home/runner`, `/home/ubuntu`,
+  `/Users/Shared`, …).
+- Every built-in pattern missed a match right after a line break written as `\n` (tool output kept as
+  JSON in a string) or a terminal's colour: a key, a card number or an SSN at the start of a line
+  passed whole. `email` took the `n` for a letter of the address and left a `\` behind, so the text
+  was no longer JSON.
+- `credit_card` missed a card with other digits beside it (`4111111111111111 12/27`), and took the
+  digits after a decimal point for one (`0.4111111111111111`: one in ten long decimals).
+- A number hidden in JSON text left no JSON (`{"card":[REDACTED]}`): it is now a string.
+- `credit_card` no longer takes a time in milliseconds, microseconds or nanoseconds for a card.
+- A private key that a diff removes (`-` before each line) is hidden, and so is the secret after an
+  `Authorization` scheme of a vendor's own (`DeepL-Auth-Key …`).
+- `secret` leaves a variable named like a secret (`api_key=api_key`, `req.body.password`), and `home_path`
+  no longer breaks JSON after a bare `C:\Users\`.
+- A redaction label whose hash is all digits could pass for a card number and be hashed again by
+  `credit_card`, which broke joins on it.
+- The docs site's install commands named image 1.0.0, which has neither of the redaction fixes
+  since. They now follow each release.
+
+## [1.1.0] - 2026-12-22
+
+### Security
+
+- `redact.patterns` could leave a match behind when hiding one exposed another: with `credit_card`
+  and `ip`, `444444444444444444444::b` came out as a 17-digit number that passes for a card, next to
+  the hidden address. The built-in patterns now run again until none finds more; text still not
+  settled after 8 passes is masked whole.
+
+### Added
+
+- `openspans doctor`: point your agent at it (or give it an OTLP/JSON file) and it reports the
+  model and tool calls, tokens and cost, and which fields carry prompts or personal data, without
+  ever printing a value.
+- macOS binaries (Intel and Apple silicon) in every release, with every destination but NATS.
+
+### Changed
+
+- **`redact.content: drop` keeps only what is known not to be content**, instead of removing the
+  content fields we know of, so what a new SDK version adds cannot get through. Known metadata stays
+  (model, tokens, cost, ids, agent and tool names, error type), with the numbers and booleans that
+  are not under a content field's name, and everything else goes. Of a span's name the first word
+  stays, and the rest where it is metadata too (`chat gpt-4o`): some SDKs write a task or a log
+  message there. **Upgrade note:** your own string attributes, tags and metadata maps are now dropped
+  too; list the ones a destination needs in the new `redact.keep: [team, app.*]`, with `name` for
+  span names as they are. See
+  [what `content: drop` keeps](docs/routing.md#what-content-drop-keeps).
+- Claude Code and the Claude Agent SDK: the documented setup sends traces (a span per model request
+  and tool call), so their calls route, transform and cost like any other agent's. It used to send
+  metrics, which the router refuses.
+- An OTLP metrics export is still refused, and the answer now says which setting stops it.
+- Price table refreshed (2026-12). Models the vendors no longer price (Claude 3.x, Gemini 1.5,
+  `deepseek-chat`, `deepseek-reasoner`, `mistral-medium`, `codestral`, `open-mistral-nemo`) have no
+  built-in price: add them to `routing.prices` if you still need one.
+- `routing.prices` entries take optional `cache_read` and `cache_write`.
+
+### Fixed
+
+- `map:` keeps tool calls. A mapping used to delete the tool calls and tool results of a trace that
+  was not already in the destination's dialect; now it writes their ids, names, arguments and
+  results in that dialect. A tool span's arguments and result become its input and output in
+  `openinference` and `langfuse`, and a message's other parts go along as JSON.
+- `map:` removes only what it wrote again. An input that holds more than its messages (an agent's
+  state, a whole request) stays, and so does a second list that says something the first does not.
+- `genai.has_content` is true for an input or output that is data (a structured answer), and false
+  for a span whose SDK sent its messages without their content.
+- Cost: cached input tokens are priced at cache rates instead of as fresh input, and a model the
+  price table does not list has no cost instead of an older model's (`gpt-5.9` was billed as
+  `gpt-5`) or, unless `routing.prices` has it, the requested model's. Built-in names now match
+  exactly or with a version or date suffix, Llama names with any suffix; `routing.prices` keys are
+  still prefixes.
+- More cached tokens than input tokens (older Strands versions, for Anthropic) means the input count
+  leaves them out: they are added to it.
+- Claude Code's `cost_usd` is read as the call's stated cost.
+- Langfuse `usage_details` cache buckets are now counted in the input tokens.
+- `map` writes the cached tokens under each dialect's own names. For Langfuse they are left out of
+  `input`, as it defines it.
+
 ## [1.0.2] - 2026-12-22
 
 ### Security

@@ -2,6 +2,7 @@
 
 **Status: phases 0 to 2 are built; phase 3 is partly built. 1.0.0 is released.** Written 2026-12-16.
 Not built yet: `trace_scope: trace` and tail sampling, the recording proxy receiver, `/v1/metrics`,
+usage from harnesses that report it in log records or metrics (Codex CLI, Gemini CLI, Pi),
 the native-API sinks except `posthog`, the other transports (Pub/Sub, Kinesis, SQS, Event Hubs,
 GCS, Azure Blob, BigQuery), the APISIX JSON-log converter, OTLP/gRPC egress, self-traces and fuzz
 targets.
@@ -32,7 +33,7 @@ What it brings over from our own code:
 |---|---|
 | Real-time fan-out of each span to N destinations | Storing spans anywhere (no DB, no disk queue, no replay) |
 | Per-destination routing rules, sampling, redaction and schema mapping | A trace UI, search, evals or dashboards (the destinations are that) |
-| 25+ destinations at launch: OTLP presets, native APIs and transports | A SaaS control plane (a later product decision, §11 D9) |
+| 25+ destinations at launch: OTLP presets, native APIs and transports | A SaaS control plane (OpenSpans Cloud is a separate product, §11 D9) |
 | OTLP/HTTP, OTLP/gRPC, gateway JSON logs, an optional recording proxy | Durable at-least-once delivery across restarts (that is darkfiber's router, §2.3) |
 | One binary, Docker, Compose, Kubernetes (manifests and a Helm chart) | Anything that needs a backend service to run |
 
@@ -161,7 +162,7 @@ have darkfiber's OTLP door as one of its destinations, for teams that want durab
 |---|---|---|
 | `otlp` | `Span`/`Log`/`Value`, decode (protobuf, JSON), encode (protobuf, JSON), encodings, bounds | darkfiber `crates/otlp` (pure part) + #979's encoder + deltapack's decompress |
 | `router` (lib) | config, normalize, match, sample, transform, map, sinks, queues, metrics | darkfiber #979 `crates/router` (stateless part) |
-| `openspans` (bin) | listeners (HTTP, gRPC, admin, metrics), reload, signals, CLI (`run`, `check`, `test`, `presets`) | deltapack `cli` patterns |
+| `openspans` (bin) | listeners (HTTP, gRPC, admin, metrics), reload, signals, CLI (`run`, `check`, `test`, `doctor`, `presets`) | deltapack `cli` patterns |
 
 Sinks live as modules of `router` (`router::sink::{otlp, webhook, kafka, …}`) behind cargo
 features, so a slim build can drop heavy clients such as Kafka. There is no plugin ABI (YAGNI);
@@ -378,9 +379,9 @@ routing:
 
 | Transform | What |
 |---|---|
-| `redact.content: drop` | drop the content attributes, tool content and error text (`transform::CONTENT`) from spans, events and log records, events' and log records' generic content names (`EVENT_CONTENT`), and the status message; Broadcast's "Privacy Mode" (a denylist: `include_only` is the guarantee) |
+| `redact.content: drop` | keep only known metadata (`transform::METADATA`, plus `redact.keep`) and numbers that are not content, so an unknown field cannot leak; Broadcast's "Privacy Mode" |
 | `redact.attributes` | drop by name or glob, from span, events, links and resource |
-| `redact.patterns` + `with` | built-ins: `email`, `phone`, `credit_card` (Luhn-checked), `ssn`, `iban`, `ip`, `api_key` (`sk-…`, `AKIA…`, `ghp_…`, …), `jwt`; plus custom regex. `mask` (`[REDACTED]`), `hash` (HMAC-SHA256 with a key, so joins still work), `remove` |
+| `redact.patterns` + `with` | built-ins: `email`, `phone`, `credit_card` (Luhn-checked), `ssn`, `iban`, `ip`, `api_key` (`sk-…`, `AKIA…`, `ghp_…`, …), `jwt`, `private_key`, `secret` (a value by its name, flag or header, then everywhere in the same span or record), `url_password`, `home_path`; plus custom regex. `mask` (`[REDACTED]`), `hash` (HMAC-SHA256 with a key, so joins still work), `remove` |
 | `include_only` | an allowlist of attributes (untrace's) |
 | `truncate` | cap any string at N bytes, marking `…[truncated n]` |
 | `set` / `rename` / `delete` | static enrichment, schema touch-ups |
@@ -658,6 +659,8 @@ Built: `posthog`, `clickhouse`, `elasticsearch` / `opensearch`, `s3`. Not built:
 - A per-sink contract test suite in CI against official local images where they exist (Phoenix,
   Langfuse, Jaeger, Tempo, SigNoz, ClickStack, MLflow, OTel Collector, Kafka, NATS, MinIO) and
   recorded fixtures where they do not.
+- Usage from every harness: tokens and cost from the agents that report them in log records or
+  metrics, not spans (Codex CLI, Gemini CLI, Pi), in the same `genai.*` view.
 
 ### Later, only when asked
 
@@ -665,7 +668,6 @@ Built: `posthog`, `clickhouse`, `elasticsearch` / `opensearch`, `s3`. Not built:
 - A config API with write access.
 - An OTTL-like expression language.
 - A WASM transform hook.
-- The SaaS (§11 D9).
 
 ---
 
@@ -681,7 +683,7 @@ Built: `posthog`, `clickhouse`, `elasticsearch` / `opensearch`, `s3`. Not built:
 | D6 | Kafka client and YAML parser crates | `rskafka` (pure Rust, no C build) unless a feature gap appears; YAML via a maintained `serde_yaml` successor, checked at P1.2 |
 | D7 | Which native-API sinks (§8 B) are worth the encoder | Only where the vendor's OTLP door loses information or doesn't exist: decide per vendor at phase 3 with a fixture diff |
 | D8 | Name and license of this repository | `openspans`, Apache-2.0 (as deltapack) |
-| D9 | Is there a hosted version | Not in this plan. If wanted, it is this binary with the multi-tenant ingest keys plus a config API; nothing in phases 0–3 blocks it |
+| D9 | Is there a hosted version | Yes: OpenSpans Cloud (openspans.com/cloud, early access), a separate product outside this repository. The line: what fits in one router's bounded memory stays here, under Apache-2.0 (route budgets, reservoir and adaptive sampling, the planned trace buffer); what needs durable or fleet-wide storage is Cloud (the trace archive and replay, the spend ledger by team, user and model, team budgets that hold across replicas, alerts on them, the export for finance). Cloud reads what this router writes (OTLP, `gen_ai.usage.cost`, `router.tenant`), so a self-hosted router sends it the README's usage copy (an `include_only` allowlist with `enrich.cost`) as one more destination. Nothing that fits here is held back for Cloud |
 
 ## 12. Risks
 

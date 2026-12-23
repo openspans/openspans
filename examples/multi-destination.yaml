@@ -27,7 +27,7 @@ destinations:
 transforms:
   no_content:
     redact:
-      content: drop          # keep model, tokens, timing; drop prompts and completions
+      content: drop          # keep model, tokens, timing, ids; drop all other text
 
 routing:
   routes:

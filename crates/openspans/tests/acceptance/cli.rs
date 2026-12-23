@@ -1,4 +1,5 @@
-//! The command line: `check`, `test`, `presets`, `version`, and the env-only quick start.
+//! The command line: `check`, `test`, `presets`, `version`, a reader that leaves early, and the
+//! env-only quick start.
 use crate::support::*;
 use std::process::Stdio;
 
@@ -77,6 +78,76 @@ async fn check_probe_reaches_each_destination() {
     );
     let (code, _, _) = out(&["check", "--config", bad.to_str().unwrap()], &[]);
     assert_eq!(code, 0, "without --probe nothing is sent");
+}
+
+const ONE_SPAN: &str = r#"{"resourceSpans":[{"scopeSpans":[{"spans":[{"traceId":"01010101010101010101010101010101","spanId":"0101010101010101","name":"s"}]}]}]}"#;
+
+/// A pipe whose reader has already left, as `| head` does once it has its lines.
+fn unread() -> std::io::PipeWriter {
+    std::io::pipe().unwrap().1
+}
+
+/// Why: `openspans doctor … | head -9` ended in a panic. A reader that has what it wanted is no
+/// error: the command says nothing about it and keeps its exit code, a failed probe's included.
+#[test]
+fn a_reader_that_leaves_early_ends_a_printing_command_quietly() {
+    let dir = tempfile::tempdir().unwrap();
+    let span = write(dir.path(), "span.json", ONE_SPAN);
+    let empty = write(dir.path(), "empty.json", "{}");
+    let config = format!(
+        "destinations: {{d: {{url: {}, allow_private: true, retry: {{timeout: 300ms}}}}}}",
+        dead_url()
+    );
+    let config = write(dir.path(), "config.yaml", &config);
+    let [span, empty, config] = [&span, &empty, &config].map(|p| p.to_str().unwrap());
+    let failed = "error: not reachable or not accepted: d\n";
+    for (args, code, says) in [
+        (&["version"][..], 0, ""),
+        (&["presets"], 0, ""),
+        (&["doctor", span], 0, ""),
+        (&["doctor", empty], 0, ""),
+        (&["test", "--config", config, span], 0, ""),
+        (&["check", "--config", config], 0, ""),
+        (&["check", "--probe", "--config", config], 2, failed),
+    ] {
+        let o = binary().args(args).stdout(unread()).output().unwrap();
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert_eq!((o.status.code(), &*err), (Some(code), says), "{args:?}");
+    }
+}
+
+/// Why: only the printing commands end with their reader. A router whose log nobody reads any
+/// more still delivers.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_router_whose_log_reader_left_keeps_delivering() {
+    let a = Destination::start(Answer::Ok).await;
+    let ports = Ports::new();
+    let dir = tempfile::tempdir().unwrap();
+    let config = ports.config(&format!(
+        "destinations: {{a: {{url: {}, allow_private: true}}}}\nrouting: {{default: {{to: [a]}}}}\n",
+        a.url()
+    ));
+    let config = write(dir.path(), "config.yaml", &config);
+    let mut run = tokio::process::Command::from(binary())
+        .args(["run", "--config", config.to_str().unwrap()])
+        .stdout(unread())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let http = reqwest::Client::new();
+    for _ in 0..500 {
+        let post = http
+            .post(format!("http://127.0.0.1:{}/v1/traces", ports.otlp))
+            .header("content-type", "application/json")
+            .body(ONE_SPAN);
+        if post.send().await.is_ok() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    wait_until("the span to arrive", || a.received() == 1).await;
+    assert!(run.try_wait().unwrap().is_none(), "the router ended");
 }
 
 /// `openspans test` gives offline the same answer the running router's `/v1/debug/route` does.

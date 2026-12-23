@@ -42,8 +42,8 @@ the project's benchmark; see [Performance](/docs/operations/performance/) to mea
 
 No. Spans live only in memory until they are delivered. Nothing is written to disk unless you add
 a `file` destination. To keep prompts away from a third party, drop them for that destination with
-`redact: {content: drop}`; it knows each convention's content fields, and `include_only` keeps a
-field it does not know out too.
+`redact: {content: drop}`. It keeps only names known not to hold content, so a field it has never
+heard of goes too.
 
 ## Can I send a vendor's key from the exporter instead of the router?
 
@@ -89,4 +89,5 @@ Apache-2.0. OpenSpans is built by [Aperiodic](https://aperiodic.io).
 ## Is there a hosted version?
 
 Yes, in early access. [OpenSpans Cloud](https://openspans.com/cloud) runs OpenSpans for you, in the
-EU or in your own cloud account, and adds a durable trace archive you can replay into a new tool.
+EU or the US (you choose) or in your own cloud account, and adds a durable trace archive you can
+replay into a new tool and spend by team, user and model.

@@ -29,6 +29,7 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="#works-with">Integrations</a> ·
   <a href="#configure">Configure</a> ·
+  <a href="#know-what-your-agents-cost">Costs</a> ·
   <a href="https://openspans.github.io/openspans/docs/">Docs</a>
 </p>
 
@@ -53,6 +54,9 @@ live in one YAML file instead.
   and a 10% sample of whole sessions.
 - Control what leaves your network. Hash emails and API keys, or drop prompts and completions,
   for one destination while your internal copy stays complete.
+- Know what each call costs. Every SDK reports tokens its own way; OpenSpans reads them into one
+  schema, prices each model call and can send your own store one record per call, ready to add
+  up by team ([how](#know-what-your-agents-cost)).
 - Turn real failures into evals. Route failed and slow calls to the tool where you build test
   cases for the next release.
 - Keep an outage contained. Every destination has its own queue, so when Datadog stalls, traces
@@ -70,11 +74,18 @@ span gets dropped, Prometheus counts it.
 The Collector can redact and fan out too, and the two work well together, with the Collector in
 front of OpenSpans or behind it. What the Collector doesn't know is LLM traffic: where each
 convention keeps prompts (GenAI, OpenInference, Langfuse, the Vercel AI SDK), which spans belong to
-one conversation, and what a call cost. OpenSpans does, so `content: drop` removes prompts from
-all of them at once, sampling keeps or drops whole conversations, and 31 presets carry each
-vendor's endpoint, auth and the format it reads.
+one conversation, and what a call cost. OpenSpans does, so `content: drop` keeps the model, tokens,
+cost and ids of each and drops the rest, sampling keeps or drops whole conversations, and 31 presets
+carry each vendor's endpoint, auth and the format it reads.
 
 ## Quick start
+
+To see what your agent actually sends (calls, cost, and which fields carry prompts or personal
+data), run this, point the agent at `http://127.0.0.1:4318` and press Ctrl-C:
+
+```bash
+npx openspans doctor     # or: uvx openspans doctor
+```
 
 To see it working with Jaeger, Arize Phoenix and an OpenTelemetry Collector as destinations,
 plus a load generator sending traces:
@@ -94,7 +105,7 @@ docker run --rm -p 4318:4318 -p 4317:4317 -p 8888:8888 -p 9464:9464 \
   --add-host=host.docker.internal:host-gateway \
   -e OPENSPANS_DESTINATIONS=collector=http://host.docker.internal:4319 \
   -e OPENSPANS_KEY \
-  get.openspans.com/openspans/openspans:1.0.2
+  get.openspans.com/openspans/openspans:1.2.1
 ```
 
 It won't start without a key, so you can't end up running an open relay by accident. Point your
@@ -134,13 +145,13 @@ docker run --rm -p 4318:4318 -p 4317:4317 -p 9464:9464 \
   -v "$PWD/openspans.yaml:/etc/openspans/config.yaml:ro" \
   -e OPENSPANS_KEY -e LANGFUSE_PUBLIC_KEY -e LANGFUSE_SECRET_KEY \
   -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY \
-  get.openspans.com/openspans/openspans:1.0.2
+  get.openspans.com/openspans/openspans:1.2.1
 ```
 
 From there, [Configure](#configure) shows routing, sampling and redaction.
 
-No Docker? Static binaries for Linux x86_64 and arm64 are on every
-[release](https://github.com/openspans/openspans/releases), or you can run
+No Docker? `npx openspans` and `uvx openspans` run the same binary on Linux and macOS. It is also on
+every [release](https://github.com/openspans/openspans/releases), or you can build it:
 `cargo install --git https://github.com/openspans/openspans openspans`.
 
 ## Connect your agent
@@ -158,14 +169,13 @@ Most tools also need a flag before they include prompts and responses. For Claud
 
 ```bash
 export CLAUDE_CODE_ENABLE_TELEMETRY=1
-export OTEL_LOGS_EXPORTER=otlp
-export OTEL_LOG_RAW_API_BODIES=1                      # include request and response bodies
-export CLAUDE_CODE_OTEL_CONTENT_MAX_LENGTH=67108864   # otherwise they are cut at 60 KB
+export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 OTEL_TRACES_EXPORTER=otlp
+export OTEL_LOG_USER_PROMPTS=1    # your prompts
+export OTEL_LOG_TOOL_DETAILS=1    # what each tool was asked to do
 claude
 ```
 
-Claude Code sends its content as log records, so add `logs: true` to each destination that should
-get them. [docs/sources.md](docs/sources.md) has the settings for every tool below, including
+[docs/sources.md](docs/sources.md) has the settings for every tool below, including
 [Codex CLI](docs/sources.md#codex-cli), the
 [OpenAI Agents SDK](docs/sources.md#openai-agents-sdk-python),
 [LangChain](docs/sources.md#langsmith--langchain), the
@@ -218,7 +228,7 @@ destinations:
 transforms:
   pii:
     redact:
-      patterns: [email, phone, credit_card, ssn, api_key, jwt]
+      patterns: [email, phone, credit_card, ssn, api_key, jwt, private_key, secret, url_password]
       with: hash                               # stable hashes keep joins working
       key: ${env:PII_KEY}
     user_identity: drop
@@ -239,6 +249,64 @@ openspans run   --config examples/pii-and-alerts.yaml
 `check` and `test` need the referenced variables set, though any values will do. A span goes to
 every route it matches, and spans that match none go to `routing.default`. There are more
 configs in [`examples/`](examples/), and the full reference is in [docs/routing.md](docs/routing.md).
+
+## Know what your agents cost
+
+Every SDK reports tokens its own way: `gen_ai.usage.input_tokens`, `llm.token_count.prompt`,
+`ai.usage.promptTokens`, Langfuse's `usage_details`. OpenSpans reads them into one view
+(`genai.input_tokens`, `genai.output_tokens`, `genai.cost_usd`) and prices calls that state no cost
+from a table of about 90 models, with your own prices on top. This config sends your own store one
+record per model call, with its model, tokens and cost and nothing else, ready to add up:
+
+```yaml
+destinations:
+  usage:
+    kind: s3                          # or clickhouse
+    bucket: agent-usage
+    region: eu-west-1
+    map: genai_1_37                   # the same gen_ai.* names, whichever SDK sent the span
+
+transforms:
+  usage_only:
+    include_only: [gen_ai.request.model, gen_ai.response.model, gen_ai.usage.*,
+                   ai.model.id, ai.usage.*, llm.model_name, llm.token_count.*,
+                   langfuse.observation.model.name, langfuse.observation.usage_details,
+                   langfuse.observation.cost_details]
+    redact: {content: drop}           # and a failed call's error message
+    enrich: {cost: true}              # the price, where the span states none
+
+routing:
+  routes:
+    - name: usage
+      when:
+        genai.operation: {in: [chat, text_completion, embeddings]}  # not agent or tool spans
+        not: {name: {regex: '^ai\.\w+$'}}  # the Vercel AI SDK repeats usage on its outer ai.* span
+      transforms: [usage_only]
+      to: [usage]
+```
+
+The `when` keeps parent spans out, so a call is counted once. `include_only` is an allowlist, so
+prompts, tool arguments and event text stay out, and `content: drop` clears a failed call's error
+message, so what remains is the model, its tokens and the cost.
+Before you rely on the totals:
+
+- The table holds list prices. Cached tokens get the cache price, but batch, priority and regional
+  rates and long-prompt surcharges are not modelled. A model missing from the table gets no cost
+  and drops out of the sum. Check [the price table](docs/routing.md#the-price-table) and override
+  what differs.
+- Claude Code is priced from its traces, cache reads included ([setup](docs/sources.md)). Codex CLI
+  sends only log records and Pi's exporter no token counts, so neither is priced yet, and Gemini CLI
+  is untested ([planned](docs/PLAN.md)).
+- To split spend by team, give each team its own ingest key (`ingest.auth`). Each record then
+  carries the key's tenant as `router.tenant` on its resource.
+
+[The walkthrough on openspans.com](https://openspans.com/learn/track-agent-costs) runs six spans
+from three SDKs through this config and shows which ones count.
+
+The router adds cost up only where a feature needs it, such as a route's daily `budget`: in memory,
+per replica, until a restart. Planned for [OpenSpans Cloud](https://openspans.com/cloud) (early
+access): a durable ledger of spend by team, user and model over months, team budgets with alerts,
+and a monthly export for finance. A self-hosted router would send it the copy above.
 
 ## Features
 
@@ -274,8 +342,8 @@ described in [docs/operations.md](docs/operations.md#one-click-deploys).
 | Docker | `get.openspans.com/openspans/openspans`, config at `/etc/openspans/config.yaml` |
 | Kubernetes | `kubectl apply -k deploy/k8s`: Deployment, Service, HPA, PDB, NetworkPolicy |
 | Helm | `helm install openspans oci://ghcr.io/openspans/charts/openspans` |
-| Binary | Static Linux builds for x86_64 and arm64 on every [release](https://github.com/openspans/openspans/releases) |
-| Hosted | [OpenSpans Cloud](https://openspans.com/cloud) runs the same router for you, in the EU or in your own cloud account, with a durable trace archive and replay (early access) |
+| Binary | `npx openspans` or `uvx openspans`, or a download from the [release](https://github.com/openspans/openspans/releases): Linux (static) and macOS, x86_64 and arm64 |
+| Hosted | [OpenSpans Cloud](https://openspans.com/cloud) runs the same router for you, in the EU or the US (you choose) or in your own cloud account, with a durable trace archive, replay and spend by team, user and model (early access) |
 
 Ports: `4318` OTLP/HTTP, `4317` OTLP/gRPC, `8888` admin and health, `9464` metrics. Secrets come
 from `${env:NAME}`, `${file:/path}` or `${secret:name}` (a mounted Kubernetes Secret, for
@@ -338,7 +406,9 @@ the endpoint. Gateways that only write JSON logs (LiteLLM, Kong, OpenRouter) wor
 
 **Is it free?** Yes, the router is Apache-2.0 and you can run it anywhere.
 [OpenSpans Cloud](https://openspans.com/cloud) is the paid option if you want managed routing,
-storage and replay.
+storage, replay and spend by team, user and model. The line between them: what fits in one
+router's bounded memory stays here, under Apache-2.0; what needs durable or fleet-wide storage is
+Cloud.
 
 **Does it send data anywhere else?** No. It collects no usage data and doesn't check for updates.
 (The install commands pull the image through `get.openspans.com`, a Scarf address that redirects to
@@ -350,12 +420,12 @@ identity (AWS STS or the GKE metadata server).
 **Coming from untrace?** Its rules translate to OpenSpans one for one; see the
 [table](docs/routing.md#coming-from-untrace).
 
-**Is it production ready?** 1.0.0 is the current release, and the [changelog](CHANGELOG.md) lists
-what changed since 0.1. CI runs unit, property, acceptance, end-to-end and per-integration tests,
-fuzz targets and a dependency audit. Releases follow [semantic versioning](https://semver.org/):
-a breaking change to the config format, the CLI, environment variables or metric names only comes
-in a new major version, and the changelog marks it. Read [delivery guarantees](#delivery-guarantees) for what
-running without state means for you.
+**Is it production ready?** 1.0.0 was the first stable release, and the [changelog](CHANGELOG.md)
+lists what each one since has changed. CI runs unit, property, acceptance, end-to-end and
+per-integration tests, fuzz targets and a dependency audit. Releases follow [semantic
+versioning](https://semver.org/): a breaking change to the config format, the CLI, environment
+variables or metric names only comes in a new major version, and the changelog marks it. Read
+[delivery guarantees](#delivery-guarantees) for what running without state means for you.
 
 ## Documentation
 
