@@ -169,6 +169,9 @@ records, add `OTEL_LOGS_EXPORTER=otlp` and give a destination `logs: true`. Its 
 routed: leave `OTEL_METRICS_EXPORTER` unset, or set `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` to your
 metrics backend.
 
+What tools printed has credentials in it: for a destination you share, redact at least `api_key`,
+`private_key`, `secret` and `url_password` ([routing.md](routing.md#pii-patterns)).
+
 ### Claude Agent SDK
 
 ```python

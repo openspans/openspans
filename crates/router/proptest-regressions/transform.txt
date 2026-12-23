@@ -6,3 +6,4 @@
 # everyone who runs the test benefits from these saved cases.
 cc 794775bcbcf46e5ff72ea03496caeb171f466d2251e4eca8e84beda7c11c38f3 # shrinks to texts = ["key sk-ant-api03-abcdefghijklmnopqrstuvwxyz and eyJhbGciOiJIUzI1NiJ9@eyJzdWIiOiIxMjMifQ¡sig-nature", "", "", "", "", ""], with = 1, drop_content = false
 cc 90f06fa38ac748cf4658650c73b0f17e782a9b486a8925b2ebd6aab2f641e501 # shrinks to texts = ["444444444444444444444::a", "", "", "", "", ""], with = 0, drop_content = false
+cc 259fcce2547d20f5dd8290a009969eb472c500605e2161ad2ae3d12bc60017e5 # shrinks to texts = ["pg://:f:@db/x", "", "", "", "", ""], with = 1, drop_content = false

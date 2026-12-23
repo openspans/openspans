@@ -756,6 +756,46 @@ mod tests {
         }
     }
 
+    /// Why: a tool's result is tied to its call by the id alone. One that reads as JSON (a number,
+    /// `null`, a quoted text) is a name all the same: written another way, it answers no call.
+    #[test]
+    fn a_tool_call_id_that_reads_as_json_stays_as_it_came() {
+        for id in [
+            "0e0",
+            "1e3",
+            "007",
+            "1.0",
+            "123456789012345678901234567890",
+            "null",
+            "true",
+            "\"a\"",
+            "[1, 2]",
+        ] {
+            let call = Msg {
+                calls: vec![ToolCall {
+                    id: Some(id.into()),
+                    name: "find".into(),
+                    args: Some("{}".into()),
+                }],
+                ..Msg::new("assistant", "")
+            };
+            let answer = Msg {
+                answers: Some(id.into()),
+                ..Msg::new("tool", "found")
+            };
+            let inp = vec![Msg::new("user", "hi"), call.clone(), answer];
+            for shape in 0..6 {
+                let src = source(shape, "m-1", 1, 1, &inp, &call, "c");
+                for map in MAPS {
+                    let out = map.apply(src.clone()).unwrap();
+                    let at = format!("{id} from shape {shape} to {map:?}");
+                    assert_eq!(input_messages(&out), inp, "{at}");
+                    assert_eq!(output_messages(&out), std::slice::from_ref(&call), "{at}");
+                }
+            }
+        }
+    }
+
     /// Why: `genai_1_37` writes the ≥1.37 shape (parts) and leaves no other shape's content
     /// beside it; the others write theirs.
     #[test]

@@ -32,12 +32,13 @@ async fn a_span_reaches_two_destinations() {
     .await;
     assert_eq!(a.notes(), ["hello"]);
     assert_eq!(b.notes(), ["hello"]);
-    assert_eq!(
-        router
-            .metric("router_spans_total{destination=\"a\",outcome=\"delivered\"}")
-            .await,
-        Some(1)
-    );
+    // (counted once the destination's answer is back, which is after it has the span)
+    router
+        .wait_metric(
+            "router_spans_total{destination=\"a\",outcome=\"delivered\"}",
+            1,
+        )
+        .await;
     assert_eq!(
         router
             .metric("router_received_spans_total{receiver=\"otlp_http\",tenant=\"default\"}")
@@ -69,6 +70,57 @@ async fn a_span_redacted_for_one_destination_reaches_another_whole() {
     .await;
     assert_eq!(a.notes(), ["write to [REDACTED]"]);
     assert_eq!(b.notes(), ["write to me@example.com"]);
+}
+
+/// A password an agent read, and then repeats where nothing says it is one, is gone from all of the
+/// span a shared tool gets, by one label it can be joined on. The team's own copy is whole.
+#[tokio::test]
+async fn a_password_an_agent_repeats_is_hidden_in_the_whole_span() {
+    let (own, vendor) = (
+        Destination::start(Answer::Ok).await,
+        Destination::start(Answer::Ok).await,
+    );
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "destinations:\n{}{}transforms:\n  safe: {{redact: {{patterns: [secret, credit_card], with: hash, key: k}}}}\nrouting:\n  routes:\n    - {{name: x, to: [vendor], transforms: [safe]}}\n    - {{name: y, to: [own]}}\n",
+            dest("own", &own, ""),
+            dest("vendor", &vendor, "")
+        ))
+    })
+    .await;
+    let mut s = span(
+        1,
+        "I will log in with hunter2x-Q, card 4111111111111111 12/27",
+    );
+    s.name = "psql hunter2x-Q".into();
+    let read =
+        r#"{"env":[{"name":"DB_PASSWORD","value":"hunter2x-Q"}],"score":0.4111111111111111}"#;
+    s.attributes
+        .push(("tool.result".into(), otlp::Value::Str(read.into())));
+    router.send(&[s.clone()]).await;
+    wait_until("both destinations", || {
+        own.received() == 1 && vendor.received() == 1
+    })
+    .await;
+    assert_eq!(own.spans.lock().unwrap()[0].attributes, s.attributes);
+    let got = vendor.spans.lock().unwrap()[0].clone();
+    let all = format!("{got:?}");
+    assert!(!all.contains("hunter2x") && !all.contains(" 4111"), "{all}");
+    let label = got
+        .name
+        .strip_prefix("psql ")
+        .expect("the name")
+        .to_string();
+    assert!(label.starts_with("[SECRET:"), "{label}");
+    assert_eq!(
+        all.matches(&label).count(),
+        3,
+        "one label everywhere: {all}"
+    );
+    assert!(
+        all.contains("] 12/27") && all.contains("0.4111111111111111"),
+        "{all}"
+    );
 }
 
 /// A dead destination, and one that never answers, fill only their own queues: ingest stays fast,
@@ -120,10 +172,11 @@ async fn a_dead_destination_does_not_slow_the_others() {
 #[tokio::test(flavor = "multi_thread")]
 async fn sigterm_drains_queued_spans_before_exit() {
     let a = Destination::start(Answer::Ok).await;
-    // (a linger of a minute: only the drain can send these)
+    // (a linger of a minute: only the drain can send these. The transform matters: a destination
+    // that gets spans as they came is sent the request at once, with no linger.)
     let mut router = Router::spawn(|p| {
         p.config(&format!(
-            "shutdown: {{drain: 5s}}\ndestinations:\n  a:\n    url: {}\n    allow_private: true\n    batch: {{linger: 60s}}\nrouting:\n  default: {{to: [a]}}\n",
+            "shutdown: {{drain: 5s}}\ndestinations:\n  a:\n    url: {}\n    allow_private: true\n    batch: {{linger: 60s}}\ntransforms:\n  mark: {{set: {{app.env: test}}}}\nrouting:\n  default: {{transforms: [mark], to: [a]}}\n",
             a.url()
         ))
     })
@@ -135,7 +188,8 @@ async fn sigterm_drains_queued_spans_before_exit() {
             .status(),
         200
     );
-    assert_eq!(a.received(), 0);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(a.received(), 0, "sent before the drain");
     router.signal("TERM");
     let status = router.exit().await;
     assert!(status.success(), "{status:?}\n{}", router.log());
@@ -667,7 +721,7 @@ async fn a_held_connection_does_not_starve_the_queue_flush() {
     let a = Destination::start(Answer::Slow(400)).await;
     let mut router = Router::spawn(|p| {
         p.config(&format!(
-            "shutdown: {{drain: 2s, grace: 0s}}\ndestinations:\n  a:\n    url: {}\n    allow_private: true\n    batch: {{linger: 60s}}\nrouting:\n  default: {{to: [a]}}\n",
+            "shutdown: {{drain: 2s, grace: 0s}}\ndestinations:\n  a:\n    url: {}\n    allow_private: true\n    batch: {{linger: 60s}}\ntransforms:\n  mark: {{set: {{app.env: test}}}}\nrouting:\n  default: {{transforms: [mark], to: [a]}}\n",
             a.url()
         ))
     })

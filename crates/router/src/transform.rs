@@ -9,12 +9,15 @@
 //! everything that can add text, and encryption last, so ciphertext is never scanned.
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
+use aho_corasick::{AhoCorasick, MatchKind};
 use anyhow::{Context, Result, bail, ensure};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use otlp::{Log, Span, Value};
 use regex::Regex;
 use serde::Deserialize;
+use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -107,8 +110,8 @@ pub struct Redact {
     #[serde(default)]
     pub attributes: Vec<String>,
     /// What is hidden in every string the span holds: a built-in (`email`, `phone`,
-    /// `credit_card`, `ssn`, `iban`, `ip`, `api_key`, `jwt`), a regular expression, or
-    /// `{name, pattern}`.
+    /// `credit_card`, `ssn`, `iban`, `ip`, `api_key`, `jwt`, `private_key`, `secret`,
+    /// `url_password`, `home_path`), a regular expression, or `{name, pattern}`.
     #[serde(default)]
     pub patterns: Vec<PatternSpec>,
     /// Regular expressions: what one matches is never hidden.
@@ -554,13 +557,14 @@ impl Plan {
                     .with_context(|| format!("redact.allow {a:?}"))
             })
             .collect::<Result<Vec<_>>>()?;
-        let patterns = (r.patterns.iter())
+        let mut patterns = (r.patterns.iter())
             .map(|p| {
                 let mut p = Pattern::from_spec(p).context("redact.patterns")?;
                 p.allow = allow.clone();
                 Ok(p)
             })
             .collect::<Result<Vec<_>>>()?;
+        patterns.sort_by_key(Pattern::order);
         if r.with == With::Hash && !patterns.is_empty() && r.key.is_none() {
             bail!("redact: `with: hash` needs `key`");
         }
@@ -676,6 +680,7 @@ impl Plan {
                 self.patterns.push(p);
             }
         }
+        self.patterns.sort_by_key(Pattern::order);
         if let (Some(a), Some(b)) = (&self.enc_key, &other.enc_key) {
             ensure!(a == b, "two transforms encrypt with different keys");
         }
@@ -717,7 +722,7 @@ impl Plan {
     }
 
     /// What stays of a resource. Whoever deploys the source sets it, not the call.
-    fn resource(&self, resource: &[(String, Value)]) -> Vec<(String, Value)> {
+    fn resource(&self, resource: &[(String, Value)], hider: &Hider) -> Vec<(String, Value)> {
         let keeps = |k: &str| {
             !self.deletes(k)
                 && self.include_only.as_ref().is_none_or(|i| {
@@ -728,7 +733,11 @@ impl Plan {
                         || globbed(keep, k)
                 })
         };
-        (resource.iter().filter(|(k, _)| keeps(k)).cloned()).collect()
+        (resource.iter().cloned())
+            .filter_map(|(mut k, mut v)| {
+                (keeps(&k) || hider.gone(&mut k, &mut v)).then_some((k, v))
+            })
+            .collect()
     }
 }
 
@@ -753,25 +762,214 @@ fn walk(v: &mut Value, f: &mut dyn FnMut(&mut String)) {
     }
 }
 
-/// As `walk`, for redaction: map keys are hidden too, and bytes are read as text (lossy) and
-/// become text if anything in them is hidden.
-fn walk_hide(v: &mut Value, f: &mut dyn FnMut(&mut String)) {
-    match v {
-        Value::Str(s) => f(s),
-        Value::Bytes(b) => {
-            let mut t = String::from_utf8_lossy(b).into_owned();
-            let before = t.clone();
-            f(&mut t);
-            if t != before {
-                *v = Value::Str(t);
-            }
+/// The most secrets of one span or log record that are looked for in the rest of it.
+/// ponytail: past this many, each is still hidden where its name is; raise it if a real record
+/// holds more.
+const MAX_REPEATS: usize = 1000;
+
+/// Hides what a plan's patterns find in one span or log record, by what a value looks like and by
+/// the name it is under. Where a pattern knows a secret by its name there are two passes: the first
+/// finds those, the second hides them wherever else they are, whole, before the other patterns can
+/// take a piece of one.
+struct Hider<'a> {
+    plan: &'a Plan,
+    /// How many of the patterns the first pass runs (`Pattern::order` puts them first).
+    first: usize,
+    second: bool,
+    /// Names the operator or the resource gave (a service, a tenant), which are no secrets.
+    names: Vec<&'a str>,
+    /// Each secret found, and what is put in its place.
+    found: RefCell<BTreeMap<String, String>>,
+    again: Option<(AhoCorasick, Vec<String>)>,
+}
+
+impl<'a> Hider<'a> {
+    fn of(plan: &'a Plan, resource: &'a [(String, Value)]) -> Self {
+        let first = plan.patterns.iter().take_while(|p| p.order() < 2).count();
+        let first = if plan.patterns.iter().any(Pattern::finds_secrets) {
+            first
+        } else {
+            0
+        };
+        const SERVICE: [&str; 4] = [
+            "service.name",
+            "service.namespace",
+            "service.version",
+            "service.instance.id",
+        ];
+        let service = (resource.iter()).filter(|(k, _)| SERVICE.contains(&k.as_str()));
+        let given = (service.map(|(_, v)| v)).chain(plan.set.values());
+        let given = given.filter_map(|v| match v {
+            Value::Str(s) => Some(s.as_str()),
+            _ => None,
+        });
+        Hider {
+            plan,
+            first,
+            second: first == 0,
+            names: (given.chain(plan.tenant.as_deref()))
+                .chain(plan.routes.iter().map(String::as_str))
+                .collect(),
+            found: RefCell::default(),
+            again: None,
         }
-        Value::Array(a) => a.iter_mut().for_each(|v| walk_hide(v, f)),
-        Value::Map(m) => m.iter_mut().for_each(|(k, v)| {
-            f(k);
-            walk_hide(v, f)
-        }),
-        _ => {}
+    }
+
+    fn note(&self, secret: &str, hidden: &str) {
+        let mut found = self.found.borrow_mut();
+        if found.len() < MAX_REPEATS && !found.contains_key(secret) && !self.names.contains(&secret)
+        {
+            found.insert(secret.into(), hidden.into());
+        }
+    }
+
+    /// Whether the second pass is due: after a first, if it has anything left to do.
+    fn again(&mut self) -> bool {
+        if self.second {
+            return false;
+        }
+        self.second = true;
+        let (secrets, hidden): (Vec<_>, Vec<_>) = self.found.take().into_iter().unzip();
+        // (the longest first, where one starts another)
+        self.again = (!secrets.is_empty()).then(|| {
+            let all = AhoCorasick::builder()
+                .match_kind(MatchKind::LeftmostLongest)
+                .build(secrets)
+                .expect("bounded: MAX_REPEATS short strings");
+            (all, hidden)
+        });
+        self.again.is_some() || self.first < self.plan.patterns.len()
+    }
+
+    fn text(&self, t: &mut String) {
+        let (mut patterns, mut done) = (&self.plan.patterns[..], self.first);
+        if !self.second {
+            (patterns, done) = (&patterns[..self.first], 0);
+        } else if let Some((all, hidden)) = &self.again
+            && all.is_match(t.as_str())
+        {
+            let mut new = String::new();
+            all.replace_all_with(t, &mut new, |m, found, new| {
+                // (in JSON of any depth, the backslashes before a match belong to its first letter:
+                // to the `\\` it starts with, or to a line break that ends in its `n`)
+                if t[..m.start()].ends_with('\\') {
+                    if found.starts_with('\\') {
+                        new.truncate(new.trim_end_matches('\\').len());
+                    } else if found.starts_with(['n', 'r', 't', 'b', 'f']) {
+                        new.push_str(&found[..1]);
+                    }
+                }
+                new.push_str(&hidden[m.pattern()]);
+                true
+            });
+            *t = new;
+            // (what was beside a secret may only now stand alone)
+            done = 0;
+        }
+        redact(
+            patterns,
+            done,
+            t,
+            self.plan.with,
+            self.plan.hash_key.as_deref(),
+            &mut |secret, hidden| self.note(secret, hidden),
+        );
+    }
+
+    /// Looks for secrets in an attribute that is on its way out: they may be repeated in what stays.
+    /// (Not in what `content: drop` takes, which is most of a record and has little left to repeat
+    /// it.) Always false: it does not stay.
+    fn gone(&self, k: &mut String, v: &mut Value) -> bool {
+        if self.first > 0 && self.plan.drop_content.is_none() {
+            self.entry(k, v, None);
+        }
+        false
+    }
+
+    /// The pattern that says a value under the name `k` is a secret.
+    fn names(&self, k: &str) -> Option<&Pattern> {
+        self.plan.patterns.iter().find(|p| p.names(k))
+    }
+
+    /// Renames `k` as the plan asks. Its old name may be all that says `v` is a secret, so `v` is
+    /// hidden first.
+    fn rename(&self, k: &mut String, v: &mut Value) {
+        if let Some(to) = self.plan.rename.get(k.as_str()) {
+            if let Some(p) = self.names(k) {
+                self.value(v, Some(p));
+            }
+            *k = to.clone();
+        }
+    }
+
+    /// An attribute, or a map's entry: its name is text too, and may say its value is a secret.
+    fn entry(&self, k: &mut String, v: &mut Value, named: Option<&Pattern>) {
+        let named = named.or_else(|| self.names(k));
+        self.text(k);
+        self.value(v, named);
+    }
+
+    /// As `walk`, with map keys, and bytes read as text (lossy): they become text if anything in
+    /// them is hidden. `named` is the pattern that names what `v` is under.
+    fn value(&self, v: &mut Value, named: Option<&Pattern>) {
+        let hide = |s: &mut String| {
+            if let Some(p) = named
+                && let Cow::Owned(new) = p.hide_all(
+                    s,
+                    self.plan.with,
+                    self.plan.hash_key.as_deref(),
+                    &mut |secret, hidden| self.note(secret, hidden),
+                )
+            {
+                *s = new;
+            }
+            self.text(s);
+        };
+        match v {
+            Value::Str(s) => hide(s),
+            Value::Bytes(b) => {
+                let mut t = String::from_utf8_lossy(b).into_owned();
+                let before = t.clone();
+                hide(&mut t);
+                if t != before {
+                    *v = Value::Str(t);
+                }
+            }
+            // (`["--password", "..."]`)
+            Value::Array(a) => {
+                let mut flag = None;
+                for v in a {
+                    let next = match &*v {
+                        Value::Str(s) => self.plan.patterns.iter().find(|p| p.flags(s)),
+                        _ => None,
+                    };
+                    self.value(v, named.or(flag));
+                    flag = next;
+                }
+            }
+            Value::Map(m) => {
+                // (`{name: DB_PASSWORD, value: ...}`)
+                let setting = m.iter().find_map(|(k, v)| match v {
+                    Value::Str(n) if ["name", "key"].iter().any(|w| k.eq_ignore_ascii_case(w)) => {
+                        self.names(n)
+                    }
+                    _ => None,
+                });
+                for (k, v) in m {
+                    let setting = setting.filter(|_| k.eq_ignore_ascii_case("value"));
+                    self.entry(k, v, named.or(setting));
+                }
+            }
+            // (a password of digits; a flag or a count is not one)
+            Value::Int(n) if named.is_some() && n.unsigned_abs() > 999 => {
+                let mut t = n.to_string();
+                hide(&mut t);
+                if t != n.to_string() {
+                    *v = Value::Str(t);
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -823,14 +1021,16 @@ pub fn decrypt(key: &[u8; 32], enc: &str) -> Option<String> {
 /// `span` transformed by `plan`.
 pub fn apply(plan: &Plan, mut span: Span) -> Span {
     let view = plan.cost.then(|| GenAi::of(&span, plan.prices.as_deref()));
-    let keep = |(k, v): &(String, Value)| plan.keeps(k, v);
-    span.attributes.retain(keep);
-    span.scope.attributes.retain(keep);
+    let given = span.resource.clone();
+    let mut hider = Hider::of(plan, &given);
+    let keep = |(k, v): &mut (String, Value)| plan.keeps(k, v) || hider.gone(k, v);
+    span.attributes.retain_mut(keep);
+    span.scope.attributes.retain_mut(keep);
     for e in &mut span.events {
-        e.attributes.retain(keep);
+        e.attributes.retain_mut(keep);
     }
     for l in &mut span.links {
-        l.attributes.retain(keep);
+        l.attributes.retain_mut(keep);
     }
     if let Some(keep) = &plan.drop_content {
         span.status_message.clear();
@@ -842,20 +1042,17 @@ pub fn apply(plan: &Plan, mut span: Span) -> Span {
             }
         }
     }
-    let mut resource = plan.resource(&span.resource);
+    let mut resource = plan.resource(&span.resource, &hider);
     let kvs = span
         .attributes
         .iter_mut()
         .chain(span.events.iter_mut().flat_map(|e| e.attributes.iter_mut()))
         .chain(span.links.iter_mut().flat_map(|l| l.attributes.iter_mut()))
         .chain(span.scope.attributes.iter_mut());
-    for (k, _) in kvs {
-        if let Some(to) = plan.rename.get(k.as_str()) {
-            *k = to.clone();
-        }
-    }
+    kvs.for_each(|(k, v)| hider.rename(k, v));
     for (k, v) in &plan.set {
-        span.attributes.retain(|(n, _)| n != k);
+        span.attributes
+            .retain_mut(|(n, v)| n != k || hider.gone(n, v));
         span.attributes.push((k.clone(), v.clone()));
     }
     let mut add = |k: &str, v: Value| {
@@ -873,17 +1070,14 @@ pub fn apply(plan: &Plan, mut span: Span) -> Span {
         let names: Vec<&str> = plan.routes.iter().map(String::as_str).collect();
         add("router.route", Value::Str(names.join(",")));
     }
-    if !plan.patterns.is_empty() {
-        let key = plan.hash_key.as_deref();
-        let mut hide = |t: &mut String| redact(&plan.patterns, t, plan.with, key);
+    let mut pass = !plan.patterns.is_empty();
+    while pass {
+        let hide = |t: &mut String| hider.text(t);
         let kvs = (span.attributes.iter_mut().chain(resource.iter_mut()))
             .chain(span.scope.attributes.iter_mut())
             .chain(span.events.iter_mut().flat_map(|e| e.attributes.iter_mut()))
             .chain(span.links.iter_mut().flat_map(|l| l.attributes.iter_mut()));
-        kvs.for_each(|(k, v)| {
-            hide(k);
-            walk_hide(v, &mut hide)
-        });
+        kvs.for_each(|(k, v)| hider.entry(k, v, None));
         hide(&mut span.name);
         hide(&mut span.status_message);
         hide(&mut span.trace_state);
@@ -892,6 +1086,7 @@ pub fn apply(plan: &Plan, mut span: Span) -> Span {
         for e in &mut span.events {
             hide(&mut e.name);
         }
+        pass = hider.again();
     }
     if let Some(max) = plan.truncate {
         let kvs = (span.attributes.iter_mut())
@@ -935,9 +1130,11 @@ pub fn apply_log(plan: &Plan, mut log: Log) -> Log {
     if plan.is_identity() {
         return log;
     }
-    let keep = |(k, v): &(String, Value)| plan.keeps(k, v);
-    log.attributes.retain(keep);
-    log.scope.attributes.retain(keep);
+    let given = log.resource.clone();
+    let mut hider = Hider::of(plan, &given);
+    let keep = |(k, v): &mut (String, Value)| plan.keeps(k, v) || hider.gone(k, v);
+    log.attributes.retain_mut(keep);
+    log.scope.attributes.retain_mut(keep);
     if let Some(keep) = &plan.drop_content {
         log.body = Value::Empty;
         known_names(&mut log.attributes, keep);
@@ -945,18 +1142,13 @@ pub fn apply_log(plan: &Plan, mut log: Log) -> Log {
             known_name(&mut log.event_name, &log.attributes);
         }
     }
-    let mut resource = plan.resource(&log.resource);
-    for (k, _) in log
-        .attributes
-        .iter_mut()
+    let mut resource = plan.resource(&log.resource, &hider);
+    (log.attributes.iter_mut())
         .chain(log.scope.attributes.iter_mut())
-    {
-        if let Some(to) = plan.rename.get(k.as_str()) {
-            *k = to.clone();
-        }
-    }
+        .for_each(|(k, v)| hider.rename(k, v));
     for (k, v) in &plan.set {
-        log.attributes.retain(|(n, _)| n != k);
+        log.attributes
+            .retain_mut(|(n, v)| n != k || hider.gone(n, v));
         log.attributes.push((k.clone(), v.clone()));
     }
     if let Some(t) = &plan.tenant
@@ -965,20 +1157,20 @@ pub fn apply_log(plan: &Plan, mut log: Log) -> Log {
         log.attributes
             .push(("router.tenant".into(), Value::Str(t.clone())));
     }
-    if !plan.patterns.is_empty() {
-        let key = plan.hash_key.as_deref();
-        let mut hide = |t: &mut String| redact(&plan.patterns, t, plan.with, key);
+    let mut pass = !plan.patterns.is_empty();
+    while pass {
+        let hide = |t: &mut String| hider.text(t);
         hide(&mut log.scope.name);
         hide(&mut log.scope.version);
         let kvs = (log.attributes.iter_mut().chain(resource.iter_mut()))
             .chain(log.scope.attributes.iter_mut());
         for (k, v) in kvs {
-            hide(k);
-            walk_hide(v, &mut hide);
+            hider.entry(k, v, None);
         }
-        walk_hide(&mut log.body, &mut hide);
+        hider.value(&mut log.body, None);
         hide(&mut log.event_name);
         hide(&mut log.severity_text);
+        pass = hider.again();
     }
     if let Some(max) = plan.truncate {
         for (_, v) in log
@@ -1055,6 +1247,11 @@ mod props {
             "ssn 123-45-6789 ip 10\\.0\\.0\\.[0-9]",
             "4{13,24}::[a-f]",
             "key sk-ant-api03-abcdefghijklmnopqrstuvwxyz and eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.sig-nature",
+            "[a-z ]{0,4}password[:=] ?[a-z0-9@.]{1,9}[a-z ]{0,8}",
+            r#"\{"(api_key|note)":"[a-z0-9 ]{1,9}"\}"#,
+            "(pg|https)://[a-z]{0,3}:[a-z:@]{1,6}@db/x",
+            "(/home/|/Users/)[a-z.]{1,6}(/| )[a-z]{0,4}",
+            "-----BEGIN PRIVATE KEY-----\n[A-Za-z0-9+/]{24}(\n-----END PRIVATE KEY-----)?",
         ]
     }
 
@@ -1089,16 +1286,16 @@ mod props {
         out
     }
 
-    const ALL: [&str; 8] = [
-        "email",
-        "phone",
-        "credit_card",
-        "ssn",
-        "iban",
-        "ip",
-        "api_key",
-        "jwt",
-    ];
+    use crate::pii::BUILTINS as ALL;
+
+    /// Why: `secret` hides the whole value of an attribute by its name. A name known to be
+    /// metadata must not read as one, or a model or a token count reaches nobody.
+    #[test]
+    fn no_known_metadata_is_named_like_a_secret() {
+        let secret = Pattern::from_spec(&PatternSpec::Plain("secret".into())).unwrap();
+        let named: Vec<_> = METADATA.iter().filter(|k| secret.names(k)).collect();
+        assert!(named.is_empty(), "{named:?}");
+    }
 
     /// Why: a schema URL names a schema, it is not content: truncation and PII redaction must
     /// leave both schema URLs of a span and of a log as they came.

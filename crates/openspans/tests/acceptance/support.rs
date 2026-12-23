@@ -9,16 +9,23 @@ use otlp::{Log, Span, Value};
 use std::net::SocketAddr;
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// A free local port (another process may take it before it is used: rare, and the scenario fails loudly).
+/// A free local port that no other scenario gets: each is given once, from below the range the
+/// system picks from for port 0. (One from port 0 is free for the taking again until it is used: a
+/// scenario's "dead" destination came alive as another's receiver.)
 pub fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    // (runs side by side start apart)
+    let start = std::process::id() as u16 % 200 * 100;
+    loop {
+        let port = 10_000 + (start + NEXT.fetch_add(1, Ordering::Relaxed)) % 20_000;
+        if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
 }
 
 pub async fn wait_until(what: &str, mut ok: impl FnMut() -> bool) {

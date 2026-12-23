@@ -8,9 +8,48 @@ versions follow [Semantic Versioning](https://semver.org/).
 ### Added
 
 - `npx openspans` and `uvx openspans` run it with nothing to install, on Linux and macOS.
+- Redaction patterns for what coding agents leak: `private_key` (PEM blocks, cut short or whole),
+  `secret` (a value after a name such as `DB_PASSWORD=`, a flag, a header or `-u user:`, and the
+  whole value of an attribute named like one, such as `db.password`), `url_password` and
+  `home_path`. The last three hide the value and keep the text around it. **Upgrade note:** these
+  four names used to be read as regexes matching those words; write `{name: x, pattern: secret}`
+  for that.
+- A secret that `secret` or `url_password` finds in one place is hidden everywhere else in the same
+  span or log record, with the same hash: an agent that reads `DB_PASSWORD=…` and then repeats it in a
+  sentence no longer gives it away. Only for values of 8 characters or more with a letter and a digit.
+- `secret` also reads a name before its value (`{"name": "DB_PASSWORD", "value": "…"}`, YAML, XML),
+  `.netrc`, npm's and Docker's `auth`, `mysql -p…`, `sshpass -p …`, signed links (`X-Amz-Signature`,
+  `sig=`) and more names (`Pwd`, `AccountKey`, `ENCRYPTION_KEY`, …).
+- `api_key` also finds xAI, Perplexity, Replicate, Tavily, LangSmith, Databricks, Supabase, Shopify,
+  DigitalOcean, Docker, Linear, Notion, Atlassian, Vault, Doppler, Grafana, New Relic, Sentry, Fly.io,
+  age, Telegram and Discord keys; `jwt` finds a token a tool cut short.
 
 ### Fixed
 
+- `map:` keeps a tool call's id as it came. In a message event, one that reads as a number was
+  rewritten (`0e0` became `0.0`), so the result no longer matched its call.
+- The `api_key` pattern also finds GitHub fine-grained, GitLab, Slack app and webhook, Google OAuth,
+  Hugging Face, Groq, npm, PyPI, Stripe, SendGrid and temporary AWS keys. A destination that already
+  uses it has more hidden after the upgrade.
+- Of a transform's patterns, those that know a value by its shape (`private_key`, `api_key`, `jwt`)
+  run first, then those that know it by the text around it, then the rest, whatever order they are
+  written in: `email` can no longer take the middle out of a password and leave its end.
+- `home_path` leaves accounts that are nobody's name (`/home/runner`, `/home/ubuntu`,
+  `/Users/Shared`, …).
+- Every built-in pattern missed a match right after a line break written as `\n` (tool output kept as
+  JSON in a string) or a terminal's colour: a key, a card number or an SSN at the start of a line
+  passed whole. `email` took the `n` for a letter of the address and left a `\` behind, so the text
+  was no longer JSON.
+- `credit_card` missed a card with other digits beside it (`4111111111111111 12/27`), and took the
+  digits after a decimal point for one (`0.4111111111111111`: one in ten long decimals).
+- A number hidden in JSON text left no JSON (`{"card":[REDACTED]}`): it is now a string.
+- `credit_card` no longer takes a time in milliseconds, microseconds or nanoseconds for a card.
+- A private key that a diff removes (`-` before each line) is hidden, and so is the secret after an
+  `Authorization` scheme of a vendor's own (`DeepL-Auth-Key …`).
+- `secret` leaves a variable named like a secret (`api_key=api_key`, `req.body.password`), and `home_path`
+  no longer breaks JSON after a bare `C:\Users\`.
+- A redaction label whose hash is all digits could pass for a card number and be hashed again by
+  `credit_card`, which broke joins on it.
 - The docs site's install commands named image 1.0.0, which has neither of the redaction fixes
   since. They now follow each release.
 

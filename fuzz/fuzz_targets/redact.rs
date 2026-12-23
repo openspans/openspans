@@ -8,7 +8,7 @@ fn plan() -> &'static Plan {
     static PLAN: OnceLock<Plan> = OnceLock::new();
     PLAN.get_or_init(|| {
         let t: TransformConfig = serde_json::from_value(serde_json::json!({"redact": {
-            "patterns": ["email", "phone", "credit_card", "ssn", "iban", "ip", "api_key", "jwt"],
+            "patterns": router::pii::BUILTINS,
             "with": "hash", "key": "k"
         }}))
         .unwrap();
