@@ -7,6 +7,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `npx openspans` and `uvx openspans` run it with nothing to install, on Linux and macOS.
 - Redaction patterns for what coding agents leak: `private_key` (PEM blocks, cut short or whole),
   `secret` (a value after a name such as `DB_PASSWORD=`, a flag, a header or `-u user:`, and the
   whole value of an attribute named like one, such as `db.password`), `url_password` and
@@ -49,6 +50,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   no longer breaks JSON after a bare `C:\Users\`.
 - A redaction label whose hash is all digits could pass for a card number and be hashed again by
   `credit_card`, which broke joins on it.
+- The docs site's install commands named image 1.0.0, which has neither of the redaction fixes
+  since. They now follow each release.
 
 ## [1.1.0] - 2026-12-22
 
