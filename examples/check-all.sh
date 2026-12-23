@@ -13,4 +13,4 @@ fi
 export LANGFUSE_PUBLIC_KEY=pk LANGFUSE_SECRET_KEY=sk DD_API_KEY=k \
   AWS_ACCESS_KEY_ID=a AWS_SECRET_ACCESS_KEY=s SLACK_WEBHOOK=https://hooks.slack.com/services/T/B/x \
   PII_KEY=$(printf '0123456789abcdef0123456789abcdef' | base64) ACME_KEY=acme-key BETA_KEY=beta-key
-for f in *.yaml; do "$bin" check --config "$f"; done
+for f in *.yaml vs-collector/openspans.yaml; do "$bin" check --config "$f"; done

@@ -5,11 +5,15 @@ description: Common questions about OpenSpans - the OpenTelemetry Collector, ins
 
 ## How is this different from the OpenTelemetry Collector?
 
-The Collector is a general-purpose telemetry pipeline. OpenSpans is built for LLM and agent
-traces: presets for 31 vendors with their auth and endpoints, routing on model, cost and
-session, PII patterns, and mappings into the conventions each LLM tool reads. They work well
-together: a Collector in front of OpenSpans, or OpenSpans in front of a Collector. See
-[Telemetry pipelines](/docs/sources/pipelines/).
+The Collector moves any telemetry. OpenSpans is built for LLM and agent traces: it knows where each
+SDK keeps its prompts, which spans belong to one conversation and what a call cost, and it has
+presets for 31 vendors. With the Collector you write those parts yourself. The same five rules took
+56 lines of config in OpenSpans, and 109 lines plus a script for Slack in the Collector;
+[run both](https://github.com/openspans/openspans/tree/main/examples/vs-collector) on the same spans
+to compare.
+
+Keep the Collector if you need metrics, tail sampling or a queue on disk. It can send your agents'
+traces on to OpenSpans: see [Telemetry pipelines](/docs/sources/pipelines/).
 
 ## Do I have to change my instrumentation?
 

@@ -1,0 +1,21 @@
+# The same five rules in OpenSpans and in the OpenTelemetry Collector, on the same spans (README.md).
+#   docker compose up --abort-on-container-exit
+name: openspans-vs-collector
+services:
+  openspans:
+    image: get.openspans.com/openspans/openspans:1.2.1
+    environment: {PII_KEY: 0123456789abcdef0123456789abcdef}
+    volumes: ["./openspans.yaml:/etc/openspans/config.yaml:ro"]
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    environment: {PII_KEY: 0123456789abcdef0123456789abcdef}
+    volumes: ["./collector.yaml:/etc/otelcol-contrib/config.yaml:ro"]
+  slack-relay:
+    image: python:3.13-alpine
+    environment: {SLACK_WEBHOOK: "http://demo:9000/collector/slack"}
+    volumes: ["./slack_relay.py:/slack_relay.py:ro"]
+    command: ["python", "-u", "/slack_relay.py"]
+  demo:
+    image: python:3.13-alpine
+    volumes: ["./compare.py:/compare.py:ro"]
+    command: ["python", "-u", "/compare.py"]
