@@ -19,7 +19,7 @@ jobs:
         with: { toolchain: nightly }
       - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
         with: { tool: cargo-fuzz }
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           workspaces: fuzz
           save-if: "${{ github.ref == 'refs/heads/main' }}"
