@@ -253,6 +253,41 @@ fn ordinary_agent_text_is_untouched() {
     }
 }
 
+/// Why: agents read and write code, and a path in it (`StatusCode::FORBIDDEN`), a diff's line numbers
+/// or a file size is no address and no phone number: hiding one garbles the trace. Real ones beside
+/// them, after a line break kept as `\n` too, still go.
+#[test]
+fn code_and_diffs_are_not_addresses_or_phone_numbers() {
+    for code in [
+        "return Err(StatusCode::FORBIDDEN);",
+        "let max = f64::INFINITY; std::cell::Cell::get; Device::from_pixmap; Sha256::new()",
+        "*::before,*::after{content:none}",
+        "@@ -656,7 +656,18 @@ async fn main",
+        "find . -size +1000k",
+        r#"{"out":"f64::MAX\n@@ -98,7 +100,7 @@"}"#,
+    ] {
+        assert_eq!(redact_by(&["ip", "phone"], "mask", code), code);
+    }
+    for (text, want) in [
+        (
+            "[2001:db8::1]:443, ::ffff:1, fe80::1%eth0",
+            "[[REDACTED]]:443, [REDACTED], [REDACTED]%eth0",
+        ),
+        // (how a dual-stack server, Node's by default, writes an IPv4 client)
+        (
+            "::ffff:203.0.113.9, [::ffff:10.0.0.1]:443, 64:ff9b::192.0.2.33",
+            "[REDACTED], [[REDACTED]]:443, [REDACTED]",
+        ),
+        (
+            r"up\n2001:db8::1\n10.0.0.1\n+14155552671",
+            r"up\n[REDACTED]\n[REDACTED]\n[REDACTED]",
+        ),
+        ("+44 20 7946 0958, +3725551234", "[REDACTED], [REDACTED]"),
+    ] {
+        assert_eq!(redact_by(&["ip", "phone"], "mask", text), want);
+    }
+}
+
 /// Why: OpenTelemetry keeps a name and its value apart, so text alone cannot show that a value
 /// is a secret: a value under a secret's name goes whole, at any depth, in spans and logs.
 #[test]
