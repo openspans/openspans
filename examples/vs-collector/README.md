@@ -16,53 +16,67 @@ what each tool got.
 ```bash
 git clone https://github.com/openspans/openspans && cd openspans/examples/vs-collector
 docker compose up --abort-on-container-exit
+docker compose down
 ```
 
 ```
-tool         router     spans conversations whole  still readable
-archive      openspans   1504           500   500  email, API key, password, prompt
-archive      collector   1504           500   500  email, API key, password, prompt
-evals        openspans   1504           500   500  prompt
-evals        collector   1504           500   500  password, prompt
-monitoring   openspans      4             0     0  -
-monitoring   collector      4             0     0  -
-experiments  openspans    165            55    55  -
-experiments  collector    189            63    63  -
+tool         router     spans chats whole  still readable
+archive      openspans   1900   500   500  email, API key, password, prompt
+archive      collector   1900   500   500  email, API key, password, prompt
+evals        openspans   1900   500   500  prompt
+evals        collector   1900   500   500  prompt
+monitoring   openspans    400     0     0  -
+monitoring   collector    400     0     0  -
+experiments  openspans    207    53    53  prompt
+experiments  collector    196    52    52  prompt
 
-openspans to Slack: {"text":"ERROR | execute_tool | 1.00s | connect postgres://app:[URL_PASSWORD:51d9d8401150a98e]@db/orders failed for [EMAIL:a5530ffa2f4d4cea]"}
+openspans to Slack, 100 messages: {"text":"ERROR | execute_tool | 1.00s | connect postgres://app:[URL_PASSWORD:51d9d8401150a98e]@db/orders failed for [EMAIL:a5530ffa2f4d4cea]"}
 
-collector to Slack: {"text": "ERROR | execute_tool query_orders | 1.00s | connect postgresa01477d0f24864769d5dd02ad88398ebfb3975e104f5d65b254ce5a526749334db/orders failed for a5530ffa2f4d4cea1b515ba78ebd123597ce58167b9241b6a8064dbad33854ef"}
+collector to Slack, 100 messages: {"text": "ERROR | execute_tool query_orders | 1.00s | connect postgres://app0214a51fbd501a0cb94278b1a7381afdb1ca4b8eeb169f4f22f4f8d93f65b094db/orders failed for a5530ffa2f4d4cea1b515ba78ebd123597ce58167b9241b6a8064dbad33854ef"}
 ```
 
 `still readable` lists what `compare.py` planted and then found in what the tool received. The
-archive is meant to hold all of it, and evals the prompt. Both keep about 10% of the conversations;
-they hash the id differently, so they keep different ones.
+archive is meant to hold all of it, and evals and experiments the prompt. `whole` counts the chats
+that arrived with all three turns; monitoring gets no chats, because they come from staging. The two
+hash a conversation's id differently, so they keep different ones.
+
+To see what the Collector's own sampler does with chats, put `probabilistic_sampler:
+{sampling_percentage: 10}` in place of `filter/tenth_of_conversations`: it keeps pieces of 142 chats
+and none of them whole.
 
 ## What each one takes
 
-| | OpenSpans 1.2.1 | Collector 0.167.0 (contrib) |
+Both follow all five rules. This is what that took:
+
+| | OpenSpans | Collector |
 |---|---|---|
-| Config, without comments and blank lines | 56 lines ([openspans.yaml](openspans.yaml)) | 109 lines ([collector.yaml](collector.yaml)) |
-| Code of your own | none | a relay to Slack ([slack_relay.py](slack_relay.py)) |
+| Config, without comments and blank lines | 56 lines ([openspans.yaml](openspans.yaml)) | 80 lines ([collector.yaml](collector.yaml)) |
+| Code of your own | none | a 19-line relay to Slack ([slack_relay.py](slack_relay.py)) |
 | Processes | 1 | 2 |
-| Image to pull (linux/amd64, compressed) | 7 MB | 116 MB |
+| Image to pull (linux/amd64, compressed) | 7 MB | 52 MB |
 
-The Collector's config is the best we could write. If you can make it shorter, or make it hide the
-password, open a pull request. Four things took the extra lines:
+Measured with OpenSpans 1.2.1 and Collector 0.167.0. The Collector is its Kubernetes build, which has
+every part this config uses; the contrib build is 116 MB. Both files are written in the same compact
+YAML. With one value to a line they are 74 and 102 lines.
 
-- **The status message.** The `redaction` processor covers attributes. SDKs put an exception's text in
+What you write yourself in the Collector:
+
+- **What a secret looks like.** One regular expression for each kind. This config has five. OpenSpans'
+  `api_key` and `secret` also know AWS, GitHub and Slack keys and bearer tokens.
+- **The status message.** The `redaction` processor reads attributes. SDKs put an exception's text in
   the span's status message, which it does not read, so the config moves the message into an
   attribute, redacts it and moves it back.
-- **The names.** Each SDK has its own name for the prompt, the model and the conversation. The
-  `gen_ai_normalizer` processor knows OpenInference, OpenLLMetry and Spring AI; the Vercel AI SDK's
-  are listed by hand.
-- **Whole conversations.** The samplers go by trace id, and each turn of a chat is often a trace of
-  its own. The config hashes the conversation id in a `filter` instead.
-- **Slack.** There is no exporter for it.
+- **A password that is repeated.** The agent reads `DB_PASSWORD=…` from a file and then repeats the
+  password in a sentence. Two statements find it and mark the repeat, for one password to a span.
+  OpenSpans hides each secret it finds everywhere else in the span, if it has at least 8 characters
+  with a letter and a digit. Neither can hide a password that another span repeats on its own.
+- **Each SDK's names.** For the conversation, so that the sample keeps it whole (the samplers go by
+  trace id), and for everything that is not a prompt.
+- **Slack.** There is no exporter for it. It can be done without code: send each failed span back in
+  as a log, and post it with the contrib build's `splunk_hec` exporter and `export_raw`. That config came to 96
+  lines.
 
-The password left in `evals` is one the agent read from a file (`DB_PASSWORD=…`, hashed) and then
-repeated in a sentence, where no pattern can tell it is a password. OpenSpans hides a secret it has
-found everywhere in the same span.
+If you can write a shorter Collector config that prints the same table, open a pull request.
 
 ## When to use the Collector
 

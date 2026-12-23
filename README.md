@@ -73,18 +73,19 @@ span gets dropped, Prometheus counts it.
 
 ### Why not the OpenTelemetry Collector?
 
-You can do much of this with the Collector and a few scripts. We set up the same five rules in both:
-a full archive, secrets hashed for the eval tool, no prompts in monitoring, 10% of conversations to a
-second tool, errors to Slack.
+You can do this with the Collector and a script. We set up the same five rules in both: a full
+archive, secrets hashed for the eval tool, no prompts in monitoring, 10% of conversations to a second
+tool, errors to Slack. Both got every rule right, and this is what it took:
 
 | | OpenSpans | Collector |
 |---|---|---|
-| Config | 56 lines | 109 lines |
+| Config | 56 lines | 80 lines |
 | Code of your own | none | a relay to Slack |
-| Image to pull, compressed | 7 MB | 116 MB |
+| Image to pull, compressed | 7 MB | 52 MB |
 
-The Collector doesn't know where each SDK keeps its prompts or which spans belong to one conversation,
-so you write that yourself. [Run both on the same spans](examples/vs-collector) with one
+In the Collector you also write, and keep up to date, a regular expression for each kind of secret,
+the list of attributes that hold no prompts, and the name each SDK gives a conversation. OpenSpans has
+these built in for the common SDKs. [Run both on the same spans](examples/vs-collector) with one
 `docker compose up`.
 
 Keep the Collector for metrics, tail sampling or a queue on disk, which OpenSpans doesn't have. The two

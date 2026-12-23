@@ -571,17 +571,18 @@ tracing.enable_tracing(OpenTelemetryTracer(trace.get_tracer("my_app")))   # with
 
 ### OpenTelemetry Collector
 
-Tee a pipeline into the router next to your existing exporter:
+Give the router pipelines of its own and leave yours as they are. In a shared pipeline, your sampler
+runs before the router's does, and 10% of 10% is 1%.
 
 ```yaml
 exporters:
-  otlphttp/router:
+  otlp_http/router:            # `otlphttp/router` before Collector 0.144
     endpoint: http://openspans:4318
     compression: gzip
 service:
   pipelines:
-    traces: { receivers: [otlp], exporters: [your_backend, otlphttp/router] }
-    logs:   { receivers: [otlp], exporters: [your_backend, otlphttp/router] }
+    traces/router: { receivers: [otlp], exporters: [otlp_http/router] }
+    logs/router:   { receivers: [otlp], exporters: [otlp_http/router] }
 ```
 
 ### Grafana Alloy
