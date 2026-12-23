@@ -28,16 +28,16 @@ from `ghcr.io/openspans/openspans` directly if you'd rather not be counted.
 ```bash
 docker run --rm -p 4318:4318 -p 4317:4317 -p 8888:8888 -p 9464:9464 \
   -v "$PWD/config.yaml:/etc/openspans/config.yaml:ro" \
-  get.openspans.com/openspans/openspans:1.1.0
+  get.openspans.com/openspans/openspans:1.2.0
 ```
 
 Any subcommand works the same way, for example
-`docker run --rm get.openspans.com/openspans/openspans:1.1.0 presets`.
+`docker run --rm get.openspans.com/openspans/openspans:1.2.0 presets`.
 
 To pin the image by content rather than by tag, read the multi-arch index digest:
 
 ```bash
-docker buildx imagetools inspect ghcr.io/openspans/openspans:1.1.0
+docker buildx imagetools inspect ghcr.io/openspans/openspans:1.2.0
 ```
 
 ## Binary
