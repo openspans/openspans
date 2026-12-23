@@ -81,7 +81,7 @@ second tool, errors to Slack.
 |---|---|---|
 | Config | 56 lines | 109 lines |
 | Code of your own | none | a relay to Slack |
-| Image to pull | 7 MB | 116 MB |
+| Image to pull, compressed | 7 MB | 116 MB |
 
 The Collector doesn't know where each SDK keeps its prompts or which spans belong to one conversation,
 so you write that yourself. [Run both on the same spans](examples/vs-collector) with one
