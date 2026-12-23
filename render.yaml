@@ -7,7 +7,7 @@ services:
     name: openspans
     runtime: image
     image:
-      url: get.openspans.com/openspans/openspans:1.0.0 # set by scripts/release.sh set-version
+      url: get.openspans.com/openspans/openspans:1.2.1 # set by scripts/release.sh set-version
     plan: starter # always on; a free instance sleeps when idle and exporters meet a cold start
     envVars:
       - key: OPENSPANS_KEY

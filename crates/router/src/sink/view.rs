@@ -194,8 +194,20 @@ pub fn line(s: &Span) -> String {
     parts.extend(g.model.map(str::to_string));
     parts.push(format!("{:.2}s", latency_seconds(s)));
     parts.extend(g.cost.map(|c| format!("${c:.4}")));
-    if is_error(s) && !s.status_message.is_empty() {
-        parts.push(s.status_message.chars().take(200).collect());
+    if is_error(s) {
+        // (a `content: drop` blanks the message: the error's type still says which)
+        let exception = || {
+            s.events
+                .iter()
+                .flat_map(|e| &e.attributes)
+                .find_map(|(k, v)| match v {
+                    Value::Str(t) if k == "exception.type" => Some(t.as_str()),
+                    _ => None,
+                })
+        };
+        let why = Some(s.status_message.as_str()).filter(|m| !m.is_empty());
+        let why = why.or_else(|| text(s, &["error.type"])).or_else(exception);
+        parts.extend(why.map(|w| w.chars().take(200).collect()));
     }
     parts.join(" | ")
 }
@@ -289,6 +301,29 @@ mod tests {
                 ..Span::default()
             }),
             "ok | x | 0.00s"
+        );
+    }
+
+    /// Why: an alert says which error even when the destination's transform blanked the status
+    /// message (`content: drop`): it falls back to `error.type`, then to the exception's type.
+    #[test]
+    fn a_line_names_the_error_when_its_message_is_gone() {
+        let mut s = llm();
+        s.status_message.clear();
+        s.events.push(otlp::Event {
+            time_ns: 1,
+            name: "exception".into(),
+            attributes: vec![("exception.type".into(), Value::Str("RateLimitError".into()))],
+        });
+        assert_eq!(
+            line(&s),
+            "ERROR | chat | gpt-4o-2024 | 1.50s | $0.0312 | RateLimitError"
+        );
+        s.attributes
+            .push(("error.type".into(), Value::Str("429".into())));
+        assert_eq!(
+            line(&s),
+            "ERROR | chat | gpt-4o-2024 | 1.50s | $0.0312 | 429"
         );
     }
 

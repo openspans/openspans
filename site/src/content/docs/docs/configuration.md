@@ -145,9 +145,10 @@ A map from a name to a transform. Routes name the transforms to apply to their d
 transforms:
   name:
     redact:
-      content: drop                     # or keep (the default): prompts, completions, tool calls...
+      content: drop                     # or keep (the default): only known metadata and numbers stay
+      keep: [team, app.*]               # with content: drop, your own attributes that stay too
       attributes: [user.email, secret.*] # names or globs, removed everywhere
-      patterns: [email, phone, credit_card, ssn, iban, ip, api_key, jwt, {name: order, pattern: "ORD-\\d+"}]
+      patterns: [email, phone, credit_card, ssn, iban, ip, api_key, jwt, private_key, secret, url_password, home_path, {name: order, pattern: "ORD-\\d+"}]
       allow: ["@example\\.com$"]        # a match one of these matches is kept
       with: mask                        # mask (the default) | hash | remove
       key: ${secret:pii_key}            # for with: hash
@@ -174,7 +175,7 @@ routing:
     to: [archive]
     transforms: []
   prices:                   # USD per 1M tokens, by model-name prefix, over the built-in table
-    my-finetune: {input: 3.0, output: 6.0}
+    my-finetune: {input: 3.0, output: 6.0}   # optional: cache_read, cache_write
   routes:
     - name: prod-gpt        # required
       when: {model: "gpt-*", environment: production}  # unset or {}: every span

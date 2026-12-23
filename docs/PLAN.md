@@ -162,7 +162,7 @@ have darkfiber's OTLP door as one of its destinations, for teams that want durab
 |---|---|---|
 | `otlp` | `Span`/`Log`/`Value`, decode (protobuf, JSON), encode (protobuf, JSON), encodings, bounds | darkfiber `crates/otlp` (pure part) + #979's encoder + deltapack's decompress |
 | `router` (lib) | config, normalize, match, sample, transform, map, sinks, queues, metrics | darkfiber #979 `crates/router` (stateless part) |
-| `openspans` (bin) | listeners (HTTP, gRPC, admin, metrics), reload, signals, CLI (`run`, `check`, `test`, `presets`) | deltapack `cli` patterns |
+| `openspans` (bin) | listeners (HTTP, gRPC, admin, metrics), reload, signals, CLI (`run`, `check`, `test`, `doctor`, `presets`) | deltapack `cli` patterns |
 
 Sinks live as modules of `router` (`router::sink::{otlp, webhook, kafka, …}`) behind cargo
 features, so a slim build can drop heavy clients such as Kafka. There is no plugin ABI (YAGNI);
@@ -379,9 +379,9 @@ routing:
 
 | Transform | What |
 |---|---|
-| `redact.content: drop` | drop the content attributes (`transform::CONTENT`) and span-event bodies (`EVENT_CONTENT`); Broadcast's "Privacy Mode" |
+| `redact.content: drop` | keep only known metadata (`transform::METADATA`, plus `redact.keep`) and numbers that are not content, so an unknown field cannot leak; Broadcast's "Privacy Mode" |
 | `redact.attributes` | drop by name or glob, from span, events, links and resource |
-| `redact.patterns` + `with` | built-ins: `email`, `phone`, `credit_card` (Luhn-checked), `ssn`, `iban`, `ip`, `api_key` (`sk-…`, `AKIA…`, `ghp_…`, …), `jwt`; plus custom regex. `mask` (`[REDACTED]`), `hash` (HMAC-SHA256 with a key, so joins still work), `remove` |
+| `redact.patterns` + `with` | built-ins: `email`, `phone`, `credit_card` (Luhn-checked), `ssn`, `iban`, `ip`, `api_key` (`sk-…`, `AKIA…`, `ghp_…`, …), `jwt`, `private_key`, `secret` (a value by its name, flag or header, then everywhere in the same span or record), `url_password`, `home_path`; plus custom regex. `mask` (`[REDACTED]`), `hash` (HMAC-SHA256 with a key, so joins still work), `remove` |
 | `include_only` | an allowlist of attributes (untrace's) |
 | `truncate` | cap any string at N bytes, marking `…[truncated n]` |
 | `set` / `rename` / `delete` | static enrichment, schema touch-ups |

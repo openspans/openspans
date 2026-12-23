@@ -1105,7 +1105,7 @@ checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
 
 [[package]]
 name = "openspans"
-version = "1.0.0"
+version = "1.2.1"
 dependencies = [
  "anyhow",
  "bytes",
@@ -1128,9 +1128,10 @@ dependencies = [
 
 [[package]]
 name = "openspans-core"
-version = "1.0.0"
+version = "1.2.1"
 dependencies = [
  "aes-gcm",
+ "aho-corasick",
  "anyhow",
  "async-nats",
  "base64 0.22.1",
@@ -1162,7 +1163,7 @@ dependencies = [
 
 [[package]]
 name = "openspans-otlp"
-version = "1.0.0"
+version = "1.2.1"
 dependencies = [
  "base64 0.22.1",
  "brotli",

@@ -74,11 +74,18 @@ span gets dropped, Prometheus counts it.
 The Collector can redact and fan out too, and the two work well together, with the Collector in
 front of OpenSpans or behind it. What the Collector doesn't know is LLM traffic: where each
 convention keeps prompts (GenAI, OpenInference, Langfuse, the Vercel AI SDK), which spans belong to
-one conversation, and what a call cost. OpenSpans does, so `content: drop` removes prompts from
-all of them at once, sampling keeps or drops whole conversations, and 31 presets carry each
-vendor's endpoint, auth and the format it reads.
+one conversation, and what a call cost. OpenSpans does, so `content: drop` keeps the model, tokens,
+cost and ids of each and drops the rest, sampling keeps or drops whole conversations, and 31 presets
+carry each vendor's endpoint, auth and the format it reads.
 
 ## Quick start
+
+To see what your agent actually sends (calls, cost, and which fields carry prompts or personal
+data), run this, point the agent at `http://127.0.0.1:4318` and press Ctrl-C:
+
+```bash
+npx openspans doctor     # or: uvx openspans doctor
+```
 
 To see it working with Jaeger, Arize Phoenix and an OpenTelemetry Collector as destinations,
 plus a load generator sending traces:
@@ -98,7 +105,7 @@ docker run --rm -p 4318:4318 -p 4317:4317 -p 8888:8888 -p 9464:9464 \
   --add-host=host.docker.internal:host-gateway \
   -e OPENSPANS_DESTINATIONS=collector=http://host.docker.internal:4319 \
   -e OPENSPANS_KEY \
-  get.openspans.com/openspans/openspans:1.0.0
+  get.openspans.com/openspans/openspans:1.2.1
 ```
 
 It won't start without a key, so you can't end up running an open relay by accident. Point your
@@ -138,13 +145,13 @@ docker run --rm -p 4318:4318 -p 4317:4317 -p 9464:9464 \
   -v "$PWD/openspans.yaml:/etc/openspans/config.yaml:ro" \
   -e OPENSPANS_KEY -e LANGFUSE_PUBLIC_KEY -e LANGFUSE_SECRET_KEY \
   -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY \
-  get.openspans.com/openspans/openspans:1.0.0
+  get.openspans.com/openspans/openspans:1.2.1
 ```
 
 From there, [Configure](#configure) shows routing, sampling and redaction.
 
-No Docker? Static binaries for Linux x86_64 and arm64 are on every
-[release](https://github.com/openspans/openspans/releases), or you can run
+No Docker? `npx openspans` and `uvx openspans` run the same binary on Linux and macOS. It is also on
+every [release](https://github.com/openspans/openspans/releases), or you can build it:
 `cargo install --git https://github.com/openspans/openspans openspans`.
 
 ## Connect your agent
@@ -162,14 +169,13 @@ Most tools also need a flag before they include prompts and responses. For Claud
 
 ```bash
 export CLAUDE_CODE_ENABLE_TELEMETRY=1
-export OTEL_LOGS_EXPORTER=otlp
-export OTEL_LOG_RAW_API_BODIES=1                      # include request and response bodies
-export CLAUDE_CODE_OTEL_CONTENT_MAX_LENGTH=67108864   # otherwise they are cut at 60 KB
+export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 OTEL_TRACES_EXPORTER=otlp
+export OTEL_LOG_USER_PROMPTS=1    # your prompts
+export OTEL_LOG_TOOL_DETAILS=1    # what each tool was asked to do
 claude
 ```
 
-Claude Code sends its content as log records, so add `logs: true` to each destination that should
-get them. [docs/sources.md](docs/sources.md) has the settings for every tool below, including
+[docs/sources.md](docs/sources.md) has the settings for every tool below, including
 [Codex CLI](docs/sources.md#codex-cli), the
 [OpenAI Agents SDK](docs/sources.md#openai-agents-sdk-python),
 [LangChain](docs/sources.md#langsmith--langchain), the
@@ -222,7 +228,7 @@ destinations:
 transforms:
   pii:
     redact:
-      patterns: [email, phone, credit_card, ssn, api_key, jwt]
+      patterns: [email, phone, credit_card, ssn, api_key, jwt, private_key, secret, url_password]
       with: hash                               # stable hashes keep joins working
       key: ${env:PII_KEY}
     user_identity: drop
@@ -336,7 +342,7 @@ described in [docs/operations.md](docs/operations.md#one-click-deploys).
 | Docker | `get.openspans.com/openspans/openspans`, config at `/etc/openspans/config.yaml` |
 | Kubernetes | `kubectl apply -k deploy/k8s`: Deployment, Service, HPA, PDB, NetworkPolicy |
 | Helm | `helm install openspans oci://ghcr.io/openspans/charts/openspans` |
-| Binary | Static Linux builds for x86_64 and arm64 on every [release](https://github.com/openspans/openspans/releases) |
+| Binary | `npx openspans` or `uvx openspans`, or a download from the [release](https://github.com/openspans/openspans/releases): Linux (static) and macOS, x86_64 and arm64 |
 | Hosted | [OpenSpans Cloud](https://openspans.com/cloud) runs the same router for you, in the EU or the US (you choose) or in your own cloud account, with a durable trace archive, replay and spend by team, user and model (early access) |
 
 Ports: `4318` OTLP/HTTP, `4317` OTLP/gRPC, `8888` admin and health, `9464` metrics. Secrets come
@@ -414,12 +420,12 @@ identity (AWS STS or the GKE metadata server).
 **Coming from untrace?** Its rules translate to OpenSpans one for one; see the
 [table](docs/routing.md#coming-from-untrace).
 
-**Is it production ready?** 1.0.0 is the current release, and the [changelog](CHANGELOG.md) lists
-what changed since 0.1. CI runs unit, property, acceptance, end-to-end and per-integration tests,
-fuzz targets and a dependency audit. Releases follow [semantic versioning](https://semver.org/):
-a breaking change to the config format, the CLI, environment variables or metric names only comes
-in a new major version, and the changelog marks it. Read [delivery guarantees](#delivery-guarantees) for what
-running without state means for you.
+**Is it production ready?** 1.0.0 was the first stable release, and the [changelog](CHANGELOG.md)
+lists what each one since has changed. CI runs unit, property, acceptance, end-to-end and
+per-integration tests, fuzz targets and a dependency audit. Releases follow [semantic
+versioning](https://semver.org/): a breaking change to the config format, the CLI, environment
+variables or metric names only comes in a new major version, and the changelog marks it. Read
+[delivery guarantees](#delivery-guarantees) for what running without state means for you.
 
 ## Documentation
 

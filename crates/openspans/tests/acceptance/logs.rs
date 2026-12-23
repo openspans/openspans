@@ -108,14 +108,17 @@ async fn logs_get_the_destinations_transforms() {
     let a = Destination::start(Answer::Ok).await;
     let router = Router::spawn(|p| {
         p.config(&format!(
-            "transforms:\n  safe: {{redact: {{patterns: [email], content: drop}}}}\ndestinations:\n  a: {{url: {}, allow_private: true, logs: true}}\nrouting: {{default: {{to: [a], transforms: [safe]}}}}\n",
+            "transforms:\n  safe: {{redact: {{patterns: [email], content: drop, keep: [note]}}}}\ndestinations:\n  a: {{url: {}, allow_private: true, logs: true}}\nrouting: {{default: {{to: [a], transforms: [safe]}}}}\n",
             a.url()
         ))
     })
     .await;
     let mut l = log("nothing");
     l.body = Value::Str("contact me@x.io".into());
-    l.attributes = vec![("note".into(), Value::Str("mail me@x.io".into()))];
+    l.attributes = vec![
+        ("note".into(), Value::Str("mail me@x.io".into())),
+        ("my.prompt".into(), Value::Str("who is Jane?".into())),
+    ];
     let r = router
         .post_to(
             "/v1/logs",
@@ -132,6 +135,11 @@ async fn logs_get_the_destinations_transforms() {
         Value::Empty,
         "content drop applies to the log body"
     );
+    assert_eq!(
+        got.attributes.len(),
+        1,
+        "an attribute the operator did not list goes"
+    );
     let note = got
         .attributes
         .iter()
@@ -141,6 +149,144 @@ async fn logs_get_the_destinations_transforms() {
     assert!(
         matches!(&note, Value::Str(s) if s.contains("[REDACTED]") && !s.contains("me@x.io")),
         "{note:?}"
+    );
+}
+
+/// `content: drop` keeps a log record's content from the destination whether the source puts it
+/// in the body or in attributes, as Claude Code and Gemini CLI do; which event it was, and which
+/// tool, still arrive.
+#[tokio::test]
+async fn content_drop_removes_content_attributes_from_log_records() {
+    let a = Destination::start(Answer::Ok).await;
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "transforms:\n  nocontent: {{redact: {{content: drop}}}}\ndestinations:\n  a: {{url: {}, allow_private: true, logs: true}}\nrouting: {{default: {{to: [a], transforms: [nocontent]}}}}\n",
+            a.url()
+        ))
+    })
+    .await;
+    let record = |kvs: &[(&str, &str)]| Log {
+        attributes: (kvs.iter())
+            .map(|(k, v)| (k.to_string(), Value::Str(v.to_string())))
+            .collect(),
+        ..log("SECRET-BODY")
+    };
+    let logs = [
+        // Claude Code, with OTEL_LOG_RAW_API_BODIES, OTEL_LOG_USER_PROMPTS, OTEL_LOG_TOOL_DETAILS
+        record(&[
+            ("event.name", "api_request_body"),
+            (
+                "body",
+                r#"{"system":"SECRET-1","messages":[{"role":"user","content":"SECRET-2"}]}"#,
+            ),
+        ]),
+        record(&[("event.name", "user_prompt"), ("prompt", "SECRET-3")]),
+        record(&[
+            ("event.name", "tool_result"),
+            ("tool_name", "Bash"),
+            ("tool_input", "SECRET-4"),
+            ("tool_parameters", r#"{"command":"SECRET-5"}"#),
+        ]),
+        record(&[("event.name", "api_error"), ("error", "SECRET-6")]),
+        // Gemini CLI
+        record(&[
+            ("event.name", "gemini_cli.tool_call"),
+            ("function_name", "read_file"),
+            ("function_args", "SECRET-7"),
+        ]),
+        record(&[
+            ("event.name", "gemini_cli.api_response"),
+            ("request_text", "SECRET-8"),
+            ("response_text", "SECRET-9"),
+        ]),
+        record(&[
+            ("event.name", "gemini_cli.api_error"),
+            ("error", "SECRET-10"),
+            ("error.message", "SECRET-11"),
+        ]),
+    ];
+    let r = router
+        .post_to(
+            "/v1/logs",
+            "application/x-protobuf",
+            &[],
+            otlp::encode_logs(&logs),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    wait_until("the logs", || a.logs.lock().unwrap().len() == logs.len()).await;
+    let all = format!("{:?}", a.logs.lock().unwrap());
+    assert!(
+        !all.contains("SECRET"),
+        "content reached the destination: {all}"
+    );
+    for kept in [
+        "api_request_body",
+        "gemini_cli.api_error",
+        "Bash",
+        "read_file",
+    ] {
+        assert!(all.contains(kept), "{kept} is not content: {all}");
+    }
+}
+
+/// What Claude Code logs (a tool's output as JSON in a string, a tool's arguments as attributes)
+/// reaches a shared tool without the credentials it read and with the code around them as it was,
+/// while the team's own copy is whole.
+#[tokio::test]
+async fn an_agents_log_reaches_a_vendor_without_the_credentials_it_read() {
+    let (own, vendor) = (
+        Destination::start(Answer::Ok).await,
+        Destination::start(Answer::Ok).await,
+    );
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "transforms:\n  safe: {{redact: {{patterns: [api_key, private_key, secret, url_password, home_path, ip, phone]}}, rename: {{http.request.header.x-api-key: key}}}}\ndestinations:\n  own: {{url: {}, allow_private: true, logs: true}}\n  vendor: {{url: {}, allow_private: true, logs: true}}\nrouting:\n  routes:\n    - {{name: own, when: {{}}, to: [own]}}\n    - {{name: vendor, when: {{}}, to: [vendor], transforms: [safe]}}\n",
+            own.url(),
+            vendor.url()
+        ))
+    })
+    .await;
+    let mut l = log(
+        r#"{"cwd":"/home/pnair/app","command":["mysql","--password","hunter2x"],"stdout":"DB_PASSWORD=hunter2x\nglpat-Zz09Zz09Zz09Zz09Zz09\nDATABASE_URL=postgres://app:Tr0ub4dor@db/app\n@@ -656,7 +656,18 @@ StatusCode::FORBIDDEN from 2001:db8::1","input_cost_per_token":0.000003}"#,
+    );
+    l.attributes = vec![
+        ("db.password".into(), Value::Str("plain words".into())),
+        (
+            "http.request.header.x-api-key".into(),
+            Value::Str("plain words".into()),
+        ),
+    ];
+    let r = router
+        .post_to(
+            "/v1/logs",
+            "application/x-protobuf",
+            &[],
+            otlp::encode_logs(&[l.clone()]),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    wait_until("both logs", || {
+        own.logs.lock().unwrap().len() == 1 && vendor.logs.lock().unwrap().len() == 1
+    })
+    .await;
+    let got = own.logs.lock().unwrap()[0].clone();
+    assert_eq!((&got.body, &got.attributes), (&l.body, &l.attributes));
+    let got = vendor.logs.lock().unwrap()[0].clone();
+    assert_eq!(
+        got.body,
+        Value::Str(
+            r#"{"cwd":"/home/[REDACTED]/app","command":["mysql","--password","[REDACTED]"],"stdout":"DB_PASSWORD=[REDACTED]\n[REDACTED]\nDATABASE_URL=postgres://app:[REDACTED]@db/app\n@@ -656,7 +656,18 @@ StatusCode::FORBIDDEN from [REDACTED]","input_cost_per_token":0.000003}"#
+                .into()
+        )
+    );
+    assert_eq!(
+        got.attributes,
+        [
+            ("db.password".to_string(), Value::Str("[REDACTED]".into())),
+            // (renamed by the same transform: the name that said so is gone, the value too)
+            ("key".to_string(), Value::Str("[REDACTED]".into())),
+        ]
     );
 }
 

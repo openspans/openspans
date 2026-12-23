@@ -22,7 +22,7 @@
   "hooks": {
     "prebuild": {
       "commands": [
-        "docker pull get.openspans.com/openspans/openspans:1.0.0 && docker tag get.openspans.com/openspans/openspans:1.0.0 \"$IMAGE_URL\""
+        "docker pull get.openspans.com/openspans/openspans:1.2.1 && docker tag get.openspans.com/openspans/openspans:1.2.1 \"$IMAGE_URL\""
       ]
     }
   }

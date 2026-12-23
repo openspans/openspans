@@ -107,7 +107,7 @@ async fn pii_and_content_are_gone_for_one_destination_and_whole_for_another() {
     );
     let router = Router::spawn(|p| {
         p.config(&format!(
-            "destinations:\n{}{}transforms:\n  pii:\n    redact: {{patterns: [email, credit_card, ssn, api_key, iban], with: hash, key: pii-key}}\n    user_identity: drop\n  nocontent: {{redact: {{content: drop}}}}\nrouting:\n  routes:\n    - {{name: safe, to: [safe], transforms: [pii, nocontent]}}\n    - {{name: raw, to: [raw]}}\n",
+            "destinations:\n{}{}transforms:\n  pii:\n    redact: {{patterns: [email, credit_card, ssn, api_key, iban], with: hash, key: pii-key}}\n    user_identity: drop\n  nocontent: {{redact: {{content: drop, keep: [note]}}}}\nrouting:\n  routes:\n    - {{name: safe, to: [safe], transforms: [pii, nocontent]}}\n    - {{name: raw, to: [raw]}}\n",
             dest("safe", &safe, ""),
             dest("raw", &raw, "")
         ))
@@ -183,6 +183,213 @@ async fn pii_and_content_are_gone_for_one_destination_and_whole_for_another() {
     });
 }
 
+/// Claude Code's own traces and logs, sent with content logging on: a destination that drops
+/// content gets nothing of the customer it read about, while another gets the whole.
+#[tokio::test]
+async fn claude_code_s_telemetry_reaches_a_no_content_destination_without_the_customer() {
+    let (bare, whole) = (
+        Destination::start(Answer::Ok).await,
+        Destination::start(Answer::Ok).await,
+    );
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "destinations:\n{}{}transforms:\n  nocontent: {{redact: {{content: drop}}}}\nrouting:\n  routes:\n    - {{name: bare, to: [bare], transforms: [nocontent]}}\n    - {{name: whole, to: [whole]}}\n",
+            dest("bare", &bare, "    logs: true\n"),
+            dest("whole", &whole, "    logs: true\n")
+        ))
+    })
+    .await;
+    for (path, file) in [
+        ("/v1/traces", "claude_code.json"),
+        ("/v1/logs", "claude_code_logs.json"),
+    ] {
+        let fixture = format!(
+            "{}/../router/tests/fixtures/conventions/{file}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let body = std::fs::read(fixture).unwrap();
+        let answer = router
+            .post_to(path, "application/json", &[], body)
+            .await
+            .status();
+        assert_eq!(answer, 200, "{path}");
+    }
+    let got = |d: &Destination| {
+        let (spans, logs) = (d.spans.lock().unwrap(), d.logs.lock().unwrap());
+        (spans.len(), logs.len(), format!("{spans:?} {logs:?}"))
+    };
+    wait_until("both destinations", || {
+        [&bare, &whole].iter().all(|d| {
+            let (spans, logs, _) = got(d);
+            (spans, logs) == (6, 14)
+        })
+    })
+    .await;
+    let ((.., bare), (.., whole)) = (got(&bare), got(&whole));
+    for said in [
+        "jane@customer.example",
+        "4242 4242",
+        "Jane Testperson",
+        "cat customer.txt",
+        "The customer is listed",
+    ] {
+        assert!(whole.contains(said), "{said} was not sent");
+        assert!(!bare.contains(said), "{said} reached the destination");
+    }
+    for kept in ["claude-opus-5-6", "Bash", "claude_code.llm_request"] {
+        assert!(bare.contains(kept), "{kept} is gone");
+    }
+}
+
+/// `content: drop` keeps a tool's arguments, results and definition, and the error text that
+/// quotes them, from the destination, in every convention's spelling; which tool ran and that
+/// it failed, with which error, still arrive.
+#[tokio::test]
+async fn content_drop_removes_tool_arguments_results_and_error_text() {
+    let safe = Destination::start(Answer::Ok).await;
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "destinations:\n{}transforms:\n  nocontent: {{redact: {{content: drop}}}}\nrouting:\n  routes:\n    - {{name: safe, to: [safe], transforms: [nocontent]}}\n",
+            dest("safe", &safe, "")
+        ))
+    })
+    .await;
+    let tool = |n: u8, kvs: &[(&str, &str)]| Span {
+        trace_id: [n; 16],
+        span_id: [n; 8],
+        name: "tool".into(),
+        attributes: kvs.iter().map(|(k, v)| (k.to_string(), s(v))).collect(),
+        ..Span::default()
+    };
+    let mut failed = tool(
+        9,
+        &[
+            ("gen_ai.tool.name", "refund"),
+            ("langfuse.observation.status_message", "SECRET-9"),
+        ],
+    );
+    failed.status_code = 2;
+    failed.status_message = "Invalid arguments for tool refund: SECRET-10".into();
+    failed.events.push(otlp::Event {
+        time_ns: 1,
+        name: "exception".into(),
+        attributes: [
+            ("exception.type", "AI_InvalidToolArgumentsError"),
+            ("exception.message", "SECRET-11"),
+            ("exception.stacktrace", "Error: SECRET-12\n    at refund"),
+        ]
+        .iter()
+        .map(|(k, v)| (k.to_string(), s(v)))
+        .collect(),
+    });
+    let event = |name: &str, kvs: &[(&str, &str)]| otlp::Event {
+        time_ns: 1,
+        name: name.into(),
+        attributes: kvs.iter().map(|(k, v)| (k.to_string(), s(v))).collect(),
+    };
+    // Claude Code's tool span, and Strands' tool result fed back to the model
+    let mut claude_code = tool(
+        7,
+        &[
+            ("tool_name", "Bash"),
+            ("tool_input", "SECRET-13"),
+            ("full_command", "SECRET-13"),
+            ("error.message", "SECRET-14"),
+        ],
+    );
+    claude_code.events.push(event(
+        "tool.output",
+        &[
+            ("output", "SECRET-15"),
+            ("diff", "SECRET-15"),
+            ("bash_command", "SECRET-15"),
+        ],
+    ));
+    let mut strands = tool(8, &[("gen_ai.tool.name", "lookup_order")]);
+    strands.events.push(event(
+        "gen_ai.choice",
+        &[
+            ("message", "SECRET-16"),
+            ("tool.result", "SECRET-16"),
+            ("finish_reason", "tool_use"),
+        ],
+    ));
+    router
+        .send(&[
+            // the Vercel AI SDK's tool call
+            tool(
+                1,
+                &[
+                    ("ai.operationId", "ai.toolCall"),
+                    ("ai.toolCall.name", "lookup_order"),
+                    ("ai.toolCall.args", r#"{"order":"SECRET-1"}"#),
+                    ("ai.toolCall.result", "SECRET-2"),
+                ],
+            ),
+            // Pydantic AI's tool call and agent run
+            tool(
+                2,
+                &[
+                    ("gen_ai.tool.name", "lookup_order"),
+                    ("tool_arguments", r#"{"order":"SECRET-3"}"#),
+                    ("tool_response", "SECRET-4"),
+                ],
+            ),
+            tool(
+                3,
+                &[
+                    ("final_result", "SECRET-5"),
+                    ("pydantic_ai.all_messages", "[\"SECRET-5\"]"),
+                ],
+            ),
+            // OpenInference's tool span, OpenLLMetry's and Logfire's chat
+            tool(
+                4,
+                &[
+                    ("openinference.span.kind", "TOOL"),
+                    ("tool.name", "lookup_order"),
+                    ("tool.description", "SECRET-6"),
+                    ("tool.parameters", r#"{"order":"SECRET-6"}"#),
+                ],
+            ),
+            tool(
+                5,
+                &[
+                    ("llm.request.functions.0.name", "SECRET-7"),
+                    ("llm.request.functions.0.parameters", "SECRET-7"),
+                ],
+            ),
+            tool(
+                6,
+                &[("request_data", "SECRET-8"), ("response_data", "SECRET-8")],
+            ),
+            failed,
+            claude_code,
+            strands,
+        ])
+        .await;
+    wait_until("delivery", || safe.received() == 9).await;
+    let got = safe.spans.lock().unwrap().clone();
+    let all = format!("{got:?}");
+    assert!(
+        !all.contains("SECRET"),
+        "content reached the destination: {all}"
+    );
+    for kept in [
+        "lookup_order",
+        "refund",
+        "AI_InvalidToolArgumentsError",
+        "Bash",
+        "tool_use",
+    ] {
+        assert!(all.contains(kept), "{kept} is not content: {all}");
+    }
+    assert!(
+        got.iter().any(|sp| sp.status_code == 2),
+        "the failure stays"
+    );
+}
+
 /// A destination's `map` rewrites the span into the dialect it reads, after the route's
 /// transforms, for it alone; costs are enriched where the span states none.
 #[tokio::test]
@@ -227,6 +434,132 @@ async fn a_destination_s_map_reshapes_spans_for_it_alone() {
             && attr(&b, "gen_ai.input.messages").is_some()
     );
     assert_eq!(attr(&b, "gen_ai.usage.cost"), Some(Value::Double(2.5)));
+}
+
+/// `enrich.cost` bills cached input at the cache price, not as fresh input, whether the input count
+/// holds it or not, and leaves a cost the span states alone. Langfuse gets the counts its own way:
+/// the cached tokens beside the input, not in it.
+#[tokio::test]
+async fn enriched_cost_bills_cached_input_as_cached() {
+    let d = Destination::start(Answer::Ok).await;
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "destinations:\n{}transforms:\n  priced: {{enrich: {{cost: true}}}}\nrouting:\n  routes:\n    - {{name: all, to: [d], transforms: [priced]}}\n",
+            dest("d", &d, "    map: langfuse\n")
+        ))
+    })
+    .await;
+    let read = |n: u8, tokens: i64| {
+        let mut sp = llm(n, "claude-sonnet-4-5-20250929", "production", "hi");
+        sp.attributes.push((
+            "gen_ai.usage.cache_read.input_tokens".into(),
+            Value::Int(tokens),
+        ));
+        sp
+    };
+    let mut stated = llm(2, "claude-sonnet-4-5", "production", "hi");
+    stated
+        .attributes
+        .push(("gen_ai.usage.cost".into(), Value::Double(9.0)));
+    // (the input count is 1M: 950k cached tokens are part of it, 2M cannot be)
+    router
+        .send(&[read(1, 950_000), stated, read(3, 2_000_000)])
+        .await;
+    wait_until("all three", || d.received() == 3).await;
+    let usage: Vec<_> = (d.spans.lock().unwrap().iter())
+        .filter_map(|sp| attr(sp, "langfuse.observation.usage_details"))
+        .collect();
+    for (input, read, total) in [
+        (50_000, 950_000, 1_000_000),
+        (1_000_000, 2_000_000, 3_000_000),
+    ] {
+        let want = s(&format!(
+            r#"{{"input":{input},"input_cache_read":{read},"output":0,"total":{total}}}"#
+        ));
+        assert!(usage.contains(&want), "{want:?} in {usage:?}");
+    }
+    let mut costs: Vec<f64> = (d.spans.lock().unwrap().iter())
+        .map(|sp| match attr(sp, "gen_ai.usage.cost") {
+            Some(Value::Double(c)) => c,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    costs.sort_by(f64::total_cmp);
+    assert!((costs[0] - 0.435).abs() < 1e-9, "{costs:?}");
+    assert!((costs[1] - 3.6).abs() < 1e-9, "{costs:?}");
+    assert_eq!(costs[2], 9.0);
+}
+
+/// An agent's trace keeps its tool calls through a `map`: the calls the model made, the results
+/// it was given and what each tool ran with, under the names Phoenix and Langfuse read. An agent's
+/// state beside its messages, which those have no name for, stays under its own.
+#[tokio::test]
+async fn a_mapped_trace_keeps_its_tool_calls() {
+    let (oi, lf) = (
+        Destination::start(Answer::Ok).await,
+        Destination::start(Answer::Ok).await,
+    );
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "destinations:\n{}{}routing:\n  routes:\n    - {{name: all, to: [oi, lf]}}\n",
+            dest("oi", &oi, "    map: openinference\n"),
+            dest("lf", &lf, "    map: langfuse\n")
+        ))
+    })
+    .await;
+    let export =
+        include_bytes!("../../../router/tests/fixtures/conventions/vercel_ai_tool_calls.json");
+    let mut trace = otlp::decode_json::<Span>(export).unwrap().records;
+    let state = r#"{"messages":[{"role":"user","content":"hi"}],"user_info":"EXTRA"}"#;
+    trace.push(llm(1, "gpt-4o", "production", "hi"));
+    trace[5].attributes = vec![
+        ("gen_ai.operation.name".into(), s("invoke_agent")),
+        ("input.value".into(), s(state)),
+    ];
+    // (an id that reads as a number, in the message event older SDKs send)
+    trace.push(llm(2, "gpt-4o", "production", "hi"));
+    trace[6].attributes = vec![("gen_ai.operation.name".into(), s("chat"))];
+    trace[6].events = vec![otlp::Event {
+        name: "gen_ai.tool.message".into(),
+        attributes: vec![("id".into(), s("0e0")), ("content".into(), s("late"))],
+        ..Default::default()
+    }];
+    router.send(&trace).await;
+    wait_until("both", || oi.received() == 7 && lf.received() == 7).await;
+    // (each text with the tool span's or the model call's attribute that must hold it)
+    let held = |d: &Destination, k: &str, text: &str| {
+        let spans = d.spans.lock().unwrap();
+        let found = spans
+            .iter()
+            .any(|sp| matches!(attr(sp, k), Some(Value::Str(v)) if v.contains(text)));
+        assert!(found, "no {k} with {text}");
+    };
+    let (args, result) = (
+        r#"{"order_id":"A-17"}"#,
+        r#"{"status":"packed","carrier":"DHL"}"#,
+    );
+    let call = "llm.output_messages.0.message.tool_calls.0.tool_call";
+    held(&oi, &format!("{call}.id"), "call_1");
+    held(&oi, &format!("{call}.function.name"), "order_status");
+    held(&oi, &format!("{call}.function.arguments"), args);
+    held(&oi, "llm.input_messages.3.message.tool_call_id", "call_1");
+    held(&oi, "llm.input_messages.3.message.content", "packed");
+    held(&oi, "input.value", args);
+    held(&oi, "output.value", result);
+    let called =
+        r#""function":{"arguments":"{\"order_id\":\"A-17\"}","name":"order_status"},"id":"call_1""#;
+    held(&lf, "langfuse.observation.output", called);
+    held(&lf, "langfuse.observation.input", called);
+    held(
+        &lf,
+        "langfuse.observation.input",
+        r#""role":"tool","tool_call_id":"call_1""#,
+    );
+    held(&lf, "langfuse.observation.input", args);
+    held(&lf, "langfuse.observation.output", result);
+    held(&lf, "input.value", state);
+    held(&oi, "llm.input_messages.0.message.tool_call_id", "0e0");
+    held(&lf, "langfuse.observation.input", r#""tool_call_id":"0e0""#);
 }
 
 /// `genai_only` and a spent budget drop spans, and every drop is counted (`filtered`).
@@ -449,4 +782,142 @@ async fn sampler_warns_once_when_decisions_stop_fitting() {
         assert_eq!(r.send(&spans).await.status(), 200);
     }
     assert_eq!(r.log().matches("sampler decision cache full").count(), 1);
+}
+
+/// Claude Code's own trace export (`docs/sources.md`) routes by what its spans say: the tool it ran
+/// and the tokens a request used.
+#[tokio::test]
+async fn claude_codes_traces_route_by_tool_and_tokens() {
+    let (tools, big) = (
+        Destination::start(Answer::Ok).await,
+        Destination::start(Answer::Ok).await,
+    );
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "destinations:\n{}{}routing:\n  routes:\n    - {{name: tools, when: {{genai.tool_name: Bash}}, to: [tools]}}\n    - {{name: big, when: {{genai.input_tokens: {{gt: 900}}}}, to: [big]}}\n",
+            dest("tools", &tools, ""),
+            dest("big", &big, ""),
+        ))
+    })
+    .await;
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../router/tests/fixtures/conventions/claude_code.json"
+    );
+    let r = router
+        .post("application/json", std::fs::read(path).unwrap())
+        .await;
+    assert_eq!(r.status(), 200);
+    let names = |d: &Destination| -> Vec<String> {
+        d.spans
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|s| s.name.clone())
+            .collect()
+    };
+    wait_until("both routes", || {
+        tools.received() == 1 && big.received() == 2
+    })
+    .await;
+    assert_eq!(names(&tools), ["claude_code.tool"]);
+    assert_eq!(names(&big), ["claude_code.llm_request"; 2]);
+}
+
+/// What a destination's own routes hide from it stays hidden when it takes another's spans: a
+/// failover and a dead letter get the prompt only if their own routes would let it through.
+#[tokio::test]
+async fn a_failover_and_a_dead_letter_keep_their_own_redaction() {
+    let primary = Destination::start(Answer::Status(503)).await;
+    let refusing = Destination::start(Answer::Status(400)).await;
+    let bare = Destination::start(Answer::Ok).await;
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "destinations:\n{}{}{}transforms:\n  bare: {{redact: {{content: drop, attributes: [team]}}, set: {{env: prod}}}}\nrouting:\n  routes:\n    - {{name: whole, to: [primary, refusing]}}\n    - {{name: bare, to: [bare], transforms: [bare], when: {{environment: staging}}}}\n",
+            dest("primary", &primary, "    failover: [bare]\n    breaker: {failures: 1, cooldown: 60s}\n"),
+            dest("refusing", &refusing, "    dead_letter: bare\n"),
+            dest("bare", &bare, "")
+        ))
+    })
+    .await;
+    let mut sp = llm(1, "gpt-4o", "production", "PROMPT");
+    sp.attributes.push(("team".into(), s("search")));
+    router.send(&[sp]).await;
+    wait_until("both copies", || bare.received() == 2).await;
+    for got in bare.spans.lock().unwrap().iter() {
+        assert!(!format!("{got:?}").contains("PROMPT"), "{got:?}");
+        assert_eq!(attr(got, "team"), None);
+        assert_eq!(attr(got, "gen_ai.request.model"), Some(s("gpt-4o")));
+        assert_eq!(attr(got, "env"), None, "only what hides");
+    }
+}
+
+/// Why: `rename` and `map` move a value to a new name, so a destination that hides it by the name it
+/// came with was sent it all the same when it stood in for one that renames or maps.
+#[tokio::test]
+async fn a_dead_letter_hides_what_the_failing_destination_renamed_or_mapped() {
+    let cases = [
+        (
+            "map: langfuse",
+            "langfuse.trace.name",
+            "",
+            "user_identity: drop",
+            vec!["user"],
+        ),
+        (
+            "map: langfuse",
+            "langfuse.trace.name",
+            "",
+            "redact: {attributes: [user.id, gen_ai.conversation.id, gen_ai.input.messages]}",
+            vec!["user", "conversation", "prompt"],
+        ),
+        (
+            "map: openinference",
+            "llm.model_name",
+            "",
+            "user_identity: drop, encrypt: {fields: [gen_ai.input.messages, gen_ai.conversation.id], key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}",
+            vec!["user", "conversation", "prompt"],
+        ),
+        (
+            "",
+            "gen_ai.request.model",
+            "rename: {gen_ai.input.messages: question, team: squad, note: gen_ai.prompt}",
+            "user_identity: drop, redact: {content: drop, attributes: [team, gen_ai.conversation.id]}",
+            vec!["user", "conversation", "prompt", "team", "note"],
+        ),
+    ];
+    for (map, made, shape, hides, gone) in cases {
+        let refusing = Destination::start(Answer::Status(400)).await;
+        let passing = Destination::start(Answer::Status(400)).await;
+        let bare = Destination::start(Answer::Ok).await;
+        let router = Router::spawn(|p| {
+            p.config(&format!(
+                "destinations:\n{}{}{}transforms:\n  shape: {{{shape}}}\n  bare: {{{hides}}}\n  tagged: {{redact: {{attributes: [secret.tag]}}}}\nrouting:\n  routes:\n    - {{name: whole, to: [refusing], transforms: [shape]}}\n    - {{name: tagged, to: [passing], transforms: [tagged], when: {{environment: staging}}}}\n    - {{name: bare, to: [bare], transforms: [bare], when: {{environment: staging}}}}\n",
+                dest("refusing", &refusing, &format!("    dead_letter: passing\n    {map}\n")),
+                dest("passing", &passing, "    dead_letter: bare\n"),
+                dest("bare", &bare, "")
+            ))
+        })
+        .await;
+        let mut sp = llm(1, "gpt-4o", "production", "SECRET prompt");
+        for (k, v) in [
+            ("user.id", "SECRET user"),
+            ("gen_ai.conversation.id", "SECRET conversation"),
+            ("team", "SECRET team"),
+            ("note", "SECRET note"),
+            ("secret.tag", "SECRET tag"),
+        ] {
+            sp.attributes.push((k.into(), s(v)));
+        }
+        router.send(&[sp]).await;
+        wait_until("the dead letter", || bare.received() == 1).await;
+        let got = format!("{:?}", bare.spans.lock().unwrap()[0]);
+        assert!(
+            got.contains(made),
+            "still as the failing one sends it: {got}"
+        );
+        for said in gone.iter().chain(&["tag"]) {
+            assert!(!got.contains(&format!("SECRET {said}")), "{said}: {got}");
+        }
+    }
 }

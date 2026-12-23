@@ -240,6 +240,44 @@ async fn a_slack_route_gets_a_short_message_per_errored_span() {
     );
 }
 
+/// A chat alert behind `content: drop` still says which error it was, by its type, though the
+/// message that could quote a prompt is gone.
+#[tokio::test]
+async fn a_slack_alert_behind_content_drop_names_the_error_type() {
+    let slack = Raw::start().await;
+    let url = slack.base();
+    let router = Router::spawn(|p| {
+        p.config(&format!(
+            "destinations:\n  slack: {{preset: slack, url: '{url}/services/T0/B0/x', allow_private: true, batch: {{linger: 20ms}}}}\ntransforms:\n  nocontent: {{redact: {{content: drop}}}}\nrouting:\n  routes:\n    - {{name: errors, when: {{error: true}}, to: [slack], transforms: [nocontent]}}\n"
+        ))
+    })
+    .await;
+    let mut bad = span(2, "boom");
+    bad.status_code = 2;
+    bad.status_message = "Invalid arguments for tool refund: SECRET".into();
+    bad.events.push(otlp::Event {
+        time_ns: 1,
+        name: "exception".into(),
+        attributes: vec![(
+            "exception.type".into(),
+            otlp::Value::Str("AI_InvalidToolArgumentsError".into()),
+        )],
+    });
+    router.send(&[bad]).await;
+    router
+        .wait_metric(
+            "router_spans_total{destination=\"slack\",outcome=\"delivered\"}",
+            1,
+        )
+        .await;
+    let text = slack.all()[0].json()["text"].as_str().unwrap().to_string();
+    assert!(
+        text.starts_with("ERROR") && text.ends_with("| AI_InvalidToolArgumentsError"),
+        "{text}"
+    );
+    assert!(!text.contains("SECRET"), "{text}");
+}
+
 /// ClickHouse takes rows through its HTTP interface into the table the OpenTelemetry collector's exporter makes.
 #[tokio::test]
 async fn clickhouse_gets_rows_of_the_otel_traces_table() {

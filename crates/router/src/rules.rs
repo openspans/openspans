@@ -736,6 +736,18 @@ impl Rules {
         }
     }
 
+    /// What the routes to `dest` hide from it: the strictest of each.
+    pub fn hides(&self, dest: &str) -> Plan {
+        let mut hides = Plan::default();
+        let routes = self.routes.iter().map(|r| (&r.to, &r.plan));
+        for (to, plan) in routes.chain(self.default.iter().map(|(to, plan)| (to, plan))) {
+            if to.iter().any(|t| t == dest) {
+                hides.merge(plan.clone()).expect("checked at load");
+            }
+        }
+        hides.redaction()
+    }
+
     /// The names of the routes `span` goes by (for route tests).
     pub fn matched(&self, span: &Span) -> Vec<&str> {
         let ctx = Ctx::new(span, &self.prices);
@@ -1093,9 +1105,26 @@ mod tests {
         let got = r.route(&sp);
         assert_eq!(names(&got), ["a", "b"]);
         let (a, b) = (&got.sends[0].1, &got.sends[1].1);
-        assert!(!a.drop_content && a.patterns.len() == 1);
-        assert!(b.drop_content && b.patterns.len() == 1, "b gets both");
+        assert!(a.drop_content.is_none() && a.patterns.len() == 1);
+        assert!(
+            b.drop_content.is_some() && b.patterns.len() == 1,
+            "b gets both"
+        );
         assert!(!got.unrouted && got.sampled_out.is_empty());
+    }
+
+    /// Why: a failover hides what its own routes hide, and the default is a route as well.
+    #[test]
+    fn a_destination_hides_what_every_route_to_it_hides_the_default_too() {
+        let r = rules(serde_json::json!({
+            "routes": [{"name": "r", "to": ["a", "b"], "transforms": ["nocontent"]}],
+            "default": {"to": ["b", "c"], "transforms": ["pii"]}
+        }));
+        let hides = |d| (r.hides(d).drop_content.is_some(), r.hides(d).patterns.len());
+        assert_eq!(
+            ["a", "b", "c"].map(hides),
+            [(true, 0), (true, 1), (false, 1)]
+        );
     }
 
     /// Why: `first` is untrace's rule: the first route that matches decides, the others are not read.

@@ -17,7 +17,7 @@ A span goes through four steps, all stateless:
 ```yaml
 transforms:
   safe:
-    redact: { patterns: [email, phone, credit_card, ssn, iban, ip, api_key, jwt], with: hash, key: "${secret:pii_key}" }
+    redact: { patterns: [email, phone, credit_card, ssn, iban, ip, api_key, jwt, private_key, secret, url_password, home_path], with: hash, key: "${secret:pii_key}" }
     user_identity: drop
   priced:
     enrich: { cost: true, tenant: acme, route: true }
@@ -92,13 +92,32 @@ Pi's tokens and cost are metrics, not span attributes, so `genai.input_tokens` a
 GenAI semconv spans. `pi.durable.*` spans have no operation but count as part of the agent's work,
 so `genai_only` keeps them.
 
-Claude Code and Gemini CLI write log records, not spans; they are handled by the logs receivers,
-not here.
+Gemini CLI writes log records, not spans; the logs receivers handle them, not this. Claude Code
+writes both, and its spans are read as GenAI semconv.
 
-Details: `error` is the span's status or an `error.type`; `error_code` is `error.code`, else an
+Cached input tokens are read too, and `genai.input_tokens` includes them:
+
+| Convention | Cache read and write | In the source's input count? |
+|---|---|---|
+| GenAI semconv, Claude Code, Pydantic AI | `gen_ai.usage.cache_read.input_tokens`, `cache_write.input_tokens` or `cache_creation.input_tokens` | [yes](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/model/gen-ai/registry.yaml) |
+| OpenLLMetry, Strands | the same, or `gen_ai.usage.cache_read_input_tokens`, `cache_creation_input_tokens` or `cache_write_input_tokens` | yes, but not in older Strands versions for Anthropic |
+| OpenInference | `llm.token_count.prompt_details.cache_read`, `cache_write` | [yes](https://github.com/Arize-ai/openinference/blob/main/spec/spans/llm.md) |
+| Vercel AI SDK v6 | `ai.usage.inputTokenDetails.cacheReadTokens`, `cacheWriteTokens` | yes |
+| Langfuse `usage_details` | `cache_read_input_tokens`, `input_cached_tokens` or `input_cache_read`; `cache_creation_input_tokens`, `input_cache_creation` or `input_cache_write` | [no](https://langfuse.com/docs/observability/features/token-and-cost-tracking), so they are added to it |
+
+More cached tokens than input tokens means the input count leaves them out, whatever the convention
+says, so they are added to it. A source that leaves them out and reports fewer of them than input
+tokens cannot be told apart: its `genai.input_tokens` and cost are too low.
+
+The Vercel AI SDK v5's `ai.usage.cachedInputTokens` is not read: whether its input count includes
+it depends on the provider.
+
+Details: `has_content` is whether the span's input or output holds anything that was said, as messages
+or as data; `error` is the span's status or an `error.type`; `error_code` is `error.code`, else an
 HTTP status of 400 or more; `cost_usd` is the cost the span states (`gen_ai.usage.cost`,
-`llm.cost.total`, Langfuse's `cost_details`), else tokens times the price table (below), else
-absent. `conversation_id` is `gen_ai.conversation.id`, else `session.id`.
+`llm.cost.total`, Langfuse's `cost_details`, `cost_usd` on a `claude_code.llm_request` span),
+else tokens times the price table (below), else absent. `conversation_id` is
+`gen_ai.conversation.id`, else `session.id`.
 
 **Tags** are read from `untrace.tags.<k>` (tag `k` with that value), `langfuse.trace.tags` and
 `tag.tags` (a list of names; each is tag `name` with value `true`) and `tag.<k>`.
@@ -192,7 +211,8 @@ deletions, `rename`, `set`, enrichment, pattern redaction, `truncate`, `encrypt`
 
 | Key | What |
 |---|---|
-| `redact.content: drop` | removes the known content attributes and event bodies of every convention (a denylist: a new or custom content field not listed here is not dropped; prefer `redact.attributes` for custom fields): `gen_ai.input.messages`, `output.messages`, `system_instructions`, `tool.definitions`, `tool.call.arguments` / `result`, `gen_ai.prompt.*`, `gen_ai.completion.*`, `input.value`, `output.value`, `llm.input_messages.*`, `llm.output_messages.*`, `llm.prompts.*`, `llm.invocation_parameters`, `retrieval.documents`, `ai.prompt*`, `ai.response.text` / `object` / `toolCalls` / `reasoning`, `langfuse.observation.input` / `output`, `langfuse.trace.input` / `output`, `traceloop.entity.input` / `output`, `all_messages_events`, `events`, and the `content`, `message`, `body` attributes of events. Model, tokens, timing and cost stay. On a `logs: true` destination it also blanks every log record's body. |
+| `redact.content: drop` | keeps only what is known not to be content, so a field nobody has heard of goes. Of the attributes of the span, its events, links and scope (and of a log record), a number or boolean stays (tokens, cost, timing, flags) unless its name says it was said (`output.value`, `gen_ai.tool.call.result`); any other value stays only under a [known metadata name](#what-content-drop-keeps) or one that `redact.keep` lists. The status message and every log body are blanked, and of a name (the span's, an event's, a log's) stays [what is known](#what-content-drop-keeps). The resource stays, but for the content fields we know of and the command line (`process.command*`, `process.title`, `container.command*`), which can hold a prompt |
+| `redact.keep: [a, b.*]` | with `content: drop`, attributes of your own that stay too (names or globs, as the span arrives with them, before `rename`). Refused at load without `content: drop` |
 | `redact.attributes: [a, b.*]` | removes attributes by name or glob from the span, events, links, scope and resource |
 | `redact.patterns: [...]` | hides matches in every string of the span (attributes at any depth, events, links, scope, resource, name, status message, trace state). An entry is a built-in name, a regex, or `{ name, pattern }` |
 | `redact.allow: [regex]` | a match that one of these matches is never hidden |
@@ -208,48 +228,148 @@ deletions, `rename`, `set`, enrichment, pattern redaction, `truncate`, `encrypt`
 | `enrich.tenant: acme` | `router.tenant` |
 | `enrich.route: true` | `router.route`: the names of the routes that sent the span there |
 
-A transform is idempotent (applying it again changes nothing). Redaction leaves no match behind in
+### What `content: drop` keeps
+
+The text of these stays: a model, a provider, an operation, an id, a finish reason, the name or type
+of an agent, tool or error, a session, conversation or user id, in the name each convention gives it
+(GenAI semconv, OpenInference, OpenLLMetry, Langfuse, LangSmith, Weave, the Vercel AI SDK, Pydantic
+AI, Logfire, Pi, Claude Code), and `service.*`, `telemetry.*`, `deployment.*`, `host.*`, `os.*`, `cloud.*`, `k8s.*` and
+the host, method and route of an HTTP, RPC or database call. A trace, workflow or entity name
+(`langfuse.trace.name`, `traceloop.*.name`) can hold a task, so it is cut as a span's name is
+(below). The whole list is `METADATA` in
+[`transform.rs`](https://github.com/openspans/openspans/blob/main/crates/router/src/transform.rs).
+
+What could hold content is not on it, so it goes: tags and metadata maps (`langfuse.trace.tags`,
+`tag.tags`, `metadata`, `ai.telemetry.metadata.*`, `traceloop.association.properties.*`), URLs,
+queries, file paths, error messages and stack traces, and your own string attributes, a number sent as
+text included. Name the ones you need:
+
+```yaml
+transforms:
+  no-content:
+    redact: { content: drop, keep: [team, app.*, langfuse.trace.tags] }
+```
+
+A tool may return a bare `184250`, so a number or boolean goes too where its name is a content field
+we know of (`CONTENT` in the same file) or ends in a word such as `input`, `output`, `result`,
+`response`, `message` or `error`. One under any other name stays, so remove what your application
+should not send (`redact.attributes: [customer.balance]`).
+
+Some SDKs name a span after a task or a log message (OpenLLMetry does for CrewAI). So the first word
+of a span's, event's or log's name stays, and the rest only if an attribute that stays has the same
+text: `chat gpt-4o` and `invoke_agent support` are whole, `Write to Jane` is `Write [REDACTED]`. A
+first word with anything but ASCII letters, digits and `._-:/[]{}` is `[REDACTED]` too. If you
+choose your span names yourself, `keep: [name]` leaves them as they are.
+
+Conditions, sampling, budgets and cost read the span as it arrived, so they work the same on
+dropped attributes. A failover or a dead letter gets no content either, if any route to it drops
+content ([destinations](destinations.md)).
+
+A transform is idempotent (applying it again changes nothing), unless `rename` takes an attribute
+out of `keep`. Redaction leaves no match behind in
 any field a destination receives. Content inside a JSON string (a message body) is redacted like
 any string.
 
 When several routes send a span to one destination their transforms merge: content drops if any
-drops, patterns and attributes are unioned, `remove` beats `mask` beats `hash`, `include_only` is
-the intersection, `truncate` the smallest, `set`/`rename` the later route's. **Two transforms that
+drops, and `keep` is what every transform that drops it lists; patterns and attributes are unioned,
+`remove` beats `mask` beats `hash`, `include_only` is the intersection, `truncate` the smallest,
+`set`/`rename` the later route's. **Two transforms that
 hash with different keys, or encrypt with different keys, for one destination are refused at
-load**: pick one key.
+load**: pick one key. So a second route to the same destination cannot bring back what another
+route's transform removes: to send the error messages `content: drop` blanks to an error tracker,
+make it a destination of its own.
 
 ### PII patterns
 
 | Name | Finds | Check |
 |---|---|---|
 | `email` | `local@domain.tld` | |
-| `phone` | `+` and international digits; `(415) 555-2671`; `415-555-2671` | |
-| `credit_card` | 13 to 19 digits, spaces or dashes allowed | Luhn |
+| `phone` | `+` and international digits; `(415) 555-2671`; `415-555-2671` | at least 7 digits |
+| `credit_card` | 13 to 19 digits, spaces or dashes allowed, other digits beside it too | Luhn; not after a decimal point; not a time in milliseconds or less (starts with 1, unless it has 15 digits) |
 | `ssn` | `123-45-6789` | no `000`, `666`, `9xx` area, no `00` group, no `0000` serial |
 | `iban` | country, two digits, up to 30 characters | mod 97 |
-| `ip` | IPv4 and IPv6 | parses as an address |
-| `api_key` | `sk-…`, `sk-ant-…`, `sk-proj-…`, `AKIA…`, `ghp_…` (also `gho_`, `ghu_`, `ghs_`, `ghr_`), `xoxb-…`, `xoxp-…`, `AIza…` | |
-| `jwt` | `eyJ….….…` | |
+| `ip` | IPv4 and IPv6 | parses as an address; not part of a longer word (`StatusCode::FORBIDDEN`) |
+| `api_key` | `sk-…`, `sk-ant-…`, `sk-proj-…`, `AKIA…`, `ASIA…`, `ghp_…` (also `gho_`, `ghu_`, `ghs_`, `ghr_`), `github_pat_…`, GitLab `glpat-…`, Slack `xox?-…`, `xapp-…` and webhook URLs, Google `AIza…` and `GOCSPX-…`, Hugging Face `hf_…`, Groq `gsk_…`, `npm_…`, `pypi-…`, Stripe `sk_live_…`, `rk_…` and `whsec_…`, SendGrid `SG.…`; and those of xAI, Perplexity, Replicate, Tavily, LangSmith, Databricks, Supabase, Shopify, DigitalOcean, Docker, Linear, Notion, Atlassian, Vault, Doppler, Grafana, New Relic, Sentry, Fly.io, age, Telegram and Discord webhooks | |
+| `jwt` | `eyJ….….…`, or `eyJ….eyJ…` cut short | |
+| `private_key` | a PEM private key, whole, or what is there of one a tool cut short | |
+| `secret` | a value known by what is before it: a name (`DB_PASSWORD=…`, `"apiKey": "…"`, `client_secret: …`), a flag (`--password …`, `["--password", "…"]`), a header (`Authorization`, `Cookie`, `Bearer …`), `-u user:…`, `mysql -p…`, `sshpass -p …`; a name before its value (`{"name": "DB_PASSWORD", "value": "…"}`, `<password>…</password>`); `.netrc`, npm's and Docker's `auth`; what signs a link (`X-Amz-Signature`, `sig=`); and the whole value of an attribute or map entry with such a name (`db.password`, `http.request.header.authorization`) | not a reference, a type or code (below) |
+| `url_password` | the password in `scheme://user:password@host` | not a reference |
+| `home_path` | the account name in `/home/…`, `/Users/…`, `C:\Users\…` | not `runner`, `root`, `ubuntu`, `Shared` and other names that are nobody's |
+
+`secret`, `url_password` and `home_path` hide the value only: `DB_PASSWORD=[REDACTED]`,
+`postgres://app:[REDACTED]@db/app`, `/home/[REDACTED]/app`. With `remove` they write `[REDACTED]`
+too, since taking the value out would join its name to the text that follows. For `secret`, a value
+written without quotes counts from 6 characters (4 after a flag), a value under a name counts when
+it is text or a whole number of 4 digits or more, and `token` counts only as part of a longer name (`access_token`) or
+before a `=`: alone it is also what a model reads and writes. An unquoted value ends at a space, a
+quote, `` ` ``, `&`, `;`, `<`, `>`, `{`, `}` or `\`: quote a password that has one of these.
+
+What is not a secret stays: a reference (`${DB_PASSWORD}`, `$TOKEN`, `<your-key>`, `{{ .Values.x }}`,
+but not the default in `${PW:-hunter2}`), a type or a call in code (`password: string`,
+`os.getenv("X")`, `api_key=api_key`, `req.body.password`), and a name about a model's tokens (`eos_token`, `time_to_first_token`,
+`input_cost_per_token`).
+
+A secret that `secret` or `url_password` found is then hidden **everywhere in the same span or log
+record**, with the same hash, so a password read from a file is also gone from the sentence that
+repeats it, even if the attribute it was read from is deleted. That is for values of 8 to 256
+characters with a letter and a digit (`postgres` is a password too, and a word), and for the first
+1,000 of a record. It is hidden inside longer words and ids too. Names you or the resource give
+(the service's name, namespace, version and instance, `enrich.tenant`, routes, `set`) are never taken for a repeat. The router keeps nothing
+between records, so another span that repeats it bare still holds it; nor does it look for secrets in
+what `content: drop` removes, or for a repeat that is URL-encoded or base64-encoded.
+
+Text that is JSON in a string is read as it is, at any depth, and is still JSON afterwards: a number
+that is hidden there becomes a string. The
+patterns run in a set order, whatever order they are written in: `private_key`, `api_key` and `jwt`,
+then `secret`, `url_password` and `home_path`, then the others and your own. A value is hidden under
+its attribute's name before `rename` changes that name.
+
+No pattern knows a company, a customer or a project when it sees one. Name yours:
+
+```yaml
+patterns: [api_key, secret, {name: customer, pattern: "(?i)\\b(acme|globex)\\b"}]
+```
 
 Patterns are heuristics: they find what looks like the thing, and miss what is written another
-way (names, addresses, a card number split in words). Redaction is a safety net, not a guarantee
-about content; to keep content out of a destination, drop it (`content: drop`).
+way (names, addresses, a card number split in words, a password told in a sentence). Redaction is a
+safety net, not a guarantee about content; to keep content out of a destination, drop it
+(`content: drop`), and where it must never leave, list what may with `include_only`.
 
 ### The price table
 
-`enrich.cost` and `genai.cost_usd` use a built-in table of about 50 models (OpenAI, Anthropic,
-Google, Mistral, Meta, DeepSeek), USD per 1M input and output tokens, matched by the longest
-model-name prefix (`gpt-4o-2024-08-06` is `gpt-4o`; `gpt-4o-mini` is its own entry). It is dated
-(`cost::TABLE_AS_OF`, 2026-06) and approximate: list prices change, and differ by region, tier,
-batch and cache use, and hosted open models differ most by provider. **Check it against the
-vendors' pages before you rely on a figure for billing.** Override or add a model:
+`enrich.cost` and `genai.cost_usd` use a built-in table of about 90 models (OpenAI, Anthropic,
+Google, Mistral, Meta, DeepSeek): USD per 1M tokens of input, output, cache read and cache write.
+
+A table entry matches its model name exactly, or followed by a version or date suffix
+(`-latest`, `-20250929`, `@20250929`, `-2024-08-06`, `-0613`, `-001`, `-v1:0`), after any
+`vendor/` prefix. A Llama entry matches with any suffix after a `-` (`llama-3.3-70b-versatile`),
+because each host ends the name its own way. Any other name has no cost: a newer model is never
+billed as an older one. The model is the one that answered (`genai.response_model`), or the one
+asked for where the span does not name it, or where only that one has a price in `routing.prices`.
+
+It is dated (`cost::TABLE_AS_OF`, 2026-12) and approximate: list prices change. **Check it against
+the vendors' pages before you rely on a figure for billing.** It does not model:
+
+- higher rates for long prompts (Claude Haiku 5.5 over 100,000 tokens costs five times the table's
+  figure), batch, flex or priority tiers, regions, or audio and image tokens;
+- time of day (DeepSeek is priced at its peak rate);
+- introductory prices with an announced end (Gemini Flash and Gemini 4 cache writes are priced at
+  their January 2027 rates);
+- longer cache writes (1 hour at Anthropic, 12 hours at OpenAI) or cache storage.
+
+Override or add a model. Here the key is a model-name prefix, and it wins over a table entry no
+longer than it:
 
 ```yaml
 routing:
   prices:
-    gpt-4o: { input: 2.0, output: 8.0 }        # per 1M tokens
+    gpt-4o: { input: 2.0, output: 8.0, cache_read: 1.0, cache_write: 2.0 }   # per 1M tokens
     my-finetune: { input: 3.0, output: 6.0 }
 ```
+
+`cache_read` and `cache_write` are optional. Without them a cache read costs the input price and a
+cache write twice the input price, so neither is understated; where your vendor charges nothing
+extra for writes, set `cache_write` to the input price. An override replaces the whole entry.
 
 A cost the span states is never replaced.
 
@@ -262,14 +382,37 @@ dialect keeps its own message content.
 | `map` | For | Writes |
 |---|---|---|
 | `none` (default, unless a preset sets one) | any OTLP backend | the span as received |
-| `genai_1_37` | newer GenAI readers, Raindrop (the `raindrop` preset's default) | `gen_ai.input.messages`, `gen_ai.output.messages` (JSON, `parts`), `gen_ai.operation.name`, `gen_ai.provider.name` and its name before 1.37, `gen_ai.system` (Raindrop reads it), models, tokens, `gen_ai.usage.cost`, `gen_ai.conversation.id`, agent and tool names |
-| `genai_legacy` | older readers | `gen_ai.prompt.N.*`, `gen_ai.completion.N.*`, the `gen_ai.*.message` and `gen_ai.choice` events, `gen_ai.system`, token counts under both names |
+| `genai_1_37` | newer GenAI readers, Raindrop (the `raindrop` preset's default) | `gen_ai.input.messages`, `gen_ai.output.messages` (JSON, `parts`), `gen_ai.operation.name`, `gen_ai.provider.name` and its name before 1.37, `gen_ai.system` (Raindrop reads it), models, tokens (cached ones as `gen_ai.usage.cache_read.input_tokens` and `cache_creation.input_tokens`), `gen_ai.usage.cost`, `gen_ai.conversation.id`, agent and tool names, a tool span's `gen_ai.tool.call.arguments` and `.result` |
+| `genai_legacy` | older readers | `gen_ai.prompt.N.*`, `gen_ai.completion.N.*`, the `gen_ai.*.message` and `gen_ai.choice` events, `gen_ai.system`, token counts under both names, cached ones as `gen_ai.usage.cache_read_input_tokens` and `cache_creation_input_tokens` |
 | `openinference` | Phoenix, Arize | `openinference.span.kind`, `llm.model_name`, `llm.provider`, `llm.token_count.*`, `llm.input_messages.N.*`, `llm.output_messages.N.*`, `input.value`, `output.value`, `session.id`, `tag.tags` |
-| `langfuse` | Langfuse | `langfuse.observation.type` (generation, span, tool, agent, embedding), `.model.name`, `.usage_details`, `.cost_details`, `.input`, `.output`, `.level` and `.status_message` on errors, `langfuse.session.id`, `langfuse.user.id`, `langfuse.trace.name` (root spans), `langfuse.trace.tags` |
+| `langfuse` | Langfuse | `langfuse.observation.type` (generation, span, tool, agent, embedding), `.model.name`, `.usage_details` (cached tokens as `input_cache_read` and `input_cache_creation`, not in `input`), `.cost_details`, `.input`, `.output`, `.level` and `.status_message` on errors, `langfuse.session.id`, `langfuse.user.id`, `langfuse.trace.name` (root spans), `langfuse.trace.tags` |
 | `genai_only` | Datadog LLM Observability, Braintrust | keeps spans that are part of an LLM call or an agent's work (an operation, model, provider, agent or tool name) and drops the rest, counted as `filtered`. Spans that are children of a kept span are not kept until `trace_scope: trace` exists |
 
-For the message fields, each mapping claims the role and text of every message, the models, token
-counts and operation (Langfuse has no provider field), and the conversation id: they survive a
-mapping from any source shape (property-tested). It does not model tool-call structure, images or
-other message parts: those are in the source shapes and are dropped when a mapping rewrites a
-side that was not already in the destination's dialect.
+Each mapping keeps the models, token counts (cached ones included), operation, provider (Langfuse
+has no field for it) and conversation id, and of every message its role, text, tool calls (id, name,
+arguments) and tool results. This is tested on tool-calling traces captured from OpenTelemetry's OpenAI
+instrumentation, OpenInference, OpenLLMetry, Pydantic AI and the Vercel AI SDK. In `openinference`
+and `langfuse`, a tool span's arguments and result become its input and output.
+
+An input or output is read as messages only if it is plain text or has a message's `role`, a known
+part `type`, or a `messages` or `prompt` wrapper. Any other value is data: it moves whole or stays
+where it was.
+
+A mapping writes the messages of the first source that has any, and removes only the sources that
+say nothing more. These stay where they were:
+
+- A second list of messages that says something the first does not.
+- A wrapper with other keys beside its messages: an agent's state (LangGraph), or the whole request
+  OpenInference puts in `input.value`. It stays whole, so its messages are in the span twice.
+
+What a dialect has no field for:
+
+- A message's other parts (an image, reasoning) go along as the source's JSON: among the parts of
+  `genai_1_37`, in the content for `genai_legacy` and `langfuse`, under `message.contents` for
+  `openinference`. So do Bedrock's `toolUse` and `toolResult` and Gemini's `functionCall` and
+  `functionResponse`: they arrive as JSON parts, not as tool calls.
+- A tool span's arguments and result stay under their source's names in `genai_legacy`, which has
+  none for them.
+- Other fields of a message, a call or a result, such as `name`, `finish_reason` and Anthropic's
+  `is_error`, are dropped when a mapping rewrites a side that was not already in the
+  destination's dialect.
