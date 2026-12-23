@@ -343,7 +343,7 @@ described in [docs/operations.md](docs/operations.md#one-click-deploys).
 | Kubernetes | `kubectl apply -k deploy/k8s`: Deployment, Service, HPA, PDB, NetworkPolicy |
 | Helm | `helm install openspans oci://ghcr.io/openspans/charts/openspans` |
 | Binary | `npx openspans` or `uvx openspans`, or a download from the [release](https://github.com/openspans/openspans/releases): Linux (static) and macOS, x86_64 and arm64 |
-| Hosted | [OpenSpans Cloud](https://openspans.com/cloud) runs the same router for you, in the EU or the US (you choose) or in your own cloud account, with a durable trace archive, replay and spend by team, user and model (early access) |
+| Hosted | [OpenSpans Cloud](https://openspans.com/cloud) runs the same router for you, in the EU or the US (you choose) or in your own cloud account, with a durable trace archive and replay (early access); spend by team, user and model is planned |
 
 Ports: `4318` OTLP/HTTP, `4317` OTLP/gRPC, `8888` admin and health, `9464` metrics. Secrets come
 from `${env:NAME}`, `${file:/path}` or `${secret:name}` (a mounted Kubernetes Secret, for
@@ -406,9 +406,9 @@ the endpoint. Gateways that only write JSON logs (LiteLLM, Kong, OpenRouter) wor
 
 **Is it free?** Yes, the router is Apache-2.0 and you can run it anywhere.
 [OpenSpans Cloud](https://openspans.com/cloud) is the paid option if you want managed routing,
-storage, replay and spend by team, user and model. The line between them: what fits in one
-router's bounded memory stays here, under Apache-2.0; what needs durable or fleet-wide storage is
-Cloud.
+storage and replay, with spend by team, user and model planned. The line between them: what fits
+in one router's bounded memory stays here, under Apache-2.0; what needs durable or fleet-wide
+storage is Cloud.
 
 **Does it send data anywhere else?** No. It collects no usage data and doesn't check for updates.
 (The install commands pull the image through `get.openspans.com`, a Scarf address that redirects to
