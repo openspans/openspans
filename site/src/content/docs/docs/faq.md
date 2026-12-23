@@ -84,7 +84,7 @@ what stateless means for you, and [Run it in production](/docs/guides/production
 
 ## What is the license?
 
-Apache-2.0. OpenSpans is built by [Aperiodic](https://aperiodic.io).
+Apache-2.0. OpenSpans is made by the team behind [leader0](https://leader0.com).
 
 ## Is there a hosted version?
 

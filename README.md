@@ -5,6 +5,8 @@
       <img src="docs/brand/openspans-lockup-light.svg" alt="OpenSpans" width="320">
     </picture>
   </a>
+  <br>
+  by <a href="https://leader0.com">leader0</a>
 </p>
 
 <h3 align="center">Redact agent traces once, before any vendor sees them.</h3>
@@ -381,5 +383,5 @@ started. If a destination you need is missing,
 a few lines. And if OpenSpans saved you from re-instrumenting your agents, a star helps other
 people find it.
 
-OpenSpans is built by [Aperiodic](https://aperiodic.io) and licensed under
+OpenSpans is made by the team behind [leader0](https://leader0.com) and licensed under
 [Apache-2.0](LICENSE). Brand assets are in [docs/brand](docs/brand).
