@@ -136,10 +136,6 @@ h3 {
   gap: 0.5rem 1rem;
 }
 
-.os-footer span {
-  color: var(--sl-color-gray-3);
-}
-
 .os-footer a {
   color: var(--sl-color-gray-2);
   text-decoration: none;
