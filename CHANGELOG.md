@@ -13,6 +13,9 @@ versions follow [Semantic Versioning](https://semver.org/).
   digits or more.
 - `ip` left most of an IPv4 address written as IPv6, as Node's servers log one:
   `::ffff:203.0.113.9` became `[REDACTED].0.113.9`. It now goes whole.
+- `openspans doctor … | head` ended in a panic (`failed printing to stdout: Broken pipe`), and so did
+  `presets`, `test`, `check` and `version`: a reader that leaves early now ends them quietly, with
+  the exit code they would have had. `run` is unchanged.
 
 ## [1.2.0] - 2026-12-23
 
