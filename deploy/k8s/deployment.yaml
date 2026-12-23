@@ -24,7 +24,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: openspans
-          image: get.openspans.com/openspans/openspans:1.1.0
+          image: get.openspans.com/openspans/openspans:1.2.0
           imagePullPolicy: IfNotPresent
           args: ["run", "--config", "/etc/openspans/config.yaml"]
           ports:

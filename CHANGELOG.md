@@ -5,8 +5,18 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `ip` took paths in code for IPv6 addresses (`StatusCode::FORBIDDEN` became
+  `StatusCo[REDACTED]ORBIDDEN`), and `phone` took a diff's line numbers (`@@ -656,7 +656,18 @@`) and
+  sizes (`+1000k`) for phone numbers. An address now stands on its own, and a phone number has 7
+  digits or more.
+
+## [1.2.0] - 2026-12-23
+
 ### Added
 
+- `npx openspans` and `uvx openspans` run it with nothing to install, on Linux and macOS.
 - Redaction patterns for what coding agents leak: `private_key` (PEM blocks, cut short or whole),
   `secret` (a value after a name such as `DB_PASSWORD=`, a flag, a header or `-u user:`, and the
   whole value of an attribute named like one, such as `db.password`), `url_password` and
@@ -47,12 +57,10 @@ versions follow [Semantic Versioning](https://semver.org/).
   `Authorization` scheme of a vendor's own (`DeepL-Auth-Key …`).
 - `secret` leaves a variable named like a secret (`api_key=api_key`, `req.body.password`), and `home_path`
   no longer breaks JSON after a bare `C:\Users\`.
-- `ip` took paths in code for IPv6 addresses (`StatusCode::FORBIDDEN` became
-  `StatusCo[REDACTED]ORBIDDEN`), and `phone` took a diff's line numbers (`@@ -656,7 +656,18 @@`) and
-  sizes (`+1000k`) for phone numbers. An address now stands on its own, and a phone number has 7
-  digits or more.
 - A redaction label whose hash is all digits could pass for a card number and be hashed again by
   `credit_card`, which broke joins on it.
+- The docs site's install commands named image 1.0.0, which has neither of the redaction fixes
+  since. They now follow each release.
 
 ## [1.1.0] - 2026-12-22
 

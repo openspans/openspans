@@ -15,8 +15,9 @@ Releases are cut by hand from **Actions → cut-release → Run workflow** on `m
 2. bumps the version: `bump` is `patch`, `minor` or `major`, or `none` to release the version
    `main` is at; `version` releases an exact `X.Y.Z` instead. `scripts/release.sh set-version`
    sets `Cargo.toml`, both lockfiles, the chart's `version` and `appVersion`, and the image the
-   one-click deploys, the README's quick start and the Kubernetes manifest pin (`render.yaml`,
-   `deploy/cloudrun/app.json`, `README.md`, `deploy/k8s/deployment.yaml`), and turns
+   one-click deploys, the README's quick start, the Kubernetes manifest and the docs site pin
+   (`render.yaml`, `deploy/cloudrun/app.json`, `README.md`, `deploy/k8s/deployment.yaml`,
+   `install.md` and `quickstart.md` in `site/`), and turns
    `CHANGELOG.md`'s `[Unreleased]` section into the version's, dated, under a new empty one. It
    commits `build(release): cut vX.Y.Z` to `main`;
 3. tags that commit `vX.Y.Z`, and calls `release.yml` with the tag.
