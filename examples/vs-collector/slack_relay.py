@@ -1,4 +1,7 @@
-"""The Collector has no Slack exporter: take its OTLP/JSON and post one message per span."""
+"""The Collector has no Slack exporter: take its OTLP/JSON and post one message per span.
+
+The short version: if Slack refuses one message, the Collector sends the whole batch again.
+"""
 
 import json
 import os

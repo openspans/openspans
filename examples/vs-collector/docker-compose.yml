@@ -6,16 +6,22 @@ services:
     image: get.openspans.com/openspans/openspans:1.2.1
     environment: {PII_KEY: 0123456789abcdef0123456789abcdef}
     volumes: ["./openspans.yaml:/etc/openspans/config.yaml:ro"]
+    attach: false
   collector:
-    image: otel/opentelemetry-collector-contrib:0.167.0
+    image: otel/opentelemetry-collector-k8s:0.167.0
     environment: {PII_KEY: 0123456789abcdef0123456789abcdef}
-    volumes: ["./collector.yaml:/etc/otelcol-contrib/config.yaml:ro"]
+    volumes: ["./collector.yaml:/etc/collector.yaml:ro"]
+    command: ["--config=/etc/collector.yaml"]
+    attach: false
   slack-relay:
     image: python:3.13-alpine
     environment: {SLACK_WEBHOOK: "http://demo:9000/collector/slack"}
     volumes: ["./slack_relay.py:/slack_relay.py:ro"]
     command: ["python", "-u", "/slack_relay.py"]
+    init: true
+    attach: false
   demo:
     image: python:3.13-alpine
     volumes: ["./compare.py:/compare.py:ro"]
     command: ["python", "-u", "/compare.py"]
+    depends_on: [openspans, collector, slack-relay]
