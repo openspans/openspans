@@ -19,10 +19,10 @@ die() { echo "release.sh: $*" >&2; exit 1; }
 # The workspace crates whose version the lockfiles carry (the fuzz crate keeps its own 0.0.0).
 CRATES="openspans openspans-core openspans-otlp"
 
-# The files that pin the released image: the one-click deploys, the README's quick start and the
-# Kubernetes manifest (set-version moves them). They pull through Scarf Gateway (get.openspans.com),
+# The files that pin the released image: the one-click deploys, the README's quick start, the
+# Kubernetes manifest and the docs site's install commands (set-version moves them). They pull through Scarf Gateway (get.openspans.com),
 # which redirects to ghcr.io/openspans/openspans, where release.yml publishes.
-PINNED="render.yaml deploy/cloudrun/app.json README.md deploy/k8s/deployment.yaml deploy/compose/demo/docker-compose.yml"
+PINNED="render.yaml deploy/cloudrun/app.json README.md deploy/k8s/deployment.yaml deploy/compose/demo/docker-compose.yml site/src/content/docs/docs/install.md site/src/content/docs/docs/quickstart.md"
 
 # Each version source, one line each: `<file>: <version>`.
 manifests() {
@@ -116,7 +116,7 @@ edit("deploy/helm/openspans/Chart.yaml", lambda t: once(r'^appVersion: *"?' + q 
     once(r'^version: *"?' + q + '"?$', 'version: ' + new, re.M)(t)))
 # (the one-click deploys pin whatever release came first with what they need, so they are set from
 # any version, and are not a version source `versions` checks)
-pin = re.compile(r'(get\.openspans\.com/openspans/openspans:)[0-9]+\.[0-9]+\.[0-9]+')
+pin = re.compile(r'((?:get\.openspans\.com|ghcr\.io)/openspans/openspans:)[0-9]+\.[0-9]+\.[0-9]+')
 for path in pinned:
     f = root / path
     if not pin.search(f.read_text()):
