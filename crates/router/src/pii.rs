@@ -79,7 +79,7 @@ impl PartialEq for Pattern {
 /// of times slower.)
 macro_rules! start {
     () => {
-        r"(?:(?-u:\b)|\\[nrtbf]|\\u[0-9A-Fa-f]{4}|\[[0-9;]*m)"
+        r"(?:(?-u:\b{start-half})|\\[nrtbf]|\\u[0-9A-Fa-f]{4}|\[[0-9;]*m)"
     };
 }
 
@@ -575,6 +575,11 @@ fn ssn(s: &str) -> bool {
         && &b[7..] != b"0000"
 }
 
+/// The shortest international numbers have 7 digits; a diff's `+656,18` and `+1000k` have fewer.
+fn phone(s: &str) -> bool {
+    s.bytes().filter(u8::is_ascii_digit).count() >= 7
+}
+
 fn ip(s: &str) -> bool {
     s.parse::<std::net::Ipv4Addr>().is_ok()
         || (s.len() >= 5 && s.parse::<std::net::Ipv6Addr>().is_ok())
@@ -590,7 +595,7 @@ impl Pattern {
                 None,
                 Some(|t| t.contains('@')),
             ),
-            "phone" => (PHONE, None, Some(has_digit)),
+            "phone" => (PHONE, Some(phone), Some(has_digit)),
             "credit_card" => (
                 concat!(start!(), r"[0-9](?:[ -]?[0-9]){12,18}(?-u:\b)"),
                 Some(luhn),
@@ -612,7 +617,8 @@ impl Pattern {
             "ip" => (
                 concat!(
                     start!(),
-                    r"[0-9]{1,3}(?:\.[0-9]{1,3}){3}(?-u:\b)|(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}"
+                    // (a word on either side makes it a path in code: `StatusCode::FORBIDDEN`)
+                    r"(?:(?:(?:[0-9A-Fa-f]{0,4}:){2,6})?[0-9]{1,3}(?:\.[0-9]{1,3}){3}|(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4})(?-u:\b{end-half})"
                 ),
                 Some(ip),
                 Some(|t| t.contains(['.', ':'])),
@@ -1045,7 +1051,7 @@ mod tests {
             (
                 "phone",
                 "call +44 20 7946 0958 or (415) 555-2671 or 415-555-2671",
-                "version 1.2.3 build 20240101",
+                "version 1.2.3 build 20240101, @@ -656,7 +656,18 @@, -size +1000k and +16384",
             ),
             (
                 "credit_card",
@@ -1061,7 +1067,7 @@ mod tests {
             (
                 "ip",
                 "from 192.168.1.20 and 2001:db8::ff00:42:8329",
-                "std::vec and 999.1.1.1 at 12:30:45",
+                "std::vec and 999.1.1.1 at 12:30:45, StatusCode::FORBIDDEN, f64::INFINITY, Cell::get, *::before",
             ),
             (
                 "api_key",
@@ -1187,7 +1193,7 @@ mod tests {
     proptest::proptest! {
         #[test]
         fn numeric_guards_preserve_redaction(prefix in ".{0,80}", suffix in ".{0,80}") {
-            for (name, sample) in [("phone", "+123"), ("credit_card", "4111111111111111"), ("iban", "GB82 WEST 1234 5698 7654 32")] {
+            for (name, sample) in [("phone", "+1234567"), ("credit_card", "4111111111111111"), ("iban", "GB82 WEST 1234 5698 7654 32")] {
                 let p = Pattern::builtin(name).unwrap();
                 let mut reference = p.clone();
                 reference.needs = None;
