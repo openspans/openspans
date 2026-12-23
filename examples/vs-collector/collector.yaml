@@ -1,0 +1,121 @@
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+      grpc:
+        endpoint: 0.0.0.0:4317
+
+processors:
+  # Emails and secrets, hashed in every attribute. The processor does not read a span's status
+  # message, where SDKs put the exception's text, so that goes through it as an attribute.
+  transform/status_in:
+    trace_statements:
+      - set(span.attributes["tmp.status"], span.status.message) where span.status.message != ""
+  redaction/hash_secrets:
+    allow_all_keys: true
+    blocked_values:
+      - '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
+      - 'sk-[A-Za-z0-9_-]{16,}'
+      - 'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+'
+      - '(?i)[a-z_]*(password|secret|token|api_key)=[^\s"&;]+'
+      - '://[^:@/\s]+:[^@/\s]+@'
+    hash_function: hmac-sha256
+    hmac_key: ${env:PII_KEY}
+    summary: silent
+  transform/status_out:
+    trace_statements:
+      - set(span.status.message, span.attributes["tmp.status"]) where span.attributes["tmp.status"] != nil
+      - delete_key(span.attributes, "tmp.status")
+
+  # One name for the model, the tokens and the conversation, whichever SDK wrote the span.
+  gen_ai_normalizer:
+    sources:
+      - name: openinference
+      - name: openllmetry
+      - name: vercel_ai
+        mappings:
+          ai.model.id: gen_ai.request.model
+          ai.usage.promptTokens: gen_ai.usage.input_tokens
+          ai.usage.completionTokens: gen_ai.usage.output_tokens
+          ai.telemetry.metadata.sessionId: gen_ai.conversation.id
+
+  # No prompts: keep the attributes on this list and nothing else.
+  redaction/no_content:
+    allowed_keys:
+      - service.name
+      - deployment.environment.name
+      - gen_ai.operation.name
+      - gen_ai.provider.name
+      - gen_ai.request.model
+      - gen_ai.response.model
+      - gen_ai.response.finish_reasons
+      - gen_ai.usage.input_tokens
+      - gen_ai.usage.output_tokens
+      - gen_ai.conversation.id
+      - gen_ai.agent.name
+      - gen_ai.tool.name
+      - error.type
+      - exception.type
+    summary: silent
+  transform/no_status:
+    trace_statements:
+      - set(span.status.message, "")
+
+  filter/production:
+    trace_conditions:
+      - resource.attributes["deployment.environment.name"] != "production"
+  # 10% of conversations: the first byte of the id's hash is below 0x1a, 26 of 256. A span with no
+  # conversation goes by its trace; without that line, every one of them is kept.
+  filter/tenth_of_conversations:
+    trace_conditions:
+      - span.attributes["gen_ai.conversation.id"] != nil and not IsMatch(SHA256(span.attributes["gen_ai.conversation.id"]), "^(0|1[0-9])")
+      - span.attributes["gen_ai.conversation.id"] == nil and not IsMatch(SHA256(span.trace_id.string), "^(0|1[0-9])")
+  filter/errors:
+    trace_conditions:
+      - span.status.code != STATUS_CODE_ERROR
+
+exporters:
+  otlp_http/archive:
+    traces_endpoint: http://demo:9000/collector/archive
+    encoding: json
+  otlp_http/evals:
+    traces_endpoint: http://demo:9000/collector/evals
+    encoding: json
+  otlp_http/monitoring:
+    traces_endpoint: http://demo:9000/collector/monitoring
+    encoding: json
+  otlp_http/experiments:
+    traces_endpoint: http://demo:9000/collector/experiments
+    encoding: json
+  otlp_http/slack_relay:
+    traces_endpoint: http://slack-relay:9100
+    encoding: json
+    compression: none
+
+service:
+  pipelines:
+    traces/archive:
+      receivers: [otlp]
+      exporters: [otlp_http/archive]
+    traces/evals:
+      receivers: [otlp]
+      processors: [transform/status_in, redaction/hash_secrets, transform/status_out]
+      exporters: [otlp_http/evals]
+    traces/monitoring:
+      receivers: [otlp]
+      processors: [filter/production, gen_ai_normalizer, redaction/no_content, transform/no_status]
+      exporters: [otlp_http/monitoring]
+    traces/experiments:
+      receivers: [otlp]
+      processors:
+        - gen_ai_normalizer
+        - filter/tenth_of_conversations
+        - transform/status_in
+        - redaction/hash_secrets
+        - transform/status_out
+      exporters: [otlp_http/experiments]
+    traces/errors:
+      receivers: [otlp]
+      processors: [filter/errors, transform/status_in, redaction/hash_secrets, transform/status_out]
+      exporters: [otlp_http/slack_relay]

@@ -67,12 +67,23 @@ span gets dropped, Prometheus counts it.
 
 ### Why not the OpenTelemetry Collector?
 
-The Collector can redact and fan out too, and the two work well together, with the Collector in
-front of OpenSpans or behind it. What the Collector doesn't know is LLM traffic: where each
-convention keeps prompts (GenAI, OpenInference, Langfuse, the Vercel AI SDK), which spans belong to
-one conversation, and what a call cost. OpenSpans does, so `content: drop` keeps the model, tokens,
-cost and ids of each and drops the rest, sampling keeps or drops whole conversations, and 31 presets
-carry each vendor's endpoint, auth and the format it reads.
+You can do much of this with the Collector and a few scripts. We set up the same five rules in both:
+a full archive, secrets hashed for the eval tool, no prompts in monitoring, 10% of conversations to a
+second tool, errors to Slack.
+
+| | OpenSpans | Collector |
+|---|---|---|
+| Config | 56 lines | 109 lines |
+| Code of your own | none | a relay to Slack |
+| Image to pull | 7 MB | 116 MB |
+
+The Collector doesn't know where each SDK keeps its prompts or which spans belong to one conversation,
+so you write that yourself. [Run both on the same spans](examples/vs-collector) with one
+`docker compose up`.
+
+Keep the Collector for metrics, tail sampling or a queue on disk, which OpenSpans doesn't have. The two
+work well together: let the Collector
+[send your agents' traces on to OpenSpans](docs/sources.md#opentelemetry-collector).
 
 ## Quick start
 

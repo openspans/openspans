@@ -22,7 +22,7 @@ CRATES="openspans openspans-core openspans-otlp"
 # The files that pin the released image: the one-click deploys, the README's quick start, the
 # Kubernetes manifest and the docs site's install commands (set-version moves them). They pull through Scarf Gateway (get.openspans.com),
 # which redirects to ghcr.io/openspans/openspans, where release.yml publishes.
-PINNED="render.yaml deploy/cloudrun/app.json README.md deploy/k8s/deployment.yaml deploy/compose/demo/docker-compose.yml site/src/content/docs/docs/install.md site/src/content/docs/docs/quickstart.md"
+PINNED="render.yaml deploy/cloudrun/app.json README.md deploy/k8s/deployment.yaml deploy/compose/demo/docker-compose.yml examples/vs-collector/docker-compose.yml site/src/content/docs/docs/install.md site/src/content/docs/docs/quickstart.md"
 
 # Each version source, one line each: `<file>: <version>`.
 manifests() {

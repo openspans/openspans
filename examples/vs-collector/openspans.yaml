@@ -1,0 +1,58 @@
+destinations:
+  archive:
+    kind: otlp
+    url: http://demo:9000/openspans/archive
+    encoding: json
+    allow_private: true
+  evals:
+    kind: otlp
+    url: http://demo:9000/openspans/evals
+    encoding: json
+    allow_private: true
+  monitoring:
+    kind: otlp
+    url: http://demo:9000/openspans/monitoring
+    encoding: json
+    allow_private: true
+  experiments:
+    kind: otlp
+    url: http://demo:9000/openspans/experiments
+    encoding: json
+    allow_private: true
+  slack:
+    preset: slack
+    url: http://demo:9000/openspans/slack
+    allow_private: true
+
+transforms:
+  hash_secrets:
+    redact:
+      patterns: [email, api_key, jwt, secret, url_password]
+      with: hash
+      key: ${env:PII_KEY}
+  no_content:
+    redact:
+      content: drop
+
+routing:
+  routes:
+    - name: archive
+      when: {}
+      to: [archive]
+    - name: evals
+      when: {}
+      transforms: [hash_secrets]
+      to: [evals]
+    - name: monitoring
+      when: {environment: production}
+      transforms: [no_content]
+      to: [monitoring]
+    - name: experiments
+      when: {}
+      sample: {mode: per_session, rate: 0.1}
+      transforms: [hash_secrets]
+      to: [experiments]
+    - name: errors
+      when: {status: error}
+      transforms: [hash_secrets]
+      to: [slack]
