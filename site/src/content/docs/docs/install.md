@@ -136,4 +136,4 @@ and the memory caveat for Render's starter instance, are in
 
 Not running it yourself? [OpenSpans Cloud](https://openspans.com/cloud) runs it for you, in the EU
 or the US (you choose) or in your own cloud account, with a durable trace archive you can replay
-into a new tool and spend by team, user and model. It is in early access.
+into a new tool. It is in early access, and spend by team, user and model is planned.
