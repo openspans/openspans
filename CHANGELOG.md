@@ -49,6 +49,9 @@ versions follow [Semantic Versioning](https://semver.org/).
   no longer breaks JSON after a bare `C:\Users\`.
 - A redaction label whose hash is all digits could pass for a card number and be hashed again by
   `credit_card`, which broke joins on it.
+- `openspans doctor … | head` ended in a panic (`failed printing to stdout: Broken pipe`), and so did
+  `presets`, `test`, `check` and `version`: a reader that leaves early now ends them quietly, with
+  the exit code they would have had. `run` is unchanged.
 
 ## [1.1.0] - 2026-12-22
 

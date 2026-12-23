@@ -1,5 +1,19 @@
 //! `openspans`: a stateless router for LLM and agent traces.
 #![forbid(unsafe_code)]
+
+/// std's `println!`, but a reader that went away (`| head`) is no error: std's panics on it.
+/// (Above the modules, so that theirs is this one.)
+macro_rules! println {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        if let Err(e) = writeln!(std::io::stdout(), $($arg)*)
+            && e.kind() != std::io::ErrorKind::BrokenPipe
+        {
+            panic!("failed printing to stdout: {e}");
+        }
+    }};
+}
+
 mod admin;
 mod auth;
 mod doctor;
