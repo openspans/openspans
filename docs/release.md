@@ -23,7 +23,9 @@ Releases are cut by hand from **Actions → cut-release → Run workflow** on `m
 3. tags that commit `vX.Y.Z`, and calls `release.yml` with the tag.
 
 If branch protection refuses the bot's push to `main`, cut-release opens a pull request with the
-bump instead and stops. Merge it, then run cut-release again with bump `none`.
+bump instead and stops. Its checks never run (GitHub starts no workflow for a pull request
+`GITHUB_TOKEN` opens), so an admin merges it past `main`'s required checks. Once `ci` on `main`
+is green, run cut-release again with bump `none`.
 
 `release.yml` also runs on a tag pushed by hand, and by hand with `tag` set: that re-runs the
 release of a tag that exists (one whose run failed before publishing). A version is released
