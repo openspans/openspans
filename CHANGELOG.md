@@ -11,6 +11,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   `StatusCo[REDACTED]ORBIDDEN`), and `phone` took a diff's line numbers (`@@ -656,7 +656,18 @@`) and
   sizes (`+1000k`) for phone numbers. An address now stands on its own, and a phone number has 7
   digits or more.
+- `ip` left most of an IPv4 address written as IPv6, as Node's servers log one:
+  `::ffff:203.0.113.9` became `[REDACTED].0.113.9`. It now goes whole.
 
 ## [1.2.0] - 2026-12-23
 

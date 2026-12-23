@@ -273,6 +273,11 @@ fn code_and_diffs_are_not_addresses_or_phone_numbers() {
             "[2001:db8::1]:443, ::ffff:1, fe80::1%eth0",
             "[[REDACTED]]:443, [REDACTED], [REDACTED]%eth0",
         ),
+        // (how a dual-stack server, Node's by default, writes an IPv4 client)
+        (
+            "::ffff:203.0.113.9, [::ffff:10.0.0.1]:443, 64:ff9b::192.0.2.33",
+            "[REDACTED], [[REDACTED]]:443, [REDACTED]",
+        ),
         (
             r"up\n2001:db8::1\n10.0.0.1\n+14155552671",
             r"up\n[REDACTED]\n[REDACTED]\n[REDACTED]",

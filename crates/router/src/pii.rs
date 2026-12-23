@@ -618,7 +618,7 @@ impl Pattern {
                 concat!(
                     start!(),
                     // (a word on either side makes it a path in code: `StatusCode::FORBIDDEN`)
-                    r"(?:[0-9]{1,3}(?:\.[0-9]{1,3}){3}|(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4})(?-u:\b{end-half})"
+                    r"(?:(?:(?:[0-9A-Fa-f]{0,4}:){2,6})?[0-9]{1,3}(?:\.[0-9]{1,3}){3}|(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4})(?-u:\b{end-half})"
                 ),
                 Some(ip),
                 Some(|t| t.contains(['.', ':'])),
