@@ -101,7 +101,7 @@ docker run --rm -p 4318:4318 -p 4317:4317 -p 8888:8888 -p 9464:9464 \
   --add-host=host.docker.internal:host-gateway \
   -e OPENSPANS_DESTINATIONS=collector=http://host.docker.internal:4319 \
   -e OPENSPANS_KEY \
-  get.openspans.com/openspans/openspans:1.2.0
+  get.openspans.com/openspans/openspans:1.2.1
 ```
 
 It won't start without a key, so you can't end up running an open relay by accident. Point your
@@ -141,7 +141,7 @@ docker run --rm -p 4318:4318 -p 4317:4317 -p 9464:9464 \
   -v "$PWD/openspans.yaml:/etc/openspans/config.yaml:ro" \
   -e OPENSPANS_KEY -e LANGFUSE_PUBLIC_KEY -e LANGFUSE_SECRET_KEY \
   -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY \
-  get.openspans.com/openspans/openspans:1.2.0
+  get.openspans.com/openspans/openspans:1.2.1
 ```
 
 From there, [Configure](#configure) shows routing, sampling and redaction.

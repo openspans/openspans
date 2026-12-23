@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-23
+
 ### Fixed
 
 - `ip` took paths in code for IPv6 addresses (`StatusCode::FORBIDDEN` became
