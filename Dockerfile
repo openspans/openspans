@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # Static musl build -> distroless/static, non-root.
 # Base images are pinned by multi-arch index digest (the tag is for readers); dependabot refreshes both.
-FROM --platform=$BUILDPLATFORM rust:1.97-bookworm@sha256:0e2bcaef56d041a486784e54104a81aebe0da44bd03019bd70bc0401e42e4a97 AS builder
+FROM --platform=$BUILDPLATFORM rust:1.100-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85 AS builder
 ARG TARGETARCH
 ARG VERSION=dev
 RUN apt-get update \
