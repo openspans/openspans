@@ -198,7 +198,7 @@ claude
 
 ## Works with
 
-It sends to 31 presets and 11 sink kinds. `openspans presets` lists them, and
+It has vendor presets and 11 sink kinds. `openspans presets` lists the presets, and
 [docs/destinations.md](docs/destinations.md) has the fields and caveats for each.
 
 - LLM observability and evals: Langfuse, Braintrust, LangSmith, Arize Phoenix, Arize AX, Opik, Weights & Biases Weave, MLflow, Pydantic Logfire, Traceloop, Laminar, LangWatch, Raindrop

@@ -68,8 +68,8 @@ starts the real binary and fails if the promise breaks.
 - **Not a backend.** There is no trace UI, search or storage: the destinations are that.
 - **Not durable across restarts.** Spans live in memory; see above.
 - **Not a replacement for the OpenTelemetry Collector.** The Collector is a general-purpose
-  pipeline. OpenSpans is built for LLM traces: presets for 31 vendors with their auth and
-  endpoints, routing on model, cost and session, PII patterns, and mappings into the conventions
+  pipeline. OpenSpans is built for LLM traces: presets that fill in each vendor's auth and
+  endpoint, routing on model, cost and session, PII patterns, and mappings into the conventions
   each LLM tool reads. The two work well together, in either order.
 
 ## Where to go next

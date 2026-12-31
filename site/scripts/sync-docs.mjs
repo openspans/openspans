@@ -81,7 +81,7 @@ const PAGES = [
   [
     'destinations/otlp-presets',
     'OTLP presets',
-    'The 28 OTLP presets: Langfuse, Braintrust, LangSmith, Phoenix, Datadog, Honeycomb, Grafana Cloud and more, with their fields and endpoints.',
+    'The OTLP presets: Langfuse, Braintrust, LangSmith, Phoenix, Datadog, Honeycomb, Grafana Cloud and more, with their fields and endpoints.',
     'destinations.md',
     ['OTLP presets (`kind: otlp`)'],
   ],

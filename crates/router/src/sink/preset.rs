@@ -78,7 +78,7 @@ macro_rules! row {
     ($($k:ident: $v:expr),* $(,)?) => { PresetInfo { $($k: $v,)* ..NONE } };
 }
 
-pub static PRESETS: [PresetInfo; 31] = [
+pub static PRESETS: &[PresetInfo] = &[
     row! { name: "otel_collector", required: &["url"], docs: "https://opentelemetry.io/docs/collector/", verified: V_CI },
     row! { name: "jaeger", required: &["url"], docs: "https://www.jaegertracing.io/docs/latest/apis/#opentelemetry-protocol-stable", verified: V_CI },
     row! { name: "tempo", required: &["url"], docs: "https://grafana.com/docs/tempo/latest/api_docs/", verified: V_SMOKE },

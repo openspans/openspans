@@ -7,7 +7,7 @@ description: Common questions about OpenSpans - the OpenTelemetry Collector, ins
 
 The Collector moves any telemetry. OpenSpans is built for LLM and agent traces: it knows what common
 secrets look like, where the main SDKs keep prompts and conversation ids, and what a call cost, and it
-has presets for 31 vendors. In the Collector you write and maintain those parts yourself. The same
+has presets for vendors' endpoints and auth. In the Collector you write and maintain those parts yourself. The same
 five rules took 56 lines of config in OpenSpans, and 80 lines plus a script for Slack in the
 Collector; [run both](https://github.com/openspans/openspans/tree/main/examples/vs-collector) on the
 same spans to compare.
@@ -22,10 +22,10 @@ No. Anything that exports OTLP works: change the endpoint. Gateways that only wr
 
 ## Which tools can it send to?
 
-31 presets (Langfuse, Braintrust, LangSmith, Arize Phoenix and AX, Opik, Weave, MLflow, Logfire,
+It has presets for Langfuse, Braintrust, LangSmith, Arize Phoenix and AX, Opik, Weave, MLflow, Logfire,
 Traceloop, Laminar, LangWatch, Raindrop, Datadog APM and LLM Observability, Honeycomb, Grafana
 Cloud, Tempo, Jaeger, New Relic, Dynatrace, SigNoz, ClickStack, Elastic, Splunk, Axiom, Sentry, any
-OpenTelemetry Collector, Slack, Discord, PagerDuty) and 11 kinds (`otlp`, `webhook`, `stdout`,
+OpenTelemetry Collector, Slack, Discord, PagerDuty, and 11 kinds (`otlp`, `webhook`, `stdout`,
 `file`, `kafka`, `nats`, `clickhouse`, `elasticsearch`, `opensearch`, `posthog`, `s3`). Any OTLP/HTTP
 endpoint works without a preset. `openspans presets` lists them.
 
