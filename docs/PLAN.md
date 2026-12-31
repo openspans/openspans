@@ -506,6 +506,7 @@ vendor's docs on the day it lands (status column).
 | 27 | `raindrop` | `https://api.raindrop.ai/v1/traces` (traces only) | Bearer write key, `x-raindrop-project-id`; protobuf only; 32 MiB cap | `genai_1_37` (the preset's default) | docs, read 16 Dec 2026 |
 | 28 | `magpie` | `{url}` (self-hosted; default `127.0.0.1:4318`) | optional Bearer `mgp_` key (`--auth keys`) | `none` | run by hand, 20 Dec 2026 |
 | 29 | `clawmetry` | `{url}` (its dashboard port, `127.0.0.1:8900`) | `x-clawmetry-key` from another host, none on loopback | `none` | run by hand, 20 Dec 2026 |
+| 30 | `cetra` | `https://{eu1,us1}.cetra.sh/v1/traces` (traces only) | Bearer `sk-cetra-` key | `none` | its code, read 19 Dec 2026; self-hosted run by hand 20 Dec |
 
 Also `otlp_grpc` as a transport option on any preset, for collectors that only take gRPC.
 

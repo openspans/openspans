@@ -11,6 +11,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   `url`, and an `api_key` only if it runs with `--auth keys`.
 - Send traces to [ClawMetry](https://github.com/vivekchand/clawmetry) with `preset: clawmetry`:
   give its dashboard `url`, `encoding: json` on a plain install, and an `api_key` from another host.
+- Send traces to [cetra](https://github.com/cetra-ai/cetra) with `preset: cetra`: give a key and a
+  `region` (`eu` or `us`, not yet verified), or the `url` of a self-hosted one.
 
 ## [1.2.1] - 2026-12-23
 

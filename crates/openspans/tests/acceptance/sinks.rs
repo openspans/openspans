@@ -595,6 +595,13 @@ async fn presets_fill_vendor_headers_and_paths() {
             "cmk_a_b",
         ),
         (
+            "cetra",
+            "api_key: sk-cetra-k",
+            "/v1/traces",
+            "authorization",
+            "Bearer sk-cetra-k",
+        ),
+        (
             "braintrust",
             "api_key: bt\n    project_id: p1",
             "/otel/v1/traces",

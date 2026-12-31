@@ -174,6 +174,10 @@ pub static PRESETS: &[PresetInfo] = &[
     row! { name: "langwatch", required: &["api_key"], optional: &["url"],
     docs: "https://docs.langwatch.ai/integration/opentelemetry/guide", verified: "unverified as of 2026-12-17: to verify; tier 2 smoke when secrets are set",
     origin: "https://app.langwatch.ai", path: "/api/otel/v1/traces", headers: &[("authorization", "Bearer {api_key}")] },
+    row! { name: "cetra", required: &["api_key"], optional: &["region", "url"], max_body: 10 << 20,
+    docs: "https://cetra.sh/docs/reference/otlp/", verified: "unverified as of 2026-12-20: its cloud hosts are not checked; self-hosted cetra 0.1.0 (af0c890) was run by hand end to end (traces stored at its main port, a wrong key refused)",
+    origin: "https://{region}", regions: &[("eu", "eu1.cetra.sh"), ("us", "us1.cetra.sh")],
+    headers: &[("authorization", "Bearer {api_key}")] },
     row! { name: "raindrop", required: &["api_key"], optional: &["project", "url"],
     docs: "https://raindrop.ai/docs/sdk/opentelemetry", verified: "unverified as of 2026-12-17: Raindrop's docs, read 16 Dec 2026; not checked against a live account; tier 2 smoke when secrets are set",
     origin: "https://api.raindrop.ai", map: Mapping::Genai137, max_body: 32 << 20, protobuf_only: true,
@@ -562,6 +566,26 @@ mod tests {
             .target()
             .unwrap();
         assert!(t.headers.is_empty());
+    }
+
+    /// Why: cetra's cloud keys name their cell (`eu1`, `us1`), each its own host; it takes a Bearer
+    /// `sk-cetra-` key and refuses bodies over 10 MiB (its code, 19 Dec 2026).
+    #[test]
+    fn cetra_sends_its_key_to_the_cell_it_names() {
+        let t = dest(serde_json::json!({"preset": "cetra", "api_key": "sk-cetra-k"}))
+            .target()
+            .unwrap();
+        assert_eq!(
+            (t.url.as_str(), t.max_body),
+            ("https://eu1.cetra.sh/v1/traces", Some(10 << 20))
+        );
+        assert_eq!(h(&t, "authorization").as_deref(), Some("Bearer sk-cetra-k"));
+        let us = dest(serde_json::json!({"preset": "cetra", "api_key": "k", "region": "us"}));
+        assert_eq!(us.target().unwrap().url, "https://us1.cetra.sh/v1/traces");
+        let e = dest(serde_json::json!({"preset": "cetra"}))
+            .target()
+            .unwrap_err();
+        assert!(format!("{e}").contains("api_key"), "{e}");
     }
 
     /// Why: a field a preset misses is named, and one it does not know is a typo.
