@@ -197,7 +197,7 @@ pub static PRESETS: &[PresetInfo] = &[
 
 /// Every preset: for `openspans presets` and the docs.
 pub fn presets() -> &'static [PresetInfo] {
-    &PRESETS
+    PRESETS
 }
 
 pub fn find(name: &str) -> Result<&'static PresetInfo> {
