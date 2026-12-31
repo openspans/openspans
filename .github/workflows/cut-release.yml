@@ -40,7 +40,7 @@ jobs:
         run: |
           echo "::error::cut-release runs from main only, not $REF"
           exit 1
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0 }
       - env: { GH_TOKEN: "${{ github.token }}" }
         run: |
