@@ -109,8 +109,8 @@ A preset may set the destination's `map:` (only `raindrop` does); the destinatio
 
 Every row's url, headers and path are asserted against a fake receiver by the test
 `every_otlp_preset_speaks_on_the_wire`. Every preset's `verified`/`unverified` status in
-`openspans presets` and in this table records the date it was verified or its docs were reviewed; tier 2 smoke jobs use a vendor account when its keys are set
-([integrations.md](integrations.md)).
+`openspans presets` and in this table records the date it was verified or its docs were reviewed;
+tier 2 smoke jobs use a vendor account when its keys are set ([integrations.md](integrations.md)).
 
 **Raindrop** makes an AI Event of a span with `gen_ai.system` (which `genai_1_37` writes beside
 `gen_ai.provider.name`), `gen_ai.response.model`, token counts and `gen_ai.input.messages` /

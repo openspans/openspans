@@ -22,12 +22,13 @@ No. Anything that exports OTLP works: change the endpoint. Gateways that only wr
 
 ## Which tools can it send to?
 
-It has presets for Langfuse, Braintrust, LangSmith, Arize Phoenix and AX, Opik, Weave, MLflow, Logfire,
-Traceloop, Laminar, LangWatch, Raindrop, cetra, Datadog APM and LLM Observability, Honeycomb, Grafana
-Cloud, Tempo, Jaeger, Magpie, ClawMetry, New Relic, Dynatrace, SigNoz, ClickStack, Elastic, Splunk, Axiom, Sentry, any
-OpenTelemetry Collector, Slack, Discord, PagerDuty, and 11 kinds (`otlp`, `webhook`, `stdout`,
-`file`, `kafka`, `nats`, `clickhouse`, `elasticsearch`, `opensearch`, `posthog`, `s3`). Any OTLP/HTTP
-endpoint works without a preset. `openspans presets` lists them.
+It has presets for Langfuse, Braintrust, LangSmith, Arize Phoenix and AX, Opik, Weave, MLflow,
+Logfire, Traceloop, Laminar, LangWatch, Raindrop, cetra, Datadog APM and LLM Observability,
+Honeycomb, Grafana Cloud, Tempo, Jaeger, Magpie, ClawMetry, New Relic, Dynatrace, SigNoz,
+ClickStack, Elastic, Splunk, Axiom, Sentry, any OpenTelemetry Collector, Slack, Discord and
+PagerDuty, and 11 kinds of its own (`otlp`, `webhook`, `stdout`, `file`, `kafka`, `nats`,
+`clickhouse`, `elasticsearch`, `opensearch`, `posthog`, `s3`). Any OTLP/HTTP endpoint works without
+a preset. `openspans presets` lists them.
 
 ## What happens to spans if OpenSpans restarts?
 

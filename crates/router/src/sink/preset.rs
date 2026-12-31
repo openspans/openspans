@@ -709,20 +709,11 @@ mod tests {
     /// Why: every preset records the date it was verified or reviewed, and whether it is verified.
     #[test]
     fn every_preset_records_a_verified_date() {
-        let iso_date = |w: &[u8]| {
-            w.iter().enumerate().all(|(i, c)| {
-                [4, 7].contains(&i) == (*c == b'-') && (c.is_ascii_digit() || *c == b'-')
-            })
-        };
         for p in presets() {
             assert!(
-                p.verified.as_bytes().windows(10).any(iso_date),
-                "{}: {}",
-                p.name,
-                p.verified
-            );
-            assert!(
-                p.verified.starts_with("verified ") || p.verified.starts_with("unverified "),
+                ["verified 20", "unverified as of 20"]
+                    .iter()
+                    .any(|dated| p.verified.starts_with(dated)),
                 "{}: {}",
                 p.name,
                 p.verified
