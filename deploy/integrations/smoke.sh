@@ -217,7 +217,7 @@ check_clickhouse() {
 # --- elasticsearch and opensearch (one `_bulk` sink kind each)
 up_elasticsearch() { run es -e discovery.type=single-node -e xpack.security.enabled=false -e ES_JAVA_OPTS="-Xms512m -Xmx512m" -p 19200:9200 docker.elastic.co/elasticsearch/elasticsearch:8.15.3
   wait_for "elasticsearch green or yellow" 90 bash -c 'curl -fsS "http://localhost:19200/_cluster/health?wait_for_status=yellow&timeout=1s"'; }
-up_opensearch() { run os -e discovery.type=single-node -e DISABLE_SECURITY_PLUGIN=true -e DISABLE_INSTALL_DEMO_CONFIG=true -e OPENSEARCH_JAVA_OPTS="-Xms512m -Xmx512m" -p 19200:9200 public.ecr.aws/opensearchproject/opensearch:2.17.1
+up_opensearch() { run os -e discovery.type=single-node -e DISABLE_SECURITY_PLUGIN=true -e DISABLE_INSTALL_DEMO_CONFIG=true -e OPENSEARCH_JAVA_OPTS="-Xms512m -Xmx512m" -p 19200:9200 opensearchproject/opensearch:2.17.1
   wait_for "opensearch green or yellow" 90 bash -c 'curl -fsS "http://localhost:19200/_cluster/health?wait_for_status=yellow&timeout=1s"'; }
 cfg_elasticsearch() { DESTS=(es); write_config <<EOF
   es: {kind: elasticsearch, url: "http://localhost:19200", index: "smoke-{date}", allow_private: true}
@@ -258,7 +258,7 @@ check_kafka() {
 }
 
 # --- nats (a subscriber on the subject tree, started before the spans are sent)
-up_nats() { run nats -p 4222:4222 public.ecr.aws/docker/library/nats:2.10.22
+up_nats() { run nats -p 4222:4222 nats:2.10.22
   wait_for "nats port" 30 bash -c 'exec 3<>/dev/tcp/127.0.0.1/4222'
   python3 - "$TMP/nats.out" >/dev/null 2>&1 <<'PY' &
 import socket, sys, time
@@ -373,7 +373,7 @@ check_stdout_file() {
 
 # --- openobserve (no preset: kind otlp with its basic auth; query via its search API)
 OO_AUTH="root@example.com:Complexpass#123"
-up_openobserve() { run oo -e ZO_ROOT_USER_EMAIL=root@example.com -e "ZO_ROOT_USER_PASSWORD=Complexpass#123" -p 15080:5080 public.ecr.aws/zinclabs/openobserve:v0.14.0
+up_openobserve() { run oo -e ZO_ROOT_USER_EMAIL=root@example.com -e "ZO_ROOT_USER_PASSWORD=Complexpass#123" -p 15080:5080 openobserve/openobserve:v0.14.0
   wait_for "openobserve healthz" 60 curl -fsS http://localhost:15080/healthz; }
 cfg_openobserve() { DESTS=(oo); local b; b=$(printf %s "$OO_AUTH" | base64)
   write_config <<EOF
