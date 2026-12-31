@@ -65,7 +65,7 @@ destinations:
 
 ## OTLP presets (`kind: otlp`)
 
-All send OTLP/HTTP protobuf to `…/v1/traces` (or the vendor's path), gzip, with an
+All send OTLP/HTTP protobuf (`clawmetry`: JSON) to `…/v1/traces` (or the vendor's path), gzip, with an
 `Idempotency-Key` per batch. `encoding: json` sends OTLP/JSON (not for protobuf-only vendors).
 Both encodings keep resource and scope schema URLs separate for spans and logs. OTLP JSON
 and route previews include nonzero span drop counts for attributes, events and links.

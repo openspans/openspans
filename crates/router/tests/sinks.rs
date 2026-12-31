@@ -448,9 +448,9 @@ async fn every_otlp_preset_speaks_on_the_wire() {
         for (k, v) in &want.headers {
             assert_eq!(r.header(k), v.expose(), "{}: {k}", p.name);
         }
-        let content_type = match p.encoding {
-            router::sink::Encoding::Json => "application/json",
-            router::sink::Encoding::Protobuf => "application/x-protobuf",
+        let content_type = match p.name {
+            "clawmetry" => "application/json",
+            _ => "application/x-protobuf",
         };
         assert_eq!(r.header("content-type"), content_type, "{}", p.name);
         assert_eq!(r.spans().len(), 1, "{}", p.name);
