@@ -5,8 +5,8 @@ fields) or a **`preset`** (a vendor: the url and headers are filled from the few
 `openspans presets` lists the presets with their fields; this page says what each does.
 Secrets are always `${env:NAME}`, `${file:/path}` or `${secret:name}`, never literals.
 
-Each integration that runs in a container is smoke tested nightly and on sink changes
-([integrations.md](integrations.md)). **Status words.** *Checked* means a test sends to a fake receiver and asserts the url, headers
+Integrations that run in a container are smoke tested nightly and on sink changes, but for those
+[integrations.md](integrations.md) names as left out. **Status words.** *Checked* means a test sends to a fake receiver and asserts the url, headers
 and body. *Not checked live* means no account was used: the endpoint, header names and limits come
 from the vendor's docs and deltapack's table, and must be checked by hand before a release.
 
@@ -65,7 +65,7 @@ destinations:
 
 ## OTLP presets (`kind: otlp`)
 
-All send OTLP/HTTP protobuf to `…/v1/traces` (or the vendor's path), gzip, with an
+All send OTLP/HTTP protobuf (`clawmetry`: JSON) to `…/v1/traces` (or the vendor's path), gzip, with an
 `Idempotency-Key` per batch. `encoding: json` sends OTLP/JSON (not for protobuf-only vendors).
 Both encodings keep resource and scope schema URLs separate for spans and logs. OTLP JSON
 and route previews include nonzero span drop counts for attributes, events and links.
@@ -100,15 +100,17 @@ A preset may set the destination's `map:` (only `raindrop` does); the destinatio
 | `jaeger` | `url` | `{url}/v1/traces` | | verified 2026-12-17: container in e2e and smoke test |
 | `tempo` | `url` | `{url}/v1/traces` | | verified 2026-12-17: container in smoke test |
 | `otel_collector` | `url` | `{url}/v1/traces` | a `url` that ends in `/traces` is used as is | verified 2026-12-17: container in e2e and smoke test |
+| `magpie` | `url`, *api_key* | `{url}/v1/traces` | [Magpie](https://github.com/magpiedb/magpie), a trace store for agents: its defaults (`:4318`, `:4317`) are OpenSpans' own, so start it with `--http-addr 127.0.0.1:4319 --grpc-addr 127.0.0.1:4320` and set `url: http://127.0.0.1:4319`, `allow_private: true`; Bearer `mgp_…` key only with `--auth keys`; `/v1/logs` keeps GenAI events only; without keys it answers only `localhost` or an IP, so a service name such as `http://magpie:4318` needs `--allowed-host magpie`; **64 MiB** body cap (split) | verified 2026-12-20: by hand against magpie-server 0.2.1 (source): traces stored with and without `--auth keys`; a wrong key and the host check refuse; not in CI |
+| `clawmetry` | `url`, *api_key* | `{url}/v1/traces` | [ClawMetry](https://github.com/vivekchand/clawmetry), observability for agent runtimes (Claude Code, Codex, OpenClaw and more): sent OTLP/JSON unless you set `encoding: protobuf`, which it answers with 501 without its `clawmetry[otel]` extra (its installer leaves it out); `url: http://127.0.0.1:8900`, `allow_private: true` (its dashboard port, which always takes OTLP; its own `:4318` listener steps aside when OpenSpans has the port; if ClawMetry starts first, give it `CLAWMETRY_OTLP_PORT_DISABLE=1`); no key from loopback, a `cmk_…` key with the `write:ingest` scope from another host; stores logs too; **8 MiB** body cap (split) | verified 2026-12-20: by hand against clawmetry 0.12.972 (PyPI): OTLP/JSON traces stored, protobuf refused without `[otel]`; not in CI |
 | `langwatch` | `api_key` | `app.langwatch.ai/api/otel/v1/traces` | Bearer | unverified as of 2026-12-17: to verify; tier 2 smoke when secrets are set |
 | `raindrop` | `api_key`, *project* | `api.raindrop.ai/v1/traces` | **traces only** (no logs, no gRPC); Bearer write key; `x-raindrop-project-id` picks the project (else the default Production one); **protobuf only** (Raindrop takes gzip with protobuf only); **32 MiB** body cap (split); `map: genai_1_37` by default ([docs](https://raindrop.ai/docs/sdk/opentelemetry)) | unverified as of 2026-12-17: docs read 16 Dec 2026; tier 2 smoke when secrets are set |
+| `cetra` | `api_key`, *region* eu/us | `eu1.cetra.sh/v1/traces` | [cetra](https://github.com/cetra-ai/cetra), agent observability in one Rust binary; *region* is the cell in the key (`sk-cetra-eu1-…`) and `eu` by default, so a `us1` key needs `region: us`; self-hosted: `url: http://127.0.0.1:8080`, `allow_private: true` (its main port; on OpenSpans' machine move its `:4318` and `:4317` with `CETRA_OTLP_HTTP_ADDR` and `CETRA_GRPC_ADDR`); Bearer `sk-cetra-…` key with the ingest scope; **traces only** (logs and metrics are answered and dropped); **10 MiB** body cap (split) | unverified as of 2026-12-20: the cloud hosts are not checked; self-hosted cetra 0.1.0 run by hand: traces stored at `:8080`, a wrong key refused |
 | `sentry` | `org_id`, `project_id`, `public_key` | `o{org_id}.ingest.sentry.io/api/{project_id}/integration/otlp/v1/traces` | `x-sentry-auth: sentry sentry_key=…` | unverified as of 2026-12-17: from memory of Sentry's docs; tier 2 smoke when secrets are set |
 
-Every row's url, headers and path are asserted against a fake receiver by the test
+Every row's url, path and required headers are asserted against a fake receiver by the test
 `every_otlp_preset_speaks_on_the_wire`. Every preset's `verified`/`unverified` status in
-`openspans presets` and in this table records the date it was verified or its docs were reviewed
-(`2026-12-17`); tier 2 smoke jobs use a vendor account when its keys are set
-([integrations.md](integrations.md)).
+`openspans presets` and in this table records the date it was verified or its docs were reviewed;
+tier 2 smoke jobs use a vendor account when its keys are set ([integrations.md](integrations.md)).
 
 **Raindrop** makes an AI Event of a span with `gen_ai.system` (which `genai_1_37` writes beside
 `gen_ai.provider.name`), `gen_ai.response.model`, token counts and `gen_ai.input.messages` /

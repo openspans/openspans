@@ -39,9 +39,11 @@ impl Req {
         serde_json::from_slice(&self.plain()).unwrap()
     }
     pub fn spans(&self) -> Vec<otlp::Span> {
-        otlp::decode_protobuf::<otlp::Span>(&self.plain())
-            .unwrap()
-            .records
+        let decode = match self.header("content-type") {
+            "application/json" => otlp::decode_json,
+            _ => otlp::decode_protobuf,
+        };
+        decode(&self.plain()).unwrap().records
     }
     pub fn header(&self, n: &str) -> &str {
         self.headers.get(n).map_or("", String::as_str)
@@ -581,6 +583,27 @@ async fn presets_fill_vendor_headers_and_paths() {
             "Basic cGs6c2s=",
         ),
         (
+            "magpie",
+            "api_key: mgp_k",
+            "/v1/traces",
+            "authorization",
+            "Bearer mgp_k",
+        ),
+        (
+            "clawmetry",
+            "api_key: cmk_a_b",
+            "/v1/traces",
+            "x-clawmetry-key",
+            "cmk_a_b",
+        ),
+        (
+            "cetra",
+            "api_key: sk-cetra-k",
+            "/v1/traces",
+            "authorization",
+            "Bearer sk-cetra-k",
+        ),
+        (
             "braintrust",
             "api_key: bt\n    project_id: p1",
             "/otel/v1/traces",
@@ -637,6 +660,8 @@ async fn presets_fill_vendor_headers_and_paths() {
         let r = &sink.all()[before];
         assert_eq!(r.path, path, "{preset}");
         assert_eq!(r.header(header), value, "{preset}");
+        let json = r.header("content-type") == "application/json";
+        assert_eq!(json, preset == "clawmetry", "{preset}");
         assert_eq!(r.spans()[0].trace_id, [1; 16], "{preset}");
     }
 }

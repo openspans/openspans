@@ -48,6 +48,8 @@ tag a registry removes, makes that one job fail and name itself: re-pin it.
   Postgres, ClickHouse, Redis and S3; Opik: MySQL, ClickHouse, Redis; SigNoz: ClickHouse, ZooKeeper
   and migrators) that needs minutes and gigabytes to come up, and is not reliable inside the time a
   smoke test should take. Their presets are covered in tier 2 (the cloud) and by hand.
+- *Magpie, ClawMetry and cetra*: run by hand on 20 December 2026. Magpie and cetra publish an image,
+  so each can have a tier 1 job; ClawMetry is a Python package that reads the agents on its machine.
 - *PostHog, Slack, Discord, PagerDuty*: only vendors' clouds exist, so they stay manual
   (`docs/release.md`). Raindrop runs in tier 2 when `RAINDROP_WRITE_KEY` is set; its read-back is
   manual like the other vendors.
