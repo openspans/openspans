@@ -588,6 +588,13 @@ async fn presets_fill_vendor_headers_and_paths() {
             "Bearer mgp_k",
         ),
         (
+            "clawmetry",
+            "api_key: cmk_a_b",
+            "/v1/traces",
+            "x-clawmetry-key",
+            "cmk_a_b",
+        ),
+        (
             "braintrust",
             "api_key: bt\n    project_id: p1",
             "/otel/v1/traces",

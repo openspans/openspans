@@ -85,6 +85,9 @@ pub static PRESETS: &[PresetInfo] = &[
     row! { name: "magpie", required: &["url"], optional: &["api_key"], max_body: 64 << 20,
     docs: "https://github.com/magpiedb/magpie/blob/main/crates/server/docs/reference.md", verified: "verified 2026-12-20: by hand, end to end against magpie-server 0.2.1 built from source (traces stored with and without --auth keys; a wrong key and its host check refuse); not in CI",
     headers: &[("?authorization", "Bearer {api_key}")] },
+    row! { name: "clawmetry", required: &["url"], optional: &["api_key"], max_body: 8 << 20,
+    docs: "https://github.com/vivekchand/clawmetry/blob/main/docs/OPENTELEMETRY.md", verified: "verified 2026-12-20: by hand, end to end against clawmetry 0.12.972 from PyPI (OTLP/JSON traces stored; protobuf refused without its [otel] extra); not in CI",
+    headers: &[("?x-clawmetry-key", "{api_key}")] },
     row! { name: "langfuse", required: &["public_key", "secret_key"], optional: &["region", "url"],
     docs: "https://langfuse.com/docs/opentelemetry/get-started", verified: "verified 2026-12-21: a live account took every span of the tier 2 smoke test, and gave the trace back",
     origin: "https://{region}", regions: &[("eu", "cloud.langfuse.com"), ("us", "us.cloud.langfuse.com")],
@@ -540,6 +543,22 @@ mod tests {
         );
         assert_eq!(h(&t, "authorization").as_deref(), Some("Bearer mgp_k"));
         let t = dest(serde_json::json!({"preset": "magpie", "url": "http://127.0.0.1:4319"}))
+            .target()
+            .unwrap();
+        assert!(t.headers.is_empty());
+    }
+
+    /// Why: ClawMetry trusts senders on loopback and wants `x-clawmetry-key` from any other host, and its
+    /// ingest refuses bodies over 8 MiB (its code, 19 Dec 2026).
+    #[test]
+    fn clawmetry_sends_its_ingest_key_only_when_one_is_set() {
+        let t = dest(serde_json::json!({"preset": "clawmetry", "url": "http://127.0.0.1:8900", "api_key": "cmk_a_b"})).target().unwrap();
+        assert_eq!(
+            (t.url.as_str(), t.max_body),
+            ("http://127.0.0.1:8900/v1/traces", Some(8 << 20))
+        );
+        assert_eq!(h(&t, "x-clawmetry-key").as_deref(), Some("cmk_a_b"));
+        let t = dest(serde_json::json!({"preset": "clawmetry", "url": "http://127.0.0.1:8900"}))
             .target()
             .unwrap();
         assert!(t.headers.is_empty());

@@ -9,6 +9,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 - Send traces to [Magpie](https://github.com/magpiedb/magpie) with `preset: magpie`: give its
   `url`, and an `api_key` only if it runs with `--auth keys`.
+- Send traces to [ClawMetry](https://github.com/vivekchand/clawmetry) with `preset: clawmetry`:
+  give its dashboard `url`, `encoding: json` on a plain install, and an `api_key` from another host.
 
 ## [1.2.1] - 2026-12-23
 
