@@ -6,7 +6,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use base64::Engine;
 
-use super::{DestinationConfig, Kind, Target};
+use super::{DestinationConfig, Encoding, Kind, Target};
 use crate::config::Secret;
 use crate::map::Mapping;
 
@@ -36,6 +36,8 @@ pub struct PresetInfo {
     pub format: &'static str,
     /// The dialect its reader wants, unless the destination sets `map`.
     pub map: Mapping,
+    /// What it is sent, unless the destination sets `encoding`.
+    pub encoding: Encoding,
 }
 
 impl PresetInfo {
@@ -63,6 +65,7 @@ const NONE: PresetInfo = PresetInfo {
     max_body: 0,
     format: "",
     map: Mapping::None,
+    encoding: Encoding::Protobuf,
 };
 
 const V_DOCS: &str = "unverified as of 2026-12-17: from the vendor's docs and deltapack's table; not checked against a live account; tier 2 smoke when its secrets are set";
@@ -85,7 +88,7 @@ pub static PRESETS: &[PresetInfo] = &[
     row! { name: "magpie", required: &["url"], optional: &["api_key"], max_body: 64 << 20,
     docs: "https://github.com/magpiedb/magpie/blob/main/crates/server/docs/reference.md", verified: "verified 2026-12-20: by hand, end to end against magpie-server 0.2.1 built from source (traces stored with and without --auth keys; a wrong key and its host check refuse); not in CI",
     headers: &[("?authorization", "Bearer {api_key}")] },
-    row! { name: "clawmetry", required: &["url"], optional: &["api_key"], max_body: 8 << 20,
+    row! { name: "clawmetry", required: &["url"], optional: &["api_key"], max_body: 8 << 20, encoding: Encoding::Json,
     docs: "https://github.com/vivekchand/clawmetry/blob/main/docs/OPENTELEMETRY.md", verified: "verified 2026-12-20: by hand, end to end against clawmetry 0.12.972 from PyPI (OTLP/JSON traces stored; protobuf refused without its [otel] extra); not in CI",
     headers: &[("?x-clawmetry-key", "{api_key}")] },
     row! { name: "langfuse", required: &["public_key", "secret_key"], optional: &["region", "url"],
@@ -536,56 +539,55 @@ mod tests {
         assert!(format!("{e}").contains("api_key"), "{e}");
     }
 
-    /// Why: Magpie checks a Bearer `mgp_` key only when it runs with `--auth keys`, and refuses bodies over
-    /// 64 MiB (its code, 19 Dec 2026; run by hand 20 Dec).
+    /// Why: a self-hosted tool that trusts its own machine takes no key there, and one from any other host:
+    /// Magpie (`--auth keys`, bodies to 64 MiB) as a Bearer token, ClawMetry (8 MiB) in a header of its own.
+    /// ClawMetry answers 501 to protobuf unless its `[otel]` extra is installed, so it gets JSON unless
+    /// the destination says otherwise (their code, read 31 Dec 2026).
     #[test]
-    fn magpie_sends_its_key_only_when_one_is_set() {
-        let t = dest(serde_json::json!({"preset": "magpie", "url": "http://127.0.0.1:4319", "api_key": "mgp_k"})).target().unwrap();
-        assert_eq!(
-            (t.url.as_str(), t.max_body),
-            ("http://127.0.0.1:4319/v1/traces", Some(64 << 20))
-        );
-        assert_eq!(h(&t, "authorization").as_deref(), Some("Bearer mgp_k"));
-        let t = dest(serde_json::json!({"preset": "magpie", "url": "http://127.0.0.1:4319"}))
-            .target()
-            .unwrap();
-        assert!(t.headers.is_empty());
+    fn a_self_hosted_tool_gets_a_key_only_when_one_is_set() {
+        for (preset, header, sent, max_body, encoding) in [
+            (
+                "magpie",
+                "authorization",
+                "Bearer k",
+                64 << 20,
+                Encoding::Protobuf,
+            ),
+            ("clawmetry", "x-clawmetry-key", "k", 8 << 20, Encoding::Json),
+        ] {
+            let mut j = serde_json::json!({"preset": preset, "url": "http://127.0.0.1:4319"});
+            let bare = dest(j.clone());
+            let t = bare.target().unwrap();
+            assert_eq!(t.url, "http://127.0.0.1:4319/v1/traces", "{preset}");
+            assert_eq!(t.max_body, Some(max_body), "{preset}");
+            assert!(t.headers.is_empty(), "{preset}");
+            assert_eq!(bare.encoding(), encoding, "{preset}");
+            j["api_key"] = "k".into();
+            j["encoding"] = "protobuf".into();
+            let keyed = dest(j);
+            assert_eq!(
+                h(&keyed.target().unwrap(), header).as_deref(),
+                Some(sent),
+                "{preset}"
+            );
+            assert_eq!(keyed.encoding(), Encoding::Protobuf, "{preset}");
+        }
     }
 
-    /// Why: ClawMetry trusts senders on loopback and wants `x-clawmetry-key` from any other host, and its
-    /// ingest refuses bodies over 8 MiB (its code, 19 Dec 2026).
+    /// Why: a cetra cloud key belongs to one region, each its own host; it takes a Bearer `sk-cetra-` key
+    /// and refuses bodies over 10 MiB (its code, 19 Dec 2026).
     #[test]
-    fn clawmetry_sends_its_ingest_key_only_when_one_is_set() {
-        let t = dest(serde_json::json!({"preset": "clawmetry", "url": "http://127.0.0.1:8900", "api_key": "cmk_a_b"})).target().unwrap();
-        assert_eq!(
-            (t.url.as_str(), t.max_body),
-            ("http://127.0.0.1:8900/v1/traces", Some(8 << 20))
-        );
-        assert_eq!(h(&t, "x-clawmetry-key").as_deref(), Some("cmk_a_b"));
-        let t = dest(serde_json::json!({"preset": "clawmetry", "url": "http://127.0.0.1:8900"}))
-            .target()
-            .unwrap();
-        assert!(t.headers.is_empty());
-    }
-
-    /// Why: cetra's cloud keys name their cell (`eu1`, `us1`), each its own host; it takes a Bearer
-    /// `sk-cetra-` key and refuses bodies over 10 MiB (its code, 19 Dec 2026).
-    #[test]
-    fn cetra_sends_its_key_to_the_cell_it_names() {
-        let t = dest(serde_json::json!({"preset": "cetra", "api_key": "sk-cetra-k"}))
-            .target()
-            .unwrap();
-        assert_eq!(
-            (t.url.as_str(), t.max_body),
-            ("https://eu1.cetra.sh/v1/traces", Some(10 << 20))
-        );
-        assert_eq!(h(&t, "authorization").as_deref(), Some("Bearer sk-cetra-k"));
-        let us = dest(serde_json::json!({"preset": "cetra", "api_key": "k", "region": "us"}));
-        assert_eq!(us.target().unwrap().url, "https://us1.cetra.sh/v1/traces");
-        let e = dest(serde_json::json!({"preset": "cetra"}))
-            .target()
-            .unwrap_err();
-        assert!(format!("{e}").contains("api_key"), "{e}");
+    fn cetra_sends_its_key_to_the_region_named_or_the_eu() {
+        let key = serde_json::json!({"preset": "cetra", "api_key": "k"});
+        let us = serde_json::json!({"preset": "cetra", "api_key": "k", "region": "us"});
+        for (j, host) in [(key, "eu1.cetra.sh"), (us, "us1.cetra.sh")] {
+            let c = dest(j);
+            c.check().unwrap();
+            let t = c.target().unwrap();
+            assert_eq!(t.url, format!("https://{host}/v1/traces"));
+            assert_eq!(t.max_body, Some(10 << 20));
+            assert_eq!(h(&t, "authorization").as_deref(), Some("Bearer k"));
+        }
     }
 
     /// Why: a field a preset misses is named, and one it does not know is a typo.
@@ -710,10 +712,12 @@ mod tests {
     #[test]
     fn every_preset_records_a_verified_date() {
         for p in presets() {
+            let date = (p.verified.strip_prefix("verified "))
+                .or_else(|| p.verified.strip_prefix("unverified as of "))
+                .and_then(|v| v.split_once(':'))
+                .map(|(date, _)| date.split('-').map(|n| (n.len(), n.parse::<u16>().is_ok())));
             assert!(
-                ["verified 20", "unverified as of 20"]
-                    .iter()
-                    .any(|dated| p.verified.starts_with(dated)),
+                date.is_some_and(|d| d.eq([(4, true), (2, true), (2, true)])),
                 "{}: {}",
                 p.name,
                 p.verified

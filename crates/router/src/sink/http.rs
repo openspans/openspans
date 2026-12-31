@@ -261,7 +261,7 @@ impl HttpSink {
         let target = cfg.target()?;
         let format = match (kind, target.format, cfg.format.as_deref()) {
             (Kind::Otlp, _, _) => {
-                let json = cfg.encoding == Some(Encoding::Json);
+                let json = cfg.encoding() == Encoding::Json;
                 if json && target.protobuf_only {
                     bail!("this preset takes protobuf only: no `encoding: json`");
                 }

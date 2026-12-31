@@ -46,7 +46,11 @@ impl Received {
             Some(b"gzip") => otlp::gunzip(&self.body, otlp::MAX_REQUEST).unwrap(),
             _ => self.body.clone(),
         };
-        otlp::decode_protobuf::<otlp::Span>(&body).unwrap().records
+        let decode = match self.header("content-type") {
+            "application/json" => otlp::decode_json,
+            _ => otlp::decode_protobuf,
+        };
+        decode(&body).unwrap().records
     }
 }
 

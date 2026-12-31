@@ -10,9 +10,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Send traces to [Magpie](https://github.com/magpiedb/magpie) with `preset: magpie`: give its
   `url`, and an `api_key` only if it runs with `--auth keys`.
 - Send traces to [ClawMetry](https://github.com/vivekchand/clawmetry) with `preset: clawmetry`:
-  give its dashboard `url`, `encoding: json` on a plain install, and an `api_key` from another host.
+  give its dashboard `url`, and an `api_key` from another host. It is sent OTLP/JSON, which a plain
+  install takes.
 - Send traces to [cetra](https://github.com/cetra-ai/cetra) with `preset: cetra`: give a key and a
-  `region` (`eu` or `us`, not yet verified), or the `url` of a self-hosted one.
+  `region` (`eu` or `us`), or the `url` of a self-hosted one. Its cloud is not yet checked against
+  an account.
 
 ## [1.2.1] - 2026-12-23
 

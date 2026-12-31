@@ -260,7 +260,7 @@ pub struct DestinationConfig {
     pub logs: bool,
     #[serde(default)]
     pub logs_url: Option<String>,
-    /// `otlp`: protobuf (default) or json.
+    /// `otlp`: protobuf or json (default: the preset's, else protobuf).
     #[serde(default)]
     pub encoding: Option<Encoding>,
     /// The most bytes a request holds: past it a batch is split in requests that fit.
@@ -454,6 +454,12 @@ impl DestinationConfig {
     pub fn mapping(&self) -> crate::map::Mapping {
         let preset = || preset::find(self.preset.as_deref()?).ok().map(|p| p.map);
         self.map.or_else(preset).unwrap_or_default()
+    }
+
+    /// What an OTLP destination is sent.
+    pub fn encoding(&self) -> Encoding {
+        let preset = || Some(preset::find(self.preset.as_deref()?).ok()?.encoding);
+        self.encoding.or_else(preset).unwrap_or_default()
     }
 
     /// A field of the preset or kind, if set.
