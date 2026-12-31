@@ -3,7 +3,7 @@
 name: openspans-vs-collector
 services:
   openspans:
-    image: get.openspans.com/openspans/openspans:1.2.1
+    image: get.openspans.com/openspans/openspans:1.3.0
     environment: {PII_KEY: 0123456789abcdef0123456789abcdef}
     volumes: ["./openspans.yaml:/etc/openspans/config.yaml:ro"]
     attach: false

@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-31
+
 ### Added
 
 - Send traces to [Magpie](https://github.com/magpiedb/magpie) with `preset: magpie`: give its
