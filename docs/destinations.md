@@ -100,14 +100,14 @@ A preset may set the destination's `map:` (only `raindrop` does); the destinatio
 | `jaeger` | `url` | `{url}/v1/traces` | | verified 2026-12-17: container in e2e and smoke test |
 | `tempo` | `url` | `{url}/v1/traces` | | verified 2026-12-17: container in smoke test |
 | `otel_collector` | `url` | `{url}/v1/traces` | a `url` that ends in `/traces` is used as is | verified 2026-12-17: container in e2e and smoke test |
+| `magpie` | `url`, *api_key* | `{url}/v1/traces` | [Magpie](https://github.com/magpiedb/magpie), a trace store for agents: its defaults (`:4318`, `:4317`) are OpenSpans' own, so start it with `--http-addr 127.0.0.1:4319 --grpc-addr 127.0.0.1:4320` and set `url: http://127.0.0.1:4319`, `allow_private: true`; Bearer `mgp_…` key only with `--auth keys`; `/v1/logs` keeps GenAI events only; without keys it answers only `localhost` or an IP, so a service name such as `http://magpie:4318` needs `--allowed-host magpie`; **64 MiB** body cap (split) | verified 2026-12-20: by hand against magpie-server 0.2.1 (source): traces stored with and without `--auth keys`; a wrong key and the host check refuse; not in CI |
 | `langwatch` | `api_key` | `app.langwatch.ai/api/otel/v1/traces` | Bearer | unverified as of 2026-12-17: to verify; tier 2 smoke when secrets are set |
 | `raindrop` | `api_key`, *project* | `api.raindrop.ai/v1/traces` | **traces only** (no logs, no gRPC); Bearer write key; `x-raindrop-project-id` picks the project (else the default Production one); **protobuf only** (Raindrop takes gzip with protobuf only); **32 MiB** body cap (split); `map: genai_1_37` by default ([docs](https://raindrop.ai/docs/sdk/opentelemetry)) | unverified as of 2026-12-17: docs read 16 Dec 2026; tier 2 smoke when secrets are set |
 | `sentry` | `org_id`, `project_id`, `public_key` | `o{org_id}.ingest.sentry.io/api/{project_id}/integration/otlp/v1/traces` | `x-sentry-auth: sentry sentry_key=…` | unverified as of 2026-12-17: from memory of Sentry's docs; tier 2 smoke when secrets are set |
 
 Every row's url, headers and path are asserted against a fake receiver by the test
 `every_otlp_preset_speaks_on_the_wire`. Every preset's `verified`/`unverified` status in
-`openspans presets` and in this table records the date it was verified or its docs were reviewed
-(`2026-12-17`); tier 2 smoke jobs use a vendor account when its keys are set
+`openspans presets` and in this table records the date it was verified or its docs were reviewed; tier 2 smoke jobs use a vendor account when its keys are set
 ([integrations.md](integrations.md)).
 
 **Raindrop** makes an AI Event of a span with `gen_ai.system` (which `genai_1_37` writes beside

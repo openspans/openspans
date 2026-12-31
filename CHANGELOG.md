@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Send traces to [Magpie](https://github.com/magpiedb/magpie) with `preset: magpie`: give its
+  `url`, and an `api_key` only if it runs with `--auth keys`.
+
 ## [1.2.1] - 2026-12-23
 
 ### Fixed

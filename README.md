@@ -202,7 +202,7 @@ It has vendor presets and 11 sink kinds. `openspans presets` lists the presets, 
 [docs/destinations.md](docs/destinations.md) has the fields and caveats for each.
 
 - LLM observability and evals: Langfuse, Braintrust, LangSmith, Arize Phoenix, Arize AX, Opik, Weights & Biases Weave, MLflow, Pydantic Logfire, Traceloop, Laminar, LangWatch, Raindrop
-- APM and tracing: Datadog (APM and LLM Observability), Honeycomb, Grafana Cloud, Tempo, Jaeger, New Relic, Dynatrace, SigNoz, ClickStack, Elastic, Splunk, Axiom, Sentry, any OTLP endpoint or Collector
+- APM and tracing: Datadog (APM and LLM Observability), Honeycomb, Grafana Cloud, Tempo, Jaeger, Magpie, New Relic, Dynatrace, SigNoz, ClickStack, Elastic, Splunk, Axiom, Sentry, any OTLP endpoint or Collector
 - Alerts: Slack, Discord, PagerDuty, signed webhooks
 - Data: Kafka, NATS, S3 (and R2, MinIO), ClickHouse, Elasticsearch, OpenSearch, PostHog, stdout, file
 
