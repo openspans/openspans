@@ -81,6 +81,34 @@ async fn a_changed_config_file_is_reloaded_without_a_signal() {
     assert_eq!((a.received(), b.notes()), (1, vec!["to b".to_string()]));
 }
 
+/// An empty secret file is named in the log at start, and one that empties later at the reload: the
+/// destination would refuse every span, and the 401s do not say why.
+#[tokio::test]
+async fn an_empty_secret_is_named_in_the_log() {
+    let a = Destination::start(Answer::Ok).await;
+    let dir = tempfile::tempdir().unwrap();
+    let key = |name| write(dir.path(), name, "\n").display().to_string();
+    let (old, new) = (key("old"), key("new"));
+    let config = |key: &str| {
+        format!(
+            "destinations: {{a: {{url: {}, allow_private: true, headers: {{authorization: 'Bearer ${{file:{key}}}'}}}}}}",
+            a.url()
+        )
+    };
+    let named = |key: &str| format!("${{file:{key}}}: its value is empty");
+    let router = Router::spawn(|p| p.config(&config(&old))).await;
+    assert!(router.log().contains(&named(&old)), "{}", router.log());
+    std::fs::write(
+        router.dir.path().join("config.yaml"),
+        router.ports.config(&config(&new)),
+    )
+    .unwrap();
+    router
+        .wait_metric("router_config_reloads_total{result=\"ok\"}", 1)
+        .await;
+    wait_until("the new name", || router.log().contains(&named(&new))).await;
+}
+
 /// A reload that fails validation is counted and logged, and the running config keeps serving.
 #[tokio::test]
 async fn a_bad_config_file_never_replaces_a_good_one() {

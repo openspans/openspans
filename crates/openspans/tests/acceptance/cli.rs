@@ -114,6 +114,13 @@ fn a_reader_that_leaves_early_ends_a_printing_command_quietly() {
         let err = String::from_utf8_lossy(&o.stderr);
         assert_eq!((o.status.code(), &*err), (Some(code), says), "{args:?}");
     }
+    // (a warning goes to stderr: nobody reading that is no error either)
+    let config = "destinations: {d: {url: 'https://x.example.com', headers: {k: '${env:EMPTY}'}}}";
+    let config = write(dir.path(), "empty.yaml", config);
+    let mut check = binary();
+    check.args(["check", "--config", config.to_str().unwrap()]);
+    check.env("EMPTY", "").stdout(unread()).stderr(unread());
+    assert_eq!(check.status().unwrap().code(), Some(0));
 }
 
 /// Why: only the printing commands end with their reader. A router whose log nobody reads any
@@ -231,6 +238,30 @@ fn a_raindrop_destination_is_checked_and_tested_in_genai_1_37() {
         text.contains("raindrop (otlp)\n    needs: api_key\n    map: genai_1_37\n"),
         "{text}"
     );
+}
+
+/// A variable that is set but empty (`KEY=` in an env file, a CI secret nobody created) gives a
+/// destination an empty key, and it refuses every span: `check` names the variable, and only that one.
+#[test]
+fn check_names_a_secret_that_is_empty() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = write(
+        dir.path(),
+        "config.yaml",
+        "destinations: {a: {preset: langfuse, public_key: '${env:PUBLIC}', secret_key: '${env:SECRET}'}}",
+    );
+    let args = ["check", "--config", config.to_str().unwrap()];
+    for empty in ["", " "] {
+        let (code, text, err) = out(&args, &[("PUBLIC", "pk-1"), ("SECRET", empty)]);
+        assert_eq!(code, 0, "a warning, not a refusal: {err}");
+        assert!(text.contains("ok (1 destinations"), "{text}");
+        assert!(
+            err.contains("${env:SECRET}: its value is empty") && !err.contains("PUBLIC"),
+            "{err}"
+        );
+    }
+    let (code, _, err) = out(&args, &[("PUBLIC", "pk-1"), ("SECRET", "sk-1")]);
+    assert_eq!((code, err.as_str()), (0, ""));
 }
 
 /// With no config file, `OPENSPANS_DESTINATIONS` is a config that routes everything to those endpoints.

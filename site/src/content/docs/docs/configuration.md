@@ -14,7 +14,8 @@ Values:
 - **Durations** take a unit: `20ms`, `5s`, `5m`, `1h`.
 - **Secrets** are references, written as a string: `${env:NAME}` (an environment variable),
   `${file:/path}` (a file's contents) or `${secret:name}` (the file `name` in `server.secrets_dir`).
-  They can appear in any string value, including map keys such as ingest keys.
+  They can appear in any string value, including map keys such as ingest keys. One that does not
+  exist is refused; one that is empty gets a warning that names it, from `check` and in the log.
 
 The defaults below are the code's.
 

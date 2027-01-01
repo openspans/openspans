@@ -213,6 +213,14 @@ fn run(command: Command) -> Result<()> {
             Ok(())
         }
         Command::Check { source, probe } => {
+            tracing_subscriber::fmt()
+                .with_max_level(tracing::Level::WARN)
+                .with_writer(std::io::stderr)
+                .with_ansi(false)
+                .log_internal_errors(false)
+                .with_target(false)
+                .without_time()
+                .init();
             let (cfg, _, path) = load(source)?;
             println!(
                 "{}: ok ({} destinations, {} routes)",

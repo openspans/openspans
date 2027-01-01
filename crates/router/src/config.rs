@@ -675,8 +675,8 @@ fn interpolate(
     Ok(())
 }
 
-/// `s` with each `${env:NAME}`, `${file:/path}` and `${secret:name}` put in. An error names the
-/// reference, never a value.
+/// `s` with each `${env:NAME}`, `${file:/path}` and `${secret:name}` put in. An error, and the
+/// warning for an empty one, names the reference, never a value.
 pub fn interpolate_str(
     s: &str,
     env: &dyn Fn(&str) -> Option<String>,
@@ -707,6 +707,10 @@ pub fn interpolate_str(
             }
             k => bail!("${{{k}:…}}: none of env:, file:, secret:"),
         };
+        // (a warning: refused, an unused destination's empty key would stop a router that ran)
+        if value.trim().is_empty() {
+            tracing::warn!("${{{kind}:{arg}}}: its value is empty");
+        }
         // ponytail: a value under 4 bytes is not scrubbed from errors (it would eat the message)
         if value.len() >= 4 {
             SUBSTITUTED.with(|s| s.borrow_mut().push(value.clone()));

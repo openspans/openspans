@@ -5,6 +5,13 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A key left empty (`LANGFUSE_SECRET_KEY=` in an env file, a CI secret nobody created) went
+  unnoticed: `openspans check` said ok, and the destination then refused every span. `check` and
+  `run` now warn and name it: `${env:LANGFUSE_SECRET_KEY}: its value is empty`. An unset variable is
+  refused, as before.
+
 ## [1.3.0] - 2026-12-31
 
 ### Added

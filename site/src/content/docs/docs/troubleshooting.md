@@ -52,7 +52,7 @@ Read its outcomes in `router_spans_total{destination="…"}`, and its state in
 
 | Outcome rising     | Usual cause                                                                                                                                                                |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dropped_4xx`      | The destination refuses the data or the key: a wrong API key, project id or region, or a path it does not serve. `openspans check --config FILE --probe` shows its answer. |
+| `dropped_4xx`      | It refuses the spans or the key: an empty or a wrong API key, project id or region, or a path it does not serve. `openspans check --config FILE --probe` shows its answer. |
 | `dropped_retries`  | It times out, answers 5xx, 408 or 429 every time, or cannot be reached. Look at `router_requests_total{destination,code}` and the log.                                     |
 | `dropped_overflow` | It is slower than the traffic: the queue fills. Raise `max_in_flight`, check its rate limits, or raise `queue.max_bytes`.                                                  |
 | `sampled_out`      | The route's `sample` drops it: as configured.                                                                                                                              |
