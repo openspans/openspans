@@ -213,8 +213,9 @@ fn run(command: Command) -> Result<()> {
             Ok(())
         }
         Command::Check { source, probe } => {
+            // (our own warnings only: a client library may log what a server quotes back, a token say)
             tracing_subscriber::fmt()
-                .with_max_level(tracing::Level::WARN)
+                .with_env_filter("router=warn")
                 .with_writer(std::io::stderr)
                 .with_ansi(false)
                 .log_internal_errors(false)

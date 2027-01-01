@@ -240,6 +240,34 @@ fn a_raindrop_destination_is_checked_and_tested_in_genai_1_37() {
     );
 }
 
+/// A server that refuses a login may quote it: what the client library logs of that stays out of
+/// `check --probe`, whose output ends up in CI logs.
+#[test]
+fn a_probe_never_prints_a_token_the_server_quotes_back() {
+    use std::io::{BufRead, Write};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let config = format!(
+        "destinations: {{bus: {{kind: nats, servers: 'nats://{}', subject: llm, token: '${{env:TOKEN}}', allow_private: true}}}}",
+        server.local_addr().unwrap()
+    );
+    std::thread::spawn(move || {
+        for client in server.incoming() {
+            let mut client = client.unwrap();
+            let _ = client.write_all(b"INFO {\"server_id\":\"x\",\"version\":\"2.10.0\",\"max_payload\":1048576,\"auth_required\":true}\r\n");
+            let mut login = String::new();
+            let _ = std::io::BufReader::new(&client).read_line(&mut login);
+            let _ = client.write_all(format!("-ERR '{}'\r\n", login.trim()).as_bytes());
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let config = write(dir.path(), "config.yaml", &config);
+    let args = ["check", "--probe", "--config", config.to_str().unwrap()];
+    let (code, text, err) = out(&args, &[("TOKEN", "hunter2hunter2")]);
+    assert_eq!(code, 2, "{text}{err}");
+    assert_eq!(err, "error: not reachable or not accepted: bus\n");
+    assert!(!text.contains("hunter2"), "{text}");
+}
+
 /// A variable that is set but empty (`KEY=` in an env file, a CI secret nobody created) gives a
 /// destination an empty key, and it refuses every span: `check` names the variable, and only that one.
 #[test]
