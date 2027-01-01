@@ -351,9 +351,10 @@ openspans presets
 openspans version
 ```
 
-- `check` validates the file (exit 0, else 2 with the reason). `--probe` also sends each
-  destination an empty export and prints its answer; it fails when a destination does not answer
-  or answers 401, 403, 404 or 5xx.
+- `check` validates the file (exit 0, else 2 with the reason). A `${env:…}`, `${file:…}` or
+  `${secret:…}` whose value is empty gets a warning on stderr and does not fail it. `--probe` also
+  sends each destination an empty export and prints its answer; it fails when a destination does not
+  answer or answers 401, 403, 404 or 5xx.
 - `test` reads an OTLP/JSON trace export (`-` for stdin) and prints, as JSON, the routes it matches
   and what each destination would receive.
 - `doctor` reports what a set of spans holds: model and tool calls, tokens, cost, the fields
