@@ -213,9 +213,9 @@ fn run(command: Command) -> Result<()> {
             Ok(())
         }
         Command::Check { source, probe } => {
-            // (our own warnings only: a client library may log what a server quotes back, a token say)
+            // (the config's warnings only: a sink's may quote a path, a client library's a token)
             tracing_subscriber::fmt()
-                .with_env_filter("router=warn")
+                .with_env_filter("router::config=warn")
                 .with_writer(std::io::stderr)
                 .with_ansi(false)
                 .log_internal_errors(false)
